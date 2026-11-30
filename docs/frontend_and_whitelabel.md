@@ -78,7 +78,7 @@ The client supports full multi-language localization configured in `client/lingu
 
 ## Multi-Tenant White-Label Architecture (`client/config/`)
 
-`qa-multiagents-rag` supports white-label brand builds out of the box via `client/config/`. Each tenant directory encapsulates brand-specific environment variables, Nginx routing rules, CSS design tokens, and vector logos:
+`ai-enterprise-assistant` supports white-label brand builds out of the box via `client/config/`. Each tenant directory encapsulates brand-specific environment variables, Nginx routing rules, CSS design tokens, and vector logos:
 
 | Tenant Profile | Directory | Customizations Included |
 | :--- | :--- | :--- |
