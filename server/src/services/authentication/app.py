@@ -12,6 +12,7 @@ from src.common.telemetry import configure_fastapi_metrics
 from src.services.authentication.jwt_manager import jwt_manager
 from src.services.authentication.errors import UserNotFoundError
 from src.services.authentication.manager import AuthService
+from src.services.authentication.opa import default_opa_enforcer
 from config.settings import settings
 
 
@@ -22,6 +23,11 @@ auth_service = AuthService()
 class LoginRequest(BaseModel):
     email: EmailStr
     password: SecretStr
+
+
+class AuthorizeRequest(BaseModel):
+    action: str
+    resource: dict = {}
 
 
 @asynccontextmanager
@@ -93,6 +99,18 @@ async def verify_token(user=Depends(require_user)):
         "groups": user.groups,
         "permissions": user.permissions.model_dump(),
     }
+
+
+@app.post("/authorize")
+async def authorize_action(body: AuthorizeRequest, user=Depends(require_user)):
+    decision = await default_opa_enforcer.check_permission(
+        user=user,
+        action=body.action,
+        resource=body.resource,
+    )
+    if not decision.allowed:
+        raise HTTPException(status_code=403, detail=decision.reason)
+    return decision.model_dump()
 
 
 if __name__ == "__main__":

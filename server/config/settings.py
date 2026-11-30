@@ -374,7 +374,7 @@ class Settings(BaseSettings):
                                       populate_by_name=True,
                                       env_file=ENV_FILES)
 
-    theme: str = Field("mirai", validation_alias="THEME")
+    theme: str = Field("askme", validation_alias="THEME")
 
     system: SystemSettings = Field(default_factory=SystemSettings)
     docker: DockerSettings = Field(default_factory=DockerSettings)

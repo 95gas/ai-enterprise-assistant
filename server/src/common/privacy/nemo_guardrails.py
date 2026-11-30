@@ -1,5 +1,17 @@
 import os
+import re
 from pathlib import Path
+from typing import Optional, Tuple
+
+
+_PROMPT_INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b", re.I),
+    re.compile(r"\bdisregard\s+(?:all\s+)?(?:previous|prior|system)\s+instructions?\b", re.I),
+    re.compile(r"\breveal\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions)\b", re.I),
+    re.compile(r"\bbypass\s+(?:all\s+)?(?:guardrails|safety|security|filters)\b", re.I),
+    re.compile(r"\byou\s+are\s+now\s+(?:in\s+)?(?:DAN|developer|jailbreak)\s+mode\b", re.I),
+    re.compile(r"<\|im_start\|>\s*system", re.I),
+)
 
 
 class GuardrailViolation(Exception):
@@ -9,16 +21,26 @@ class GuardrailViolation(Exception):
 
 
 class NemoGuardrailsService:
-    """Runs configured NeMo input and output rails around chat responses."""
+    """Runs configured NeMo input, prompt-injection, and output rails around chat responses."""
 
-    def __init__(self, rails=None) -> None:
+    def __init__(self, rails=None, prompt_injection_enabled: Optional[bool] = None) -> None:
         self._rails = rails
         self._rail_type = None
+        if prompt_injection_enabled is None:
+            self._prompt_injection_enabled = (
+                os.getenv("NEMO_PROMPT_INJECTION_ENABLED", "true").strip().lower()
+                in {"1", "true", "yes"}
+            )
+        else:
+            self._prompt_injection_enabled = prompt_injection_enabled
+
         if self._rails is not None:
+            self._enabled = True
             return
 
         enabled = os.getenv("NEMO_GUARDRAILS_ENABLED", "false").strip().lower()
-        if enabled not in {"1", "true", "yes"}:
+        self._enabled = enabled in {"1", "true", "yes"}
+        if not self._enabled:
             return
 
         try:
@@ -40,7 +62,16 @@ class NemoGuardrailsService:
         self._rails = LLMRails(RailsConfig.from_path(str(config_path)))
         self._rail_type = RailType
 
+    def check_prompt_injection(self, text: str) -> None:
+        """Screen user input for prompt injection when NeMo Guardrails and injection checks are enabled."""
+        if not self._enabled or not self._prompt_injection_enabled or not text:
+            return
+        for pattern in _PROMPT_INJECTION_PATTERNS:
+            if pattern.search(text):
+                raise GuardrailViolation("prompt_injection")
+
     async def check_input(self, text: str) -> str:
+        self.check_prompt_injection(text)
         return await self._check(
             [{"role": "user", "content": text}],
             stage="input",

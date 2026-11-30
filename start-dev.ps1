@@ -11,7 +11,7 @@ param(
     ),
     [ValidateSet("server", "chat-service", "auth-service", "rag-service", "md-maker", "md-ingestor", "temporal-worker", "frontend")]
     [string]$Service,
-    [string]$Theme = "mirai",
+    [string]$Theme = "askme",
     [ValidateSet("cpu", "cuda")]
     [string]$Device = "cpu",
     [switch]$Worker

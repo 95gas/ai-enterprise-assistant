@@ -77,9 +77,10 @@ Submits a user prompt to `QAManager` (`services/chat/qa_manager.py`).
   }
   ```
 - **Behavior**:
-  1. Runs input through `pii_redactor.py` and `nemo_guardrails.py`.
-  2. Triggers multi-agent execution (`ChatAgent` $\rightarrow$ `ResearchAgent` $\rightarrow$ `AnswerAgent`).
-  3. Streams incremental tokens and `AgentAction` events over the active WebSocket connection (or returns the full JSON payload if `stream: false`).
+  - Runs input through `pii_redactor.py` and `nemo_guardrails.py` (including prompt-injection screening).
+  - Enforces OPA RBAC (`services/authentication/opa.py`) on chat, ingestion, and HITL endpoints.
+  - Triggers multi-agent execution (`pydantic_ai` `Agent` orchestration) with HITL gates on write tools (`/hitl/pending`, `/hitl/{approval_id}/approve`, `/hitl/{approval_id}/reject`).
+  - Streams incremental tokens and `AgentAction` events over the active WebSocket connection (or returns the full JSON payload if `stream: false`).
 
 ### `DELETE /conversations/{chat_id}`
 Deletes a conversation and its associated message history.
@@ -103,44 +104,33 @@ Returns historical and forecasted token consumption (`client/src/api/usage.ts` &
 
 Handles file uploads, SharePoint sync triggers, ingestion job status tracking, and corpus management.
 
-### `POST /ingest/upload`
-Accepts `multipart/form-data` file uploads (PDF, DOCX, PPTX, XLSX, MD, TXT).
-- **Pipeline Trigger**:
-  1. Stores raw binary in S3 (`common/connectors/s3/manager.py`).
-  2. Dispatches a durable Temporal ingestion workflow (`services/temporal/workflows.py`) or invokes `md_maker` $\rightarrow$ `md_ingestor`.
-- **Response (`202 Accepted`)**:
-  ```json
-  {
-    "job_id": "wf-ingest-7f3a91",
-    "document_id": "doc_205",
-    "status": "PROCESSING"
-  }
-  ```
+### `POST /general/v0/docs/process`
+Accepts indexed `multipart/form-data` fields (`file_0`, `visibility_groups_0`, `s3_bucket_0`, and processing options). The request waits for the Temporal extraction and ingestion workflow and then returns its result. The request may include the current Socket.IO `socket_id`; the response is not a background-job submission.
+
+While the request is running, the service emits `docs-progress` to that socket only. Stages are `queued`, `extracting`, `converting`, `analyzing_tables`, `describing_tables`, `chunking`, `embedding`, `stored`, `indexing`, `ready`, and `failed`. The payload is `{ stage, filename, source_id, chunks_count?, error? }`. The shared Redis Socket.IO message queue is what allows Temporal and document-worker processes to publish to the gateway's connected browser.
 
 ### `POST /ingest/sharepoint`
 Triggers an incremental or full synchronization of configured SharePoint document libraries (`common/connectors/sharepoint/manager.py`).
 
-### `GET /ingest/documents`
-Lists indexed documents accessible to the current user, including chunk counts, language tags, processing status, and S3 download links (`client/src/api/document.ts`).
+### `GET /general/v0/docs`
+Lists indexed documents accessible to the current user (`client/src/api/document.ts`).
 
-### `DELETE /ingest/documents/{document_id}`
-Removes a document from S3, deletes its vector embeddings, and prunes orphaned nodes/edges from Neo4j.
+### `DELETE /general/v0/docs/{s3_bucket}/{s3_path}/{filename}`
+Removes the Markdown data from S3 and deletes the document and associated chunks from the knowledge store.
 
 ---
 
 ## 4. Real-Time WebSocket Protocol (`SocketProvider.tsx`)
 
-The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains a persistent WebSocket connection to receive low-latency updates during multi-agent execution:
+The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains a Socket.IO connection. Chat updates are sent to `chat-{chat_id}`. String events contain the current moderated answer prefix (not private chain-of-thought); object events with `type: "agent-action"` report user-facing agent/tool progress and lifecycle phases. Both are emitted while the model/workflow is running. Final citations and usage arrive in the HTTP response envelope.
 
 | Event Type | Payload Schema | UI Consumer |
 | :--- | :--- | :--- |
-| `agent_action` | `{ "agent": "ResearchAgent", "step": "hybrid_rag_search", "status": "running", "detail": "Querying 2 documents..." }` | `AgentActionRow.tsx`, `PersistentTraceBlock.tsx` |
-| `tool_call` | `{ "tool": "mcp_ticket_lookup", "args": {...}, "duration_ms": 142 }` | `PersistentTraceBlock.tsx`, `MessageInfoDialog.tsx` |
-| `token` | `{ "message_id": "msg_88", "delta": "Based on Section 4.2..." }` | `ChatMessages.tsx`, `styled-markdown.tsx` |
-| `citations` | `{ "message_id": "msg_88", "sources": [{ "doc_id": "doc_101", "page": 14, "score": 0.94 }] }` | `ChatDocuments.tsx`, `pdf-viewer.tsx` |
-| `example_questions` | `{ "chat_id": "chat_12", "questions": ["What is the max thermal load?", "..."] }` | `ChatTextbox.tsx` |
-| `usage_update` | `{ "prompt_tokens": 1240, "completion_tokens": 380, "total_tokens": 1620 }` | `TokenUsageDialog.tsx` |
-| `error` | `{ "code": "GUARDRAIL_BLOCKED", "message": "Request violates topical policy." }` | `async-error-alert.tsx` |
+| `docs-progress` | `{ "stage": "embedding", "filename": "manual.pdf", "source_id": "…" }` | `UploadDocumentsCard.tsx` |
+| `chat-{chat_id}` string | Full moderated answer prefix as it grows | `ChatPage.tsx`, `AskPage.tsx` |
+| `chat-{chat_id}` object | `{ "type": "agent-action", "phase": "start", "tool_name": "agent_step", "message": "…" }` | `AgentActionRow.tsx`, `PersistentTraceBlock.tsx` |
+
+Model chain-of-thought is not exposed. Progress messages are concise workflow/agent status; generated answer text is checked by output guardrails before each prefix is sent.
 
 ---
 

@@ -48,8 +48,10 @@ from src.common.connectors.postgres.feedback import FeedbackRepo
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.connectors.postgres.user import UserRepo
 from src.services.rag.orchestrator import get_main_agent
+from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
 from src.services.chat.schema import AgentProgress, Response
 from src.services.authentication.client import require_user
+from src.services.authentication.opa import default_opa_enforcer
 from config.settings import settings
 
 from llama_index.core.base.llms.types import ChatMessage
@@ -456,6 +458,19 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
 
     except GuardrailViolation:
         raise HTTPException(status_code=403, detail="Blocked by content safety policy.")
+    except HITLApprovalRequired as e:
+        return JSONResponse(
+            status_code=202,
+            content={
+                "status": "approval_required",
+                "approval_id": e.approval_id,
+                "tool_name": e.request.tool_name,
+                "arguments": e.request.arguments,
+                "message": str(e),
+            },
+        )
+    except HITLRejectedError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except PermissionError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
@@ -463,6 +478,47 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
     except Exception as e:
         logger.error(f"Chat invocation error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error.")
+
+
+@app.get("/hitl/pending")
+async def list_pending_hitl(chat_id: Optional[str] = None, current_user=Depends(require_user)):
+    decision = await default_opa_enforcer.check_permission(current_user, "chat:read")
+    if not decision.allowed:
+        raise HTTPException(status_code=403, detail=decision.reason)
+    pending = default_hitl_gate.list_pending(user=current_user.email, chat_id=chat_id)
+    return {"pending": [req.model_dump() for req in pending]}
+
+
+@app.post("/hitl/{approval_id}/approve")
+async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
+    req = default_hitl_gate.get_request(approval_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="HITL approval request not found.")
+    decision = await default_opa_enforcer.check_permission(
+        current_user,
+        "hitl:approve",
+        resource={"requested_by": req.user},
+    )
+    if not decision.allowed:
+        raise HTTPException(status_code=403, detail=decision.reason)
+    updated = default_hitl_gate.approve(approval_id, decided_by=current_user.email)
+    return updated.model_dump()
+
+
+@app.post("/hitl/{approval_id}/reject")
+async def reject_hitl(approval_id: str, reason: Optional[str] = None, current_user=Depends(require_user)):
+    req = default_hitl_gate.get_request(approval_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="HITL approval request not found.")
+    decision = await default_opa_enforcer.check_permission(
+        current_user,
+        "hitl:reject",
+        resource={"requested_by": req.user},
+    )
+    if not decision.allowed:
+        raise HTTPException(status_code=403, detail=decision.reason)
+    updated = default_hitl_gate.reject(approval_id, decided_by=current_user.email, reason=reason)
+    return updated.model_dump()
 
 
 def _validate_user_access(

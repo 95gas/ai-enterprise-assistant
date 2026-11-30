@@ -4,8 +4,13 @@ models:
     model: gpt-4o-mini
 
 rails:
+  config:
+    jailbreak_detection:
+      server_endpoint: ""
+      nim_base_url: ""
   input:
     flows:
+      - jailbreak detection heuristics
       - self check input
   output:
     flows:

@@ -22,7 +22,6 @@ async function chatCompletion(
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
 
-  await new Promise(res => setTimeout(res, 5000))
   const response = await fetch(`/api/general/v0/chats/${chatId}/invoke` , {
     method: "POST",
     credentials: 'same-origin',

@@ -17,13 +17,24 @@ from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.postgres.token import TokenRepo
+from src.common.models.pydantic_ai_adapter import (
+    build_pydantic_ai_model,
+    get_model_name,
+    to_pydantic_ai_messages,
+)
 from src.common.models.tokenizer import TokenCounter
 from src.common.prompt_manager import PromptManager
+from src.knowledge.provenance import (
+    default_provenance_tracker,
+    generate_uuid7,
+    is_valid_uuid7,
+)
 from src.services.rag.retriever import CustomRetriever
 from src.common.logging.logger import DebugLogger
 from src.services.chat.schema import Source
 from config.settings import settings
 from src.common.telemetry import trace_rag_retrieval
+from pydantic_ai import Agent
 
 STORAGE_CHATS = settings.STORAGE_CHATS
 
@@ -43,6 +54,7 @@ class StreamingEvent(Event):
     progress_phase: Union[str, None] = None
     progress_agent: Union[str, None] = None
     duration_ms: Union[int, None] = None
+    is_answer: bool = False
 
 class FinalAnswerEvent(Event):
     pass
@@ -220,16 +232,34 @@ class BaseWorkflow(Workflow):
 
 
     def normalize_nodes_to_sources(self, nodes: List[NodeWithScore]) -> List[Source]:
-        return [Source(type="docs",
-                       filename=n.node.metadata["filename"],
-                       text=str(n.node.text),
-                       chunk_number=n.node.metadata["chunk_number"],
-                       reference_index=n.node.metadata["index_in_doc"],
-                       s3_bucket=n.node.metadata["s3_bucket"],
-                       s3_path=n.node.metadata["s3_path"],
-                       s3_page=n.node.metadata["s3_page"],
-                       uri=n.node.metadata.get("og_uri"),
-                       id=n.node.id_) for n in nodes]
+        sources: List[Source] = []
+        for n in nodes:
+            meta = n.node.metadata or {}
+            raw_ksid = meta.get("knowledge_source_id")
+            ksid = raw_ksid if is_valid_uuid7(raw_ksid) else generate_uuid7()
+            source_kind = meta.get("source_kind", "doc")
+            default_provenance_tracker.advance_stage(
+                ksid,
+                "retrieved",
+                neo4j_node_id=str(n.node.id_),
+            )
+            sources.append(
+                Source(
+                    type=meta.get("source_type", "docs"),
+                    knowledge_source_id=ksid,
+                    source_kind=source_kind,
+                    filename=meta["filename"],
+                    text=str(n.node.text),
+                    chunk_number=meta["chunk_number"],
+                    reference_index=meta["index_in_doc"],
+                    s3_bucket=meta["s3_bucket"],
+                    s3_path=meta["s3_path"],
+                    s3_page=meta["s3_page"],
+                    uri=meta.get("og_uri"),
+                    id=n.node.id_,
+                )
+            )
+        return sources
 
 
     def check_referenced_sources(self,
@@ -271,6 +301,8 @@ class BaseWorkflow(Workflow):
                 return []
             # Step 3: Filter nodes to keep only those that were cited
             cited_sources = [s for s in sources if s.reference_id in all_cited_ids]
+            for s in cited_sources:
+                default_provenance_tracker.advance_stage(s.knowledge_source_id, "cited")
             delta = len(sources) - len(cited_sources)
             self.logger.success(f"Checking references completed. Removed {delta}/{len(sources)} sources.")
             return cited_sources
@@ -487,13 +519,13 @@ class BaseWorkflow(Workflow):
 
     @staticmethod
     def get_model_name_from_llm(
-        llm_client: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM]
+        llm_client: Any
     ) -> str:
         if isinstance(llm_client, AzureOpenAI):
             return llm_client.engine
         if isinstance(llm_client, HuggingFaceLLM):
             return llm_client.model_name
-        return llm_client.model
+        return get_model_name(llm_client)
 
 
     # --- LLM Processing -----------------------------------------------------------------------------------------------------------------------
@@ -551,13 +583,51 @@ class BaseWorkflow(Workflow):
                 yield completion
 
 
-    async def _structured_output(self, output_model: BaseModel, prompt: str = "", messages: List[ChatMessage] = "", label: str = "") -> BaseModel:
-        program = LLMTextCompletionProgram.from_defaults(
-            output_parser=PydanticOutputParser(output_cls=output_model),
-            prompt_template_str=str(prompt) + str(messages),
-            llm=self._llm
+    def _get_pydantic_ai_model(self):
+        return build_pydantic_ai_model(self._llm, provider=self._provider)
+
+    @staticmethod
+    def _split_system_and_user_prompt(
+        messages: Optional[List[ChatMessage]] = None,
+        prompt: Optional[str] = None,
+    ):
+        system_parts: List[str] = []
+        if prompt:
+            system_parts.append(str(prompt))
+        remaining = list(messages or [])
+        if remaining and str(getattr(getattr(remaining[0], "role", None), "value", getattr(remaining[0], "role", ""))).lower() == "system":
+            system_parts.append(str(remaining[0].content or ""))
+            remaining = remaining[1:]
+
+        system_prompt = "\n\n".join(p for p in system_parts if p)
+        if remaining:
+            last_msg = remaining[-1]
+            user_prompt = str(getattr(last_msg, "content", "") or "")
+            history = to_pydantic_ai_messages(remaining[:-1])
+        else:
+            user_prompt = system_prompt or "Proceed."
+            history = []
+        return system_prompt, user_prompt, history
+
+    async def _structured_output(
+        self,
+        output_model: BaseModel,
+        prompt: str = "",
+        messages: List[ChatMessage] = None,
+        label: str = "",
+    ) -> BaseModel:
+        system_prompt, user_prompt, history = self._split_system_and_user_prompt(
+            messages=messages,
+            prompt=prompt,
         )
-        return await program.acall()
+        agent = Agent(
+            model=self._get_pydantic_ai_model(),
+            result_type=output_model,
+            system_prompt=system_prompt,
+            name=label or self.__class__.__name__,
+        )
+        result = await agent.run(user_prompt, message_history=history or None)
+        return result.data
 
     async def _execute_llm_call(self,
                                 messages: List[ChatMessage] = None,
@@ -567,49 +637,62 @@ class BaseWorkflow(Workflow):
                                 label: str = None
                                 ) -> AsyncGenerator[str, None]:
         """
-        Execute an LLM call with retry logic. 
-        Yields the full accumulated text at each step if streaming, 
-        or the final text once if not streaming.
+        Execute an LLM call via PydanticAI Agent with retry logic.
+        Yields the full accumulated text at each step if streaming,
+        or the final text/model once if not streaming.
         """
         if not messages and not prompt:
             self.logger.error("No messages or prompt provided.")
             raise RuntimeError("No messages or prompt provided.")
-        
+
         if streaming and output_model:
             self.logger.error("You cannot stream a structured output.")
             raise RuntimeError("You cannot stream a structured output.")
-        
+
         if label is None or label == "UNDEFINED":
             label = "UNDEFINED"
             self.logger.warning(f"Running prompt with no label [{label}]. Please remember to assign one.")
 
         last_exc = None
-        completion = ""
-        
-        # 1. Isolate the LLM call and retries
+        completion: Any = ""
+        system_prompt, user_prompt, history = self._split_system_and_user_prompt(
+            messages=messages,
+            prompt=prompt,
+        )
+        model = self._get_pydantic_ai_model()
+
         for attempt in range(self.max_retry):
             try:
                 if not output_model:
+                    agent = Agent(
+                        model=model,
+                        system_prompt=system_prompt,
+                        name=label or self.__class__.__name__,
+                    )
                     if streaming:
-                        stream = await self._llm.astream_chat(messages=messages)
-                        async for chunk in self._process_llm_stream(stream):
-                            completion = chunk
-                            yield completion
+                        async with agent.run_stream(
+                            user_prompt,
+                            message_history=history or None,
+                        ) as result:
+                            async for text in result.stream_text():
+                                completion = text
+                                yield completion
                     else:
-                        if not prompt:
-                            response = await self._llm.achat(messages=messages)
-                            completion = response.message.content
-                        else:
-                            response = await self._llm.acomplete(prompt=prompt)
-                            completion = response.text
+                        result = await agent.run(
+                            user_prompt,
+                            message_history=history or None,
+                        )
+                        completion = str(result.data)
                         yield completion
                 else:
-                    completion = await self._structured_output(prompt=prompt, messages=messages, output_model=output_model, label=label)
+                    completion = await self._structured_output(
+                        prompt=prompt,
+                        messages=messages,
+                        output_model=output_model,
+                        label=label,
+                    )
                     yield completion
-                
-                # If we reached here, the LLM call succeeded. Break the retry loop!
-                break 
-                
+                break
             except Exception as exc:
                 last_exc = exc
                 await self._handle_llm_exception(exc, attempt, label)
@@ -617,20 +700,15 @@ class BaseWorkflow(Workflow):
             self.logger.error("Max retries reached.")
             raise RuntimeError("LLM call failed.") from last_exc
 
-        # 2. Handle post-processing safely outside the retry loop
         try:
-            # Extract only text to avoid heavy Pydantic stringification
             input_content = prompt or ""
             if messages:
-                input_content += " ".join([m.content for m in messages if m.content])
+                input_content += " ".join([m.content for m in messages if getattr(m, "content", None)])
             if output_model:
-                input_content += str(output_model.model_json_schema()) 
-                
-            # Run synchronous CPU-bound token counting in a separate thread
+                input_content += str(output_model.model_json_schema())
+
             input_tokens = await asyncio.to_thread(self.tokenizer.count, input_content)
             output_tokens = await asyncio.to_thread(self.tokenizer.count, str(completion))
-            
-            # Save tokens (Assuming this does network I/O, you might want to run this in a thread too if it's not native async)
             self.save_tokens(input_tokens, output_tokens, label=label)
         except Exception as e:
             self.logger.error(f"Failed to calculate or save tokens: {e}")

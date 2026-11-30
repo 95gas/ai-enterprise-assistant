@@ -341,6 +341,32 @@ services:
         restart: unless-stopped
 
     # =========================================================================
+    # LLM EVALUATION SERVICE
+    # =========================================================================
+    evaluation:
+        <<: *common-env-file
+        image: demo-backend-services:latest
+        container_name: evaluation
+        command: >
+            uvicorn src.services.evaluation.app:app
+            --host 0.0.0.0 --port 8012 --log-level info
+        environment:
+            # NeMo Evaluator endpoint (set to running NeMo instance or leave default)
+            NEMO_EVALUATOR_URL: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
+            NEMO_EVALUATOR_API_KEY: "${NEMO_EVALUATOR_API_KEY:-}"
+            # Evaluation storage
+            EVAL_STORAGE_BACKEND: "${EVAL_STORAGE_BACKEND:-json}"
+            EVAL_JSON_DIR: "/app/data/eval_results"
+        ports:
+            - "8012:8012"
+        volumes:
+            - eval_results:/app/data/eval_results
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: unless-stopped
+
+    # =========================================================================
     # FRONTEND
     # =========================================================================
     client:
@@ -457,6 +483,8 @@ volumes:
     tempodata:
         driver: local
     lokidata:
+        driver: local
+    eval_results:
         driver: local
     grafanadata:
         driver: local

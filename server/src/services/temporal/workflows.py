@@ -29,6 +29,7 @@ class DocumentIngestionWorkflow:
     @workflow.run
     async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         user = payload.get("user", "system")
+        socket_id = payload.get("socket_id")
         docs_to_process = payload.get("docs_to_process", [])
 
         results: Dict[str, Any] = {
@@ -63,6 +64,7 @@ class DocumentIngestionWorkflow:
                         "docs_to_process": batch,
                         "mode": mode,
                         "user": user,
+                        "socket_id": socket_id,
                     },
                     start_to_close_timeout=ACTIVITY_TIMEOUT,
                     retry_policy=DEFAULT_RETRY_POLICY,
@@ -102,6 +104,7 @@ class DocumentIngestionWorkflow:
                 {
                     "docs_to_ingest": docs_to_ingest,
                     "user": user,
+                    "socket_id": socket_id,
                 },
                 start_to_close_timeout=ACTIVITY_TIMEOUT,
                 retry_policy=DEFAULT_RETRY_POLICY,
@@ -154,8 +157,38 @@ class DocumentExtractionWorkflow:
         )
 
 
+@workflow.defn(name="evaluation-workflow")
+class EvaluationWorkflow:
+    """
+    Temporal workflow for continuous / scheduled LLM evaluation.
+
+    Runs both Ragas and NeMo Evaluator benchmarks for a given dataset
+    and stores results via the evaluation storage layer.
+
+    Payload keys
+    ------------
+    dataset_name : str   Dataset key from evaluation.yaml (default: "default").
+    model_name   : str   Override the LLM to evaluate (optional).
+    metrics      : list  Subset of metrics to run (optional).
+    """
+
+    @workflow.run
+    async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        return await workflow.execute_activity(
+            "run_evaluation_activity",
+            {
+                "dataset_name": payload.get("dataset_name", "default"),
+                "model_name": payload.get("model_name"),
+                "metrics": payload.get("metrics"),
+            },
+            start_to_close_timeout=ACTIVITY_TIMEOUT,
+            retry_policy=DEFAULT_RETRY_POLICY,
+        )
+
+
 ALL_WORKFLOWS = [
     DocumentIngestionWorkflow,
     DocumentBatchDeleteWorkflow,
     DocumentExtractionWorkflow,
+    EvaluationWorkflow,
 ]

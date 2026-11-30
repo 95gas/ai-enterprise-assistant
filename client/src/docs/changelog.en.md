@@ -11,7 +11,7 @@
    - Number of tokens in the document
    - Where available (Wiki & SharePoint), a button providing a direct link to the original document
 - **Document Nesting & Folder Navigation:** Documents are now organized in nested folders, making it easier to structure information and navigate large collections.
-- **Folder-Based Filtering in Chat:** Users can filter batches of documents in chat by simply selecting a folder—e.g., select "WikiCarraro" to include all Wiki documents in the knowledge base for their chat session.
+- **Folder-Based Filtering in Chat:** Users can filter batches of documents in chat by simply selecting a folder—e.g., select "WikiAskMe" to include all Wiki documents in the knowledge base for their chat session.
 
 ### Modified
 - **Model Management:** Legacy models (GPT-5, mini, nano) were removed due to slow response times. Updated to deploy the more efficient gpt-5.4 and gpt-5.4-mini models for improved performance and reliability.

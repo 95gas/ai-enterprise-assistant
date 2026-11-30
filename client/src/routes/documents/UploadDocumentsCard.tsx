@@ -45,9 +45,9 @@ const FALLBACK_VISIBILITY_GROUPS = [
   "share-engineering_and_innovation-rw",
   "agritalia-all",
   "argentina-all",
-  "carraro-all",
-  "carrarochina-all-users",
-  "carrarona-all",
+  "askme-all",
+  "askmechina-all-users",
+  "askmena-all",
   "cil-all-users",
   "ctl-all-users",
   "poggiofiorito-all",
@@ -63,8 +63,7 @@ const FALLBACK_VISIBILITY_GROUPS = [
 
 
 type ProgressEvent = {
-  user_id?: string
-  stage: "uploading" | "converting" | "embedding" | "indexing" | "ready" | "failed"
+  stage: "queued" | "extracting" | "converting" | "analyzing_tables" | "describing_tables" | "chunking" | "embedding" | "stored" | "indexing" | "ready" | "failed"
   source_id?: string
   filename?: string
   chunks_count?: number
@@ -78,19 +77,12 @@ function UploadDocumentsCard() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<BasicError>()
   const [uploadSuccess, setUploadSuccess] = useState(false);
-  // Phase 27.B+C.3: latest ingestion-progress event (per filename)
-  // streamed from the backend during the synchronous upload request.
-  // Rendered as a status banner above the form so the user sees the
-  // pipeline advance through `uploading → converting → embedding →
-  // indexing → ready / failed` instead of staring at a generic spinner.
+  // Latest stage event per file, streamed while the upload request waits
+  // for extraction, enrichment, chunking, embedding, and indexing.
   const [progressByFile, setProgressByFile] = useState<Record<string, ProgressEvent>>({})
 
   useEffect(() => {
     const onProgress = (data: ProgressEvent) => {
-      // Filter by user_id when available so multi-tenant deployments
-      // don't surface other users' uploads to the current user. The
-      // backend always populates user_id; the falsy branch is defensive.
-      if (data.user_id && user?.id && data.user_id !== user.id) return
       const key = data.filename ?? data.source_id ?? "unknown"
       setProgressByFile((prev) => ({ ...prev, [key]: data }))
     }
@@ -98,7 +90,7 @@ function UploadDocumentsCard() {
     return () => {
       socket.off("docs-progress", onProgress)
     }
-  }, [socket, user?.id])
+  }, [socket])
 
   const formSchema = z.object({
     documents: z.object({
@@ -131,7 +123,7 @@ function UploadDocumentsCard() {
     setError(undefined)
     setProgressByFile({})
 
-    const req = await processDocuments(values.documents)
+    const req = await processDocuments(values.documents, socket.id)
     setLoading(false)
 
     if (!req.ok) {
@@ -159,10 +151,15 @@ function UploadDocumentsCard() {
 
   function stageLabel(stage: ProgressEvent["stage"]): string {
     switch (stage) {
-      case "uploading": return t`Uploading…`
-      case "converting": return t`Converting to Markdown…`
+      case "queued": return t`Queued for processing…`
+      case "extracting": return t`Extracting text…`
+      case "converting": return t`Markdown extracted`
+      case "analyzing_tables": return t`Analyzing tables…`
+      case "describing_tables": return t`Describing tables…`
+      case "chunking": return t`Creating document chunks…`
       case "embedding": return t`Computing embeddings…`
-      case "indexing": return t`Writing to knowledge graph…`
+      case "stored": return t`Markdown stored`
+      case "indexing": return t`Indexing document…`
       case "ready": return t`Ready`
       case "failed": return t`Failed`
     }

@@ -12,6 +12,10 @@ from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.core.workflow.handler import WorkflowHandler
 from typing import List, Dict, Optional, Callable, Any, Annotated, get_type_hints, get_args
 
+from pydantic_ai import Agent, RunContext
+from src.common.models.pydantic_ai_adapter import build_pydantic_ai_model
+from src.knowledge.provenance import default_provenance_tracker, generate_uuid7
+from src.services.chat.hitl import HITLGate, default_hitl_gate
 from src.services.chat.schema import Source
 from src.services.chat.mcp_tools import MCPToolClient
 from src.common.privacy.pii_redactor import get_default_redactor, redact_nested
@@ -43,6 +47,7 @@ class BaseAgentWorkflow(BaseWorkflow):
                  available_agents: List[str] = None,
                  available_tools: List[str] = None,
                  mcp_tool_client: Optional[MCPToolClient] = None,
+                 hitl_gate: Optional[HITLGate] = None,
                  **kwargs) \
                  -> None:
         super().__init__(**kwargs)
@@ -52,8 +57,26 @@ class BaseAgentWorkflow(BaseWorkflow):
         self.curr_stream = ""
         self.available_agents = available_agents
         self.mcp_tool_client = mcp_tool_client or MCPToolClient()
+        self.hitl_gate = hitl_gate or default_hitl_gate
         if self.available_agents:
-            self.set_current_agents(self.available_agents) 
+            self.set_current_agents(self.available_agents)
+
+    def build_pydantic_ai_agent(
+        self,
+        *,
+        system_prompt: str = "",
+        tools: Optional[List[Callable]] = None,
+        result_type: Any = str,
+        name: Optional[str] = None,
+    ) -> Agent:
+        """Create a PydanticAI Agent bound to this workflow's configured model."""
+        return Agent(
+            model=build_pydantic_ai_model(self._llm, provider=self._provider),
+            result_type=result_type,
+            system_prompt=system_prompt,
+            name=name or self.__class__.__name__,
+            tools=tools or (),
+        ) 
 
 
     # --- Tools -------------------------------------------------------------------------------------------------------
@@ -130,9 +153,18 @@ class BaseAgentWorkflow(BaseWorkflow):
                 state: Dict,
                 _server_name=tool.server_name,
                 _tool_name=tool.name,
+                _qualified_name=tool.qualified_name,
                 **arguments,
             ):
                 safe_arguments = redact_nested(arguments, get_default_redactor())
+                if self.hitl_gate.is_write_tool(_tool_name) or self.hitl_gate.is_write_tool(_qualified_name):
+                    await self.hitl_gate.require_approval(
+                        _qualified_name,
+                        safe_arguments if isinstance(safe_arguments, dict) else {"arguments": safe_arguments},
+                        user=self.user,
+                        chat_id=self.chat_id,
+                        approval_id=arguments.get("approval_id"),
+                    )
                 result = await self.mcp_tool_client.call_tool(
                     _server_name,
                     _tool_name,
@@ -160,12 +192,29 @@ class BaseAgentWorkflow(BaseWorkflow):
         try:
             sources = DDGS().text(query, max_results=3)
             if sources:
-                normalized_sources = [Source(type="web",
-                                             filename=s["title"],
-                                             chunk_number=1,
-                                             uri=s["href"],
-                                             text=s["body"],
-                                             id=hashlib.md5((s["href"] or s["body"]).encode()).hexdigest())  for s in sources]
+                normalized_sources = []
+                for s in sources:
+                    ksid = generate_uuid7()
+                    default_provenance_tracker.register(
+                        "web",
+                        knowledge_source_id=ksid,
+                        filename=s["title"],
+                        origin_uri=s["href"],
+                        uploaded_by=self.user,
+                    )
+                    default_provenance_tracker.advance_stage(ksid, "retrieved")
+                    normalized_sources.append(
+                        Source(
+                            type="web",
+                            knowledge_source_id=ksid,
+                            source_kind="web",
+                            filename=s["title"],
+                            chunk_number=1,
+                            uri=s["href"],
+                            text=s["body"],
+                            id=hashlib.md5((s["href"] or s["body"]).encode()).hexdigest(),
+                        )
+                    )
                 new_sources = [s for s in normalized_sources if s not in state["retrieved_sources"] and s not in state["new_sources"]]
                 state["new_sources"].extend(new_sources)
                 tool_response = f"New sources found: {len(new_sources)}"
@@ -237,6 +286,12 @@ class BaseAgentWorkflow(BaseWorkflow):
         Example (correct): write_document(content="This is the full report on climate change...")
         Example (incorrect): write_document(content="Write a report on climate change.")
         """
+        await self.hitl_gate.require_approval(
+            "write_document",
+            {"content_length": len(content), "preview": content[:120]},
+            user=self.user,
+            chat_id=self.chat_id,
+        )
         state["content"] = content
         return f"The document has been written, but not saved yet. Proceed to save it."            
 
@@ -251,6 +306,13 @@ class BaseAgentWorkflow(BaseWorkflow):
         content = state.get("content")
         if not content:
             return "A document needs to be written before being able to save it."
+
+        await self.hitl_gate.require_approval(
+            "save_document",
+            {"filename": filename, "content_length": len(content)},
+            user=self.user,
+            chat_id=self.chat_id,
+        )
 
         prev_info = ""
         name, ext = os.path.splitext(filename)  
@@ -295,6 +357,12 @@ class BaseAgentWorkflow(BaseWorkflow):
         if not os.path.exists(tex_filepath):
             return f"I cannot find '{tex_filepath}'. Here are all the accessible files: {os.listdir(self.chat_folder)}"
         
+        await self.hitl_gate.require_approval(
+            "compile_pdf_from_tex",
+            {"filename": filename},
+            user=self.user,
+            chat_id=self.chat_id,
+        )
         try:
             with tempfile.TemporaryDirectory() as tmpdir:
                 tmpdir_path = Path(tmpdir)
@@ -314,6 +382,12 @@ class BaseAgentWorkflow(BaseWorkflow):
     # Recorded notes
     async def record_note(self, state: Dict, note_title: str, note_content: str) -> str:
         """Useful for recording notes on a given topic. Your input should be notes with a title to save the notes under. You can overwrite a note by entering the same title."""
+        await self.hitl_gate.require_approval(
+            "record_note",
+            {"note_title": note_title, "note_content": note_content},
+            user=self.user,
+            chat_id=self.chat_id,
+        )
         if "recorded_notes" not in state:
             state["recorded_notes"] = {}
         state["recorded_notes"][note_title] = note_content
@@ -327,24 +401,42 @@ class BaseAgentWorkflow(BaseWorkflow):
         
         if note_title not in state["recorded_notes"]:
             return f"There are no notes by the title '{note_title}'."
-        
+
+        await self.hitl_gate.require_approval(
+            "delete_note",
+            {"note_title": note_title},
+            user=self.user,
+            chat_id=self.chat_id,
+        )
         del state["recorded_notes"][note_title]
         return f"Note '{note_title}' has been deleted."
 
     # Ticket
-    def new_empty_ticket(self, state: Dict) -> str:
+    async def new_empty_ticket(self, state: Dict) -> str:
         """Get a new empty ticket."""
+        await self.hitl_gate.require_approval(
+            "new_empty_ticket",
+            {},
+            user=self.user,
+            chat_id=self.chat_id,
+        )
         state["content"] = state["ticket_model"]()
         required_fields = [field for field, value in state["content"].model_dump().items() if value is None]
         return f"A new empty ticket has been created. Please provide: {', '.join(required_fields)}"
 
 
-    def update_ticket(self, state: Dict, **kwargs) -> str:
+    async def update_ticket(self, state: Dict, **kwargs) -> str:
         """
         Update ticket properties. 
         Input should be key-value pairs of the fields to update.
         Example: {"category": "Hardware", "urgency": "High"}
         """
+        await self.hitl_gate.require_approval(
+            "update_ticket",
+            kwargs,
+            user=self.user,
+            chat_id=self.chat_id,
+        )
         ticket = state["content"]
         updates = []
         for key, value in kwargs.items():
@@ -356,11 +448,11 @@ class BaseAgentWorkflow(BaseWorkflow):
         return f"Ticket updated: {', '.join(updates)}"    
 
 
-    def confirm_and_save_ticket(self, state: Dict) -> str:
+    async def confirm_and_save_ticket(self, state: Dict) -> str:
         """Confirm and save ticket."""
         try:
             ticket = state["content"].model_dump()
-        except:
+        except Exception:
             return "The current ticket is not valid, please start anew."
         
         empty_fields = [field for field, value in ticket.items() if value is None]
@@ -378,11 +470,20 @@ class BaseAgentWorkflow(BaseWorkflow):
         elif t_type not in ticket_structure[t_category]["subcategories"][t_subcategory]["ticket_type"]:
             return f"'{t_type}' is not a valid ticket type."
         else:
+            await self.hitl_gate.require_approval(
+                "confirm_and_save_ticket",
+                {"ticket": ticket},
+                user=self.user,
+                chat_id=self.chat_id,
+            )
             try:
-                state["content"] = ticket.model_dump()
-                save_response = self.save_document(state=state, filename="ticket.json") # Adds ticket to CHAT_STORAGE
-                return ("Ticket has been confirmed."
-                        f"{save_response}")
+                import json as _json
+                state["content"] = _json.dumps(ticket, indent=2)
+                os.makedirs(self.chat_folder, exist_ok=True)
+                filepath = os.path.join(self.chat_folder, "ticket.json")
+                with open(filepath, "w", encoding="utf-8") as f:
+                    f.write(state["content"])
+                return "Ticket has been confirmed. Document saved as 'ticket.json'."
             except Exception as e:
                 self.logger.error(f"Error saving the ticket: {e}")
                 return "The ticket was confirmed, however there's been an error saving it."
@@ -410,14 +511,13 @@ class BaseAgentWorkflow(BaseWorkflow):
             raise ValueError(f"Unknown agent: {agent_name}")
 
 
-    async def stream_agent(self, ctx: Context, handler: WorkflowHandler):
+    async def stream_agent(self, ctx: Context, handler: WorkflowHandler, agent_name: str):
         async for event in handler.stream_events():
             if isinstance(event, AgentStream):
-                if event.step: # Tool calling streaming
+                if event.step:
                     self.curr_stream += event.step
-                    ctx.write_event_to_stream(StreamingEvent(msg=self.curr_stream)) 
-                elif event.msg: # Response streaming
-                    ctx.write_event_to_stream(StreamingEvent(msg=self.curr_stream + "\n---\n" + event.msg))
+                elif event.msg and agent_name == "AnswerAgent":
+                    ctx.write_event_to_stream(StreamingEvent(msg=event.msg, is_answer=True))
         result = await handler
         return result
 
@@ -427,7 +527,7 @@ class BaseAgentWorkflow(BaseWorkflow):
         async with ctx.store.edit_state() as ctx_state:
             agent_instance = self.current_agents[agent_name]
             handler = agent_instance.run(state=ctx_state["state"], input_text=input_text)
-            result = await self.stream_agent(ctx=ctx, handler=handler)
+            result = await self.stream_agent(ctx=ctx, handler=handler, agent_name=agent_name)
 
             # Update state based on agent's output
             if hasattr(result, "cited_sources"):

@@ -14,6 +14,7 @@ from src.common.logging.logger import DebugLogger
 from src.common.privacy.pii_redactor import get_default_redactor
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService
 from src.common.telemetry import configure_telemetry
+from src.common.realtime import _redis_url
 from src.services.chat.temporal import TemporalAgentLoopClient, temporal_enabled
 from src.common.models.llama_config import LIConfig
 from src.services.rag.orchestrator import get_main_agent
@@ -101,7 +102,7 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     
     # Set CORS
     CORS(app, origins=ORIGINS, methods=["GET", "POST", "OPTIONS", "DELETE"])
-    socketio.init_app(app, cors_allowed_origins=ORIGINS)
+    socketio.init_app(app, cors_allowed_origins=ORIGINS, message_queue=_redis_url())
     configure_telemetry(app)
 
     # --- Error Handlers ---

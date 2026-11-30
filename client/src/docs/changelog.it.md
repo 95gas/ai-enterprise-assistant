@@ -11,7 +11,7 @@
   - Numero di token del documento
   - Dove disponibile (Wiki e SharePoint), un pulsante con collegamento diretto al documento originale
 - **Nidificazione dei documenti e navigazione tra cartelle:** I documenti sono ora organizzati in cartelle annidate, rendendo più semplice strutturare le informazioni e navigare raccolte di grandi dimensioni.
-- **Filtro per cartella nella chat:** Gli utenti possono filtrare gruppi di documenti in chat semplicemente selezionando una cartella; ad esempio, selezionando "WikiCarraro" per includere tutti i documenti Wiki nella base di conoscenza della sessione di chat.
+- **Filtro per cartella nella chat:** Gli utenti possono filtrare gruppi di documenti in chat semplicemente selezionando una cartella; ad esempio, selezionando "WikiAskMe" per includere tutti i documenti Wiki nella base di conoscenza della sessione di chat.
 
 ### Modifiche
 - **Gestione dei modelli:** I modelli legacy (GPT-5, mini, nano) sono stati rimossi a causa dei tempi di risposta lenti. Sono stati introdotti i modelli più efficienti gpt-5.4 e gpt-5.4-mini per migliorare prestazioni e affidabilità.

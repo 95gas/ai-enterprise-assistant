@@ -6,7 +6,7 @@ from src.utils.env_loader import EnvLoader
 
 
 def test_pipeline_yaml_files_populate_typed_settings():
-    assert settings.theme == "mirai"
+    assert settings.theme == "askme"
     assert settings.system.port == 8080
     assert settings.system.allowed_origins == [
         "http://localhost:5173",

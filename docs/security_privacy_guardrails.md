@@ -54,8 +54,12 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured declaratively via
 
 ---
 
-## 4. Document-Level RBAC & Corpus Isolation
+## 4. OPA RBAC & Document-Level Corpus Isolation (`services/authentication/opa.py` & `config/opa/rbac.rego`)
 
+- **Open Policy Agent (OPA) Enforcement (`opa.py`, `rbac.rego`)**:
+  - Enforces role-based and group-based access control across chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), document ingestion (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL approval decisions (`hitl:approve`, `hitl:reject`).
+  - Supports remote OPA server evaluation (`OPA_URL`) with fail-closed behavior (`OPA_FAIL_CLOSED=true`) and deterministic local Rego-equivalent fallback when no external OPA sidecar is configured.
+  - Exposes `POST /authorize` on the Authentication Service and `require_opa_permission(...)` FastAPI / Flask guards.
 - **Metadata-Driven Access Control (`services/rag/filters.py`)**:
   - Every ingested document chunk in the Vector Store and node in Neo4j carries ownership and role metadata (`owner_id`, `allowed_roles`, `tenant_id`).
   - At query time, `RetrieverFilters` injects mandatory access predicates into both `VectorRAG` and `GraphRAG`, ensuring users can never retrieve or infer knowledge from unauthorized documents.

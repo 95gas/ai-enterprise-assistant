@@ -31,7 +31,7 @@ export default defineConfig({
     },
   },
   server: {
-    allowedHosts: ["test.kami.mir-ai.it", "ask_test.carraro.net"],
+    allowedHosts: ["askme.local", "askme.local"],
     proxy: {
       '/api': {
         target: URL,

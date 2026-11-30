@@ -235,7 +235,7 @@ class FocusModeWorkflow(BaseWorkflow):
         async for response_completion in response_stream:
             answer = response_completion
             if isinstance(response_completion, str):
-                ctx.write_event_to_stream(StreamingEvent(msg=response_completion))
+                ctx.write_event_to_stream(StreamingEvent(msg=response_completion, is_answer=True))
 
         # Check references
         sources = self.check_referenced_sources(answer=str(answer), sources=await ctx.store.get("retrieved_sources"))

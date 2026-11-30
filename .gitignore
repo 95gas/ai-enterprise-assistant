@@ -806,7 +806,7 @@ dir_to_ignore/
 /scripts/output
 /experiments/graph_index/
 /experiments/vector_index/
-/.carrarograph
+/.askmegraph
 /storage/
 /tests
 server/test_env.ipynb

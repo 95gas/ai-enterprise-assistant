@@ -13,7 +13,7 @@
  * row. Reasoning frames come from two sources:
  *
  * 1. Engine pipeline-stage events (`kind: "reasoning"` from
- *    mirai-agent-core's `engine.py`/`orchestrator.py`).
+ *    askme-agent-core's `engine.py`/`orchestrator.py`).
  * 2. `<think>…</think>` blocks the runtime extracts from the
  *    streamed LLM text BEFORE shipping the user-facing answer.
  *

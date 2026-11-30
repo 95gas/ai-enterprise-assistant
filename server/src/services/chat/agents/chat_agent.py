@@ -154,10 +154,15 @@ class ChatAgent(BaseAgentWorkflow):
                 self.logger.info(f"[{step.agent_name}] Running...")
                 progress_id = str(uuid.uuid4())
                 started = time.perf_counter()
+                progress_label = (
+                    "Retrieving relevant sources"
+                    if step.agent_name == "ResearchAgent"
+                    else step.agent_name
+                )
                 ctx.write_event_to_stream(StreamingEvent(
                     progress_id=progress_id,
                     progress_phase="start",
-                    progress_agent=step.agent_name,
+                    progress_agent=progress_label,
                 ))
                 try:
                     agent_resp = await self.call_agent_workflow(
@@ -169,14 +174,14 @@ class ChatAgent(BaseAgentWorkflow):
                     ctx.write_event_to_stream(StreamingEvent(
                         progress_id=progress_id,
                         progress_phase="error",
-                        progress_agent=step.agent_name,
+                        progress_agent=progress_label,
                         duration_ms=int((time.perf_counter() - started) * 1000),
                     ))
                     raise
                 ctx.write_event_to_stream(StreamingEvent(
                     progress_id=progress_id,
                     progress_phase="complete",
-                    progress_agent=step.agent_name,
+                    progress_agent=progress_label,
                     duration_ms=int((time.perf_counter() - started) * 1000),
                 ))
                 msg = f"[{step.agent_name}] Task: {input_text}\nResponse: {agent_resp}"

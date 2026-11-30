@@ -13,6 +13,7 @@ from src.services.chat.workflows.focus import FocusModeWorkflow
 from src.services.chat.schema import AgentProgress, Source, Metadata, Response
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.services.chat.agents.chat_agent import ChatAgent
+from src.services.chat.agents.base_agent import AgentStream
 from src.common.connectors.postgres.base import PostgresManager
 from src.services.rag.retriever import CustomRetriever
 from src.common.logging.logger import DebugLogger
@@ -226,6 +227,8 @@ class QAManager:
                         )
                     else:
                         self.logger.warning(f"Missing step string with step_id: {ev.step_id}")
+                if ev.is_answer and ev.msg:
+                    yield ev.msg
 
         response = await handler
         self.logger.success(f"Workflow {req_info['workflow']} has finished.")

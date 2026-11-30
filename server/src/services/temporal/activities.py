@@ -63,7 +63,7 @@ async def extract_document_activity(payload: Dict[str, Any]) -> Dict[str, Any]:
     user = payload.get("user", "system")
     mode = payload.get("mode", "full")
     docs_to_process = payload.get("docs_to_process", [])
-    sub_payload = {"docs_to_process": docs_to_process}
+    sub_payload = {"docs_to_process": docs_to_process, "socket_id": payload.get("socket_id")}
     endpoint = f"/execute/{mode}"
 
     return await _poll_task_status(
@@ -78,7 +78,7 @@ async def ingest_document_activity(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Temporal activity for chunking, embedding, and indexing documents via md_ingestor."""
     user = payload.get("user", "system")
     docs_to_ingest = payload.get("docs_to_ingest", [])
-    sub_payload = {"docs_to_ingest": docs_to_ingest}
+    sub_payload = {"docs_to_ingest": docs_to_ingest, "socket_id": payload.get("socket_id")}
 
     return await _poll_task_status(
         target_url=MD_INGESTOR_URL,
@@ -100,3 +100,30 @@ async def delete_document_activity(payload: Dict[str, Any]) -> Dict[str, Any]:
         payload=sub_payload,
         user=user,
     )
+
+
+async def run_evaluation_activity(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Temporal activity that runs a full Ragas + NeMo evaluation benchmark.
+
+    Returns a serialisable dict summarising the benchmark report.
+    """
+    from src.services.evaluation.schemas import TriggerEvalRequest
+    from src.services.evaluation.benchmark_runner import BenchmarkRunner
+
+    request = TriggerEvalRequest(
+        dataset_name=payload.get("dataset_name", "default"),
+        model_name=payload.get("model_name"),
+        metrics=payload.get("metrics"),
+        async_run=False,
+    )
+
+    runner = BenchmarkRunner()
+    report = await runner.run(request=request)
+
+    return {
+        "report_id": report.report_id,
+        "runs": len(report.runs),
+        "summary": report.summary,
+        "statuses": {r.run_id: str(r.status) for r in report.runs},
+    }

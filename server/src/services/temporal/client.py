@@ -38,6 +38,7 @@ class TemporalMicroserviceClient:
         docs_to_process: list,
         user: str = "system",
         mode: str = "full",
+        socket_id: Optional[str] = None,
         workflow_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Runs the full ingestion workflow and waits for completion."""
@@ -47,6 +48,7 @@ class TemporalMicroserviceClient:
             "docs_to_process": docs_to_process,
             "user": user,
             "mode": mode,
+            "socket_id": socket_id,
         }
 
         return await client.execute_workflow(

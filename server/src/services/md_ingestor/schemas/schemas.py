@@ -10,6 +10,7 @@ STORAGE_MARKDOWN = settings.STORAGE_MARKDOWN
 class InputData(BaseModel):
     docs_to_ingest: Optional[List[DocumentToIngest]] = Field(default=[], description="List of original documents' metadata to be ingested.")
     docs_to_delete: Optional[List[DocumentToDelete]] = Field(default=[], description="List of documents' metadata to be deleted.")
+    socket_id: Optional[str] = None
 
 class OutputData(BaseModel):
     docs_succeeded: List[str] = Field(description="The list of 'og_filename' of successfully processed documents.")

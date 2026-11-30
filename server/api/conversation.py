@@ -138,8 +138,23 @@ async def handle_streaming_response(
 ):
     """Guard the completed response before emitting any generated text."""
     action_frames = []
+    streamed_prefix = ""
     async for response in response_generator:
         if isinstance(response, str):
+            if response == streamed_prefix:
+                continue
+            try:
+                moderated_prefix = await guardrails.check_output(user_input, response)
+            except GuardrailViolation:
+                continue
+            streamed_prefix = response
+            if socket_id:
+                emit(
+                    f"chat-{chat_id}",
+                    redactor.redact(moderated_prefix),
+                    namespace="/",
+                    to=socket_id,
+                )
             continue
         else:
             final_resp, status_code = response
@@ -186,13 +201,7 @@ async def handle_streaming_response(
                 )
             answer = final_resp.get("answer") if isinstance(final_resp, dict) else None
             if socket_id and isinstance(answer, str):
-                for start in range(0, len(answer), 256):
-                    emit(
-                        f"chat-{chat_id}",
-                        answer[start:start + 256],
-                        namespace="/",
-                        to=socket_id,
-                    )
+                emit(f"chat-{chat_id}", answer, namespace="/", to=socket_id)
             logger.success(f"Request for chat {chat_id} completed successfully.")
             return response_encoder.encode(final_resp), status_code
     return create_error_response("Stream ended without a final response.", 500)

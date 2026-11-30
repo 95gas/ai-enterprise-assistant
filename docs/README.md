@@ -15,7 +15,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | **[Hybrid RAG & Document Ingestion Pipeline](HYBRID_RAG_AND_INGESTION.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, `VectorRAG`, `GraphRAG`, metadata filtering, and reranking. |
 | **[API Reference & Real-Time Streaming](API_AND_REALTIME_SPEC.md)** | Gateway REST APIs (`/login`, `/conversation`, `/ingest`), internal microservice contracts, WebSocket/Socket event protocol, and trace streaming schemas. |
 | **[Security, Privacy & Guardrails](SECURITY_PRIVACY_GUARDRAILS.md)** | Authentication (LDAP + local DB + JWT), NVIDIA NeMo Guardrails integration, automated PII redaction, RBAC document filtering, and secrets management. |
-| **[Frontend & White-Label Architecture](FRONTEND_AND_WHITELABEL.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `carraro`, `mirai`, `necto`). |
+| **[Frontend & White-Label Architecture](FRONTEND_AND_WHITELABEL.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `askme`, `askme`, `necto`). |
 | **[Deployment, Observability & Testing](DEPLOYMENT_OBSERVABILITY_TESTING.md)** | Docker Compose stack, DB initialization, Elasticsearch-to-PostgreSQL migration, Temporal workers, OpenTelemetry/Prometheus/Loki/Tempo/Grafana dashboards, and Pytest suite. |
 
 ---
@@ -26,12 +26,12 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | :--- | :--- |
 | **Frontend Client** | React, TypeScript, Vite, Tailwind CSS, Shadcn/Radix UI, Lingui (`en`, `it`, `zh`), PDF.js, WebSockets |
 | **API Gateway & Services** | Python 3.10+, FastAPI, Uvicorn, Pydantic, `uv` dependency management |
-| **Multi-Agent & Tooling** | Custom Agent Framework (`BaseAgent`), Model Context Protocol (`mcp_tools.py`), YAML Prompt Registry |
+| **Multi-Agent & Tooling** | `pydantic_ai` (`Agent`, `pydantic_ai_adapter.py`), HITL Write Gates (`hitl.py`), Model Context Protocol (`mcp_tools.py`), YAML Prompt Registry |
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
-| **Retrieval & Knowledge** | Hybrid Vector Search, Neo4j Knowledge Graph (`GraphRAG`), Cross-Encoder/LLM Reranker |
+| **Retrieval & Knowledge** | Hybrid Vector Search, Neo4j Knowledge Graph (`GraphRAG`), UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
 | **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (graph store), Amazon S3 / Object Storage, Microsoft SharePoint, Elasticsearch (legacy migration support) |
-| **Safety & Governance** | NVIDIA NeMo Guardrails, Automated PII Redactor, LDAP / JWT Auth |
+| **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, `rbac.rego`), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, LDAP / JWT Auth |
 | **Observability & Ops** | Docker & Docker Compose, Nginx, OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana |
 
 ---
@@ -41,7 +41,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 ```text
 ai-enterprise-assistant/
 ├── client/                     # React + TypeScript + Vite SPA frontend
-│   ├── config/                 # Multi-tenant white-label overrides (carraro, default, mirai, necto)
+│   ├── config/                 # Multi-tenant white-label overrides (askme, default, askme, necto)
 │   ├── public/                 # Static assets (logo.svg, icon.svg)
 │   └── src/
 │       ├── api/                # Typed HTTP clients (apps, chat, document, featureFlags, model, usage)

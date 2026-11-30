@@ -13,7 +13,7 @@
 - **Two-Stage Multimodal Ingestion (`md_maker` + `md_ingestor`)**: Parses PDFs, Office suites (`.docx`, `.pptx`, `.xlsx`), and SharePoint repositories into structured Markdown enriched with VLM/LLM image, slide, and table descriptions before indexing into Vector and Graph stores.
 - **Durable Workflow Execution**: Powered by **Temporal** to handle long-running ingestion pipelines, SharePoint syncs, and deep multi-agent research without HTTP timeouts or state loss.
 - **Enterprise Security, Privacy & Guardrails**: Supports LDAP/Active Directory and local JWT authentication, automated PII redaction (`pii_redactor`), programmable **NVIDIA NeMo Guardrails**, and document-level RBAC isolation.
-- **White-Label & Localized Web Client**: React + TypeScript + Tailwind/Shadcn SPA featuring live agent trace inspection, built-in PDF viewing, token usage forecasting, multi-language support (`en`, `it`, `zh` via Lingui), and white-label tenant builds (`default`, `carraro`, `mirai`, `necto`).
+- **White-Label & Localized Web Client**: React + TypeScript + Tailwind/Shadcn SPA featuring live agent trace inspection, built-in PDF viewing, token usage forecasting, multi-language support (`en`, `it`, `zh` via Lingui), and white-label tenant builds (`default`, `askme`, `askme`, `necto`).
 - **Full-Stack Observability**: End-to-end OpenTelemetry instrumentation feeding Prometheus, Loki, Tempo, and pre-provisioned Grafana dashboards.
 
 ---
@@ -48,7 +48,7 @@ flowchart TB
 ```text
 ai-enterprise-assistant/
 ├── client/                     # React + TypeScript + Vite SPA frontend
-│   ├── config/                 # White-label tenant configurations (default, carraro, mirai, necto)
+│   ├── config/                 # White-label tenant configurations (default, askme, askme, necto)
 │   └── src/                    # Components, API clients, Lingui locales (en/it/zh), routes
 ├── docker/                     # Dockerfiles, docker-compose.yml & observability stack
 │   └── observability/          # OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana
@@ -143,7 +143,7 @@ Each subsystem is tuned through declarative YAML files in `server/config/` (vali
 | **`server/config/guardrails/config.yml`** | **NVIDIA NeMo Guardrails** topical boundaries, jailbreak/prompt-injection filters, and output grounding rules. |
 
 ### 3. Frontend & White-Label Configuration (`client/config/`)
-The React client supports multi-tenant white-labeling via profile folders under `client/config/` (`default`, `carraro`, `mirai`, `necto`):
+The React client supports multi-tenant white-labeling via profile folders under `client/config/` (`default`, `askme`, `askme`, `necto`):
 - **`client/config/<tenant>/.env`**: Configure `VITE_API_BASE_URL`, WebSocket endpoint, default UI language (`en`, `it`, `zh`), and tenant display metadata.
 - **`client/config/<tenant>/src/index.css`**: Customize CSS color tokens, typography, and brand theme variables.
 - **`client/config/<tenant>/public/{logo.svg,icon.svg}`**: Replace brand logos and browser favicons.

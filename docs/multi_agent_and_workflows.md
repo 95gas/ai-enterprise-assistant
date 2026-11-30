@@ -49,9 +49,10 @@ sequenceDiagram
 
 ## Agent Architecture (`server/src/services/chat/agents/`)
 
-### Base Agent (`base_agent.py`)
-All agents inherit from `BaseAgent`, which provides:
-- **Standardized Lifecycle**: `plan()`, `execute()`, and `stream()` hooks.
+### Base Agent (`base_agent.py` & `pydantic_ai_adapter.py`)
+All agents are powered by **`pydantic_ai`** (`Agent` + `build_pydantic_ai_model`) via `BaseAgentWorkflow` and `BaseWorkflow`, which provide:
+- **PydanticAI Execution**: `BaseWorkflow._chat()`, `_complete()`, and `_structured_output()` execute through `pydantic_ai.Agent` with typed `result_type`, message history conversion (`to_pydantic_ai_messages`), and multi-provider adapters (OpenAI, OpenRouter, Ollama, Azure OpenAI, Google Gemini).
+- **HITL Gates on Every Write Tool (`hitl.py`)**: All mutating tools (`write_document`, `save_document`, `compile_pdf_from_tex`, `record_note`, `delete_note`, `new_empty_ticket`, `update_ticket`, `confirm_and_save_ticket`, and mutating MCP tools) enforce `HITLGate.require_approval(...)` before execution. Unapproved calls raise `HITLApprovalRequired` (HTTP 202 with `approval_id`) and can be approved/rejected via `/hitl/pending`, `/hitl/{approval_id}/approve`, and `/hitl/{approval_id}/reject`.
 - **Telemetry & Action Emission**: Emits structured `AgentAction` events (mapped to `client/src/lib/types/AgentAction.ts`) so the frontend `AgentActionRow` and `PersistentTraceBlock` components can render step-by-step reasoning in real time.
 - **Token & Cost Accounting**: Tracks prompt and completion tokens per agent invocation via `common/models/tokenizer.py` and persists usage to PostgreSQL (`common/connectors/postgres/token.py`).
 - **Prompt Binding**: Dynamically resolves agent-specific system instructions from `common/prompt_manager.py`.

@@ -7,6 +7,7 @@ from typing import List, Any, Dict, Union, Optional, Callable
 from llama_index.core.schema import MetadataMode, BaseNode, TextNode
 
 from src.common.schema.documents import DocumentToIngest, DocumentToDelete, ProcessingConfig
+from src.knowledge.provenance import default_provenance_tracker, generate_uuid7
 from src.services.md_ingestor.services.pipeline.chunker import FileChunker
 from src.services.md_ingestor.services.pipeline.embedder import Embedder
 from src.common.document_processing.services.llm_service import LLMService
@@ -167,7 +168,7 @@ class DocIngestor:
 
     async def ingest_batch(self,
                            docs_to_ingest: List[DocumentToIngest],
-                           progress_callback: Optional[Callable[[str], None]] = None,
+                           progress_callback: Optional[Callable[..., None]] = None,
                            progress_filename: Optional[Callable[[str], None]] = None) -> List[Dict[str, DocumentToIngest | DocumentToDelete | Response]]:
         """
         Process multiple files with associated metadata.
@@ -181,15 +182,30 @@ class DocIngestor:
             # Initialize curr_file so it exists if an exception occurs before the page loop
             try:
                 self._upload_markdown_to_s3(file)
+                if progress_callback:
+                    progress_callback("stored", file)
+                default_provenance_tracker.advance_stage(
+                    file.knowledge_source_id,
+                    "stored_s3",
+                    s3_key=f"{file.s3_path}/{file.filename}",
+                )
                 await self._ingest_document(file=file,
                                             progress_callback=progress_callback,
                                             progress_filename=progress_filename)
+                default_provenance_tracker.advance_stage(
+                    file.knowledge_source_id,
+                    "indexed_neo4j",
+                )
+                if progress_callback:
+                    progress_callback("ready", file)
                 responses.append({
                     "file": file,
                     "response": Response(status=200)
                 })
             except Exception as e:
                 self.logger.error(f"Error processing file '{file.og_filename}': {e}")
+                if progress_callback:
+                    progress_callback("failed", file, error="Document indexing failed.")
                 responses.append({
                     "file": DocumentToDelete(
                         filename=file.filename, 
@@ -204,7 +220,7 @@ class DocIngestor:
 
     async def _ingest_document(self,
                                file: DocumentToIngest,
-                               progress_callback: Optional[Callable[[str], None]] = None,
+                               progress_callback: Optional[Callable[..., None]] = None,
                                progress_filename: Optional[Callable[[str], None]] = None) -> None | Exception:
         self.logger.info(f"Processing file {file.og_filename}...")
         upload_datetime = datetime.now().strftime(DATE_FORMAT)
@@ -230,7 +246,7 @@ class DocIngestor:
                           page_path: Path,
                           upload_datetime: str,
                           s3_page: str,
-                          progress_callback: Optional[Callable[[str], None]] = None,
+                          progress_callback: Optional[Callable[..., None]] = None,
                           progress_filename: Optional[Callable[[str], None]] = None) -> None | Exception:
         """
         Run the ingestion pipeline for a file.
@@ -243,8 +259,6 @@ class DocIngestor:
         :return: Flask Response indicating success or failure.
         """
         self.logger.info(f"Starting ingestion pipeline for page: {os.path.basename(page_path)}")
-        if progress_callback:
-            progress_callback(f"Starting processing for '{file.filename}'...")
         try:
             elements = await self._process_file(page_path=page_path,
                                                 upload_datetime=upload_datetime,
@@ -259,14 +273,19 @@ class DocIngestor:
                                                 s3_path=file.s3_path,
                                                 s3_page=s3_page,
                                                 processing=file.processing,
-                                                progress_callback=progress_callback)
+                                                knowledge_source_id=file.knowledge_source_id,
+                                                source_kind=file.source_kind,
+                                                progress_callback=(
+                                                    lambda stage, **details: progress_callback(stage, file, **details)
+                                                    if progress_callback else None
+                                                ))
 
             if not self.vector_manager:
                 self._handle_json_output(elements=elements, filename=file.filename)
             else:
                 # Insert nodes into vector storage
                 if progress_callback:
-                    progress_callback(f"Indexing {file.filename} in vector store...")
+                    progress_callback("indexing", file)
                 self._handle_vector_storage(elements=elements, filename=file.filename)
                 if progress_filename:
                     progress_filename(f"{file.filename}")
@@ -386,7 +405,9 @@ class DocIngestor:
                             uploaded_by: str,
                             og_uri: str | None,
                             processing: ProcessingConfig,
-                            progress_callback: Optional[Callable[[str], None]] = None) -> List[Dict[str, Any]]:
+                            knowledge_source_id: Optional[str] = None,
+                            source_kind: str = "doc",
+                            progress_callback: Optional[Callable[..., None]] = None) -> List[Dict[str, Any]]:
         """
         Processes a single file through partitioning, cleaning, embedding, and visibility_groups addition.
         :param file_path: Path to the file.
@@ -397,8 +418,8 @@ class DocIngestor:
         :return: Processed elements.
         """
         try:
-            if progress_callback:
-                progress_callback(f"Extracting content from \"{filename}\"...")
+            if progress_callback and processing.tables:
+                progress_callback("analyzing_tables")
 
             with open(page_path, "r", encoding="utf8") as f:
                 content = f.read()
@@ -425,16 +446,25 @@ class DocIngestor:
                       "og_last_modified": og_last_modified,
                       "og_filename": og_filename,
                       "og_uri": og_uri,
+                      "knowledge_source_id": knowledge_source_id or generate_uuid7(),
+                      "source_kind": source_kind,
                       "processing": str(processing.model_dump(mode='json'))
             }}]
+            elements = await self.chunker.run_chunker(
+                md_pages=input_doc,
+                filename=og_filename,
+                process_tables=processing.tables,
+                progress_callback=progress_callback,
+            )
+            if knowledge_source_id:
+                default_provenance_tracker.advance_stage(knowledge_source_id, "chunked")
             if progress_callback:
-                progress_callback(f"Chunking content for \"{og_filename}\"...")
-            elements = await self.chunker.run_chunker(md_pages=input_doc, filename=og_filename, process_tables=processing.tables)
-            if progress_callback:
-                progress_callback(f"Generating embeddings for \"{og_filename}\"...")
+                progress_callback("embedding")
             elements = await self.embedder.run_embedder(elements, filename=og_filename, max_workers=NUM_WORKERS)
+            if knowledge_source_id:
+                default_provenance_tracker.advance_stage(knowledge_source_id, "embedded")
             if progress_callback:
-                progress_callback(f"Finalizing processing for \"{og_filename}\"...")
+                progress_callback("indexing")
             self.logger.info("Cleaning up temporary files...")
 
             return elements

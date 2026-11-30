@@ -1,10 +1,10 @@
 # Introduction
 
-Welcome to **ASK**, an intelligent assistant developed by Carraro Group. 
+Welcome to **AskMe**.
 
-**ASK** employs advanced document search, enabling fast, understandable responses tailored to queries rooted in the organization’s knowledge base. Document search respects privacy and only accesses documents permitted to the user by group. 
+**AskMe** employs advanced document search, enabling fast, understandable responses tailored to queries rooted in the organization’s knowledge base. Document search respects privacy and only accesses documents permitted to the user by group. 
 
-Users can interact with **ASK** in natural language, just like speaking to a collegue.
+Users can interact with **AskMe** in natural language, just like speaking to a collegue.
 
 ## Glossary
 
@@ -16,7 +16,7 @@ A unit of text used by language models as the basic element of processing. Token
 
 # Work Area
 
-## ASK
+## AskMe
 
 The Work Area is designed as the main hub for initiating new chats and managing interactive sessions across various features.
 

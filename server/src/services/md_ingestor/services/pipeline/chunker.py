@@ -70,7 +70,8 @@ class FileChunker:
     async def run_chunker(self,
                           md_pages: List[Dict[str, Any]],
                           filename: str,
-                          process_tables: bool) -> Optional[List[Dict[str, Any]]]:
+                          process_tables: bool,
+                          progress_callback=None) -> Optional[List[Dict[str, Any]]]:
         """
         Executes the chunking pipeline on the provided elements.
         :param filename: Name of the file being processed.
@@ -82,11 +83,22 @@ class FileChunker:
         """
         self.logger.info(f"Chunking pipeline started for file: {filename}")
         try:
+            if progress_callback and process_tables:
+                progress_callback("analyzing_tables")
             elements = self.get_elements(md_pages=md_pages, process_tables=process_tables)
             if process_tables:
-                elements = await self.descr_tables(elements=elements, filename=filename, max_workers=NUM_WORKERS)
+                elements = await self.descr_tables(
+                    elements=elements,
+                    filename=filename,
+                    max_workers=NUM_WORKERS,
+                    progress_callback=progress_callback,
+                )
+            if progress_callback:
+                progress_callback("chunking")
             elements = self.tokenize(filename, md_pages, elements)
             elements = self.text_merger(elements)
+            if progress_callback:
+                progress_callback("chunking", chunks_count=len(elements))
             self.logger.success(f"Chunking pipeline finished for file: {filename}")
             return elements
 
@@ -126,7 +138,8 @@ class FileChunker:
                      filename: str,
                      header_rows: int = 10,
                      max_token_table: int = 4096,
-                     max_workers: int = 5) -> List[Dict[str, Any]]:
+                     max_workers: int = 5,
+                     progress_callback=None) -> List[Dict[str, Any]]:
         """
         Orchestrates the parallel processing of tables.
         """
@@ -138,6 +151,8 @@ class FileChunker:
 
         sub_table_elements = []
         text_elements, table_elements = self.separate_elements(elements)
+        if table_elements and progress_callback:
+            progress_callback("describing_tables")
         indexed_tables = list(enumerate(table_elements))
 
         # Execute Parallel
