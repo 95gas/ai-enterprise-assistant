@@ -91,6 +91,11 @@ cd ai-enterprise-assistant
 cp server/config/secrets.env.example server/config/secrets.env
 ```
 
+The default model configuration uses OpenRouter's free tier (`openrouter/free`
+for chat and `nvidia/nemotron-3.5-embed-8b:free` for embeddings). Set a free
+`OPENROUTER_API_KEY` from https://openrouter.ai/settings/keys in
+`server/config/secrets.env` before starting the services.
+
 ### 3. Install Local Dependencies *(Optional — for Local Development)*
 If you plan to run the backend or frontend outside Docker:
 
@@ -115,7 +120,7 @@ All runtime behavior, model providers, storage connectors, safety policies, and 
 
 ### 1. Secrets & Environment Variables (`server/config/secrets.env`)
 Use this single file for local application runs and Docker Compose:
-- **LLM & VLM Provider Keys**: API keys and base URLs for OpenAI, Azure OpenAI, or self-hosted vLLM/Ollama endpoints (`OLLAMA_BASE_URL`).
+- **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the free `openrouter/free` LLM and `nvidia/nemotron-3.5-embed-8b:free` embedder), OpenAI, Azure OpenAI, or self-hosted vLLM/Ollama endpoints (`OLLAMA_BASE_URL`).
 - **Relational & Graph Databases**: PostgreSQL connection credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and Neo4j credentials (`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`).
 - **Object Storage & SharePoint**: SeaweedFS / S3 credentials (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) and optional Microsoft SharePoint / Graph API credentials (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`, `SHAREPOINT_SITE_URL`).
 - **Authentication & LDAP**: `JWT_SECRET`, token expiration TTL, and optional enterprise LDAP bind settings (`LDAP_SERVER_URI`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN`).
@@ -128,7 +133,7 @@ Each subsystem is tuned through declarative YAML files in `server/config/` (vali
 | :--- | :--- |
 | **`server/config/system.yaml`** | Runtime environment (`dev`/`prod`), API Gateway host/port, allowed CORS origins, log levels, and global feature flags. |
 | **`server/config/microservices.yaml`** | Internal URLs, ports, HTTP timeouts, retry policies, and service-to-service headers for `authentication`, `chat`, `rag`, `md_maker`, `md_ingestor`, and `temporal`. |
-| **`server/config/models.yaml`** | Model providers, model names, temperatures, max tokens, and context limits for **chat LLMs**, **Vision-Language Models (VLMs)**, **dense embedding models**, and **rerankers**. |
+| **`server/config/models.yaml`** | Model providers, model names, temperatures, max tokens, and context limits for **chat LLMs**, **Vision-Language Models (VLMs)**, **dense embedding models**, and **rerankers**. Defaults to the free OpenRouter models; local Hugging Face demo models are also registered. |
 | **`server/config/chat.yaml`** | Conversation memory window length, WebSocket streaming intervals, default agent routing rules, and workflow defaults (`default`, `focus`, `example_questions`). |
 | **`server/config/ingestion.yaml`** | Semantic chunk size, chunk overlap, allowed MIME types/file extensions, VLM image/slide/table description toggles, and ingestion batch sizes. |
 | **`server/config/storage.yaml`** | PostgreSQL pool sizes, Neo4j graph database names, S3 raw/markdown bucket prefixes, and SharePoint document library mappings. |
@@ -157,6 +162,9 @@ The React client supports multi-tenant white-labeling via profile folders under 
    To also start the **Observability stack** (OpenTelemetry Collector, Prometheus, Loki, Tempo, and Grafana), enable the `observability` profile:
    ```bash
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
+   ```
+   ```bash
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml up -d --build
    ```
 
 2. **Create an initial user account**:

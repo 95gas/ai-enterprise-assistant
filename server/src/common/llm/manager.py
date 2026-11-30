@@ -19,6 +19,7 @@ from llama_index.llms.huggingface import HuggingFaceLLM
 from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.models.tokenizer import TokenCounter
+from src.common.models.openrouter import OpenRouterLLM
 from src.common.logging.logger import DebugLogger
 
 
@@ -89,6 +90,8 @@ class LLMCallManager:
             return "ollama"
         elif isinstance(client, GoogleGenAI):
             return "google"
+        elif isinstance(client, OpenRouterLLM):
+            return "openrouter"
         elif isinstance(client, OpenAI):
             return "openai"
         elif isinstance(client, HuggingFaceLLM):

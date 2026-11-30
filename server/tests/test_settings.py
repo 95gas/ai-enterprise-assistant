@@ -20,9 +20,14 @@ def test_pipeline_yaml_files_populate_typed_settings():
     assert settings.credentials.default_values.tot_token_limit == 10000
     assert settings.ticket_structure["type"] == ["Incident", "Service", "Change"]
     models = settings.models_info
-    assert models.chat_models[0].provider == "huggingface"
-    assert models.providers["huggingface"]["demo_chat"]["actual_model_name"] == "google/gemma-3-270m-it"
-    assert models.embedder_model.provider == "huggingface"
+    assert models.chat_models[0].provider == "openrouter"
+    assert models.providers["openrouter"]["free_chat"]["actual_model_name"] == "openrouter/free"
+    assert models.embedder_model.provider == "openrouter"
+    assert models.providers["openrouter"]["free_embedder"]["actual_model_name"] == (
+        "nvidia/nemotron-3.5-embed-8b:free"
+    )
+    assert models.providers["openrouter"]["free_embedder"]["embedding_dimensions"] == 4096
+    # The local Hugging Face demo models remain available as an alternative.
     assert models.providers["huggingface"]["demo_embedder"]["embedding_dimensions"] == 384
     assert settings.s3.url == "http://localhost:8333"
 

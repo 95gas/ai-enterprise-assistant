@@ -7,18 +7,35 @@ models_info:
       demo_embedder:
         actual_model_name: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
         embedding_dimensions: 384
+    openrouter:
+      free_chat:
+        actual_model_name: openrouter/free
+        context_window: 200000
+      free_embedder:
+        actual_model_name: nvidia/nemotron-3.5-embed-8b:free
+        embedding_dimensions: 4096
   chat_models:
-    - provider: huggingface
-      custom_name: demo_chat
+    - provider: openrouter
+      custom_name: free_chat
   embedder_model:
-    provider: huggingface
-    custom_name: demo_embedder
+    provider: openrouter
+    custom_name: free_embedder
   helper_model:
-    provider: huggingface
-    custom_name: demo_chat
+    provider: openrouter
+    custom_name: free_chat
   doc_model:
-    provider: huggingface
-    custom_name: demo_chat
+    provider: openrouter
+    custom_name: free_chat
   vision_model:
-    provider: huggingface
-    custom_name: demo_chat
+    provider: openrouter
+    custom_name: free_chat
+
+
+
+1. convert the project using pydantic_ai.
+2. add HITL gates on every write tool:
+3. Replace any reference to 'Carraro' and 'Mirai' with 'AskMe'
+4. Apply OPA RBAC
+5. NeMo Guardrails for input and output. 
+6. add a KnowledgeSourceID 
+7.

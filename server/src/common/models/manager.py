@@ -14,6 +14,7 @@ from llama_index.embeddings.ollama import OllamaEmbedding
 from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.logging.logger import DebugLogger
+from src.common.models.openrouter import OpenRouterLLM
 from config.settings import settings
 
 GOOGLE_CREDENTIALS_PATH = settings.GOOGLE_CREDENTIALS_PATH
@@ -74,6 +75,8 @@ class ModelManager:
         self._azureopenai_embed_model = None
         self._ollama_embed_model = None
         self._huggingface_embed_model = None
+        self._openrouter_embed_model = None
+        self._openrouter_embed_key = None
 
         # Validate critical model variables
         self._validate_model_variables()
@@ -185,16 +188,45 @@ class ModelManager:
             context_window=context_window
         )
 
-    def openrouter_llm(self, model_name: str) -> OpenAI:
-        """Create an OpenRouter chat model through its OpenAI-compatible API."""
+    @staticmethod
+    def _openrouter_headers() -> Dict[str, str]:
+        """Build the optional attribution headers recommended by OpenRouter."""
+        config = settings.models_secrets.openrouter
+        headers = {}
+        if config.site_url:
+            headers["HTTP-Referer"] = config.site_url
+        if config.app_name:
+            headers["X-Title"] = config.app_name
+        return headers
+
+    @staticmethod
+    def _require_openrouter_api_key() -> str:
         config = settings.models_secrets.openrouter
         if not config.api_key:
             raise ValueError("OPENROUTER_API_KEY is required for OpenRouter models.")
+        return config.api_key
+
+    def openrouter_llm(
+            self,
+            model_name: str,
+            context_window: Optional[int] = None,
+            temperature: Optional[float] = None,
+            max_retries: Optional[int] = None,
+            timeout: Optional[int] = None,
+    ) -> OpenRouterLLM:
+        """Create an OpenRouter chat model through its OpenAI-compatible API."""
+        api_key = self._require_openrouter_api_key()
+        config = settings.models_secrets.openrouter
         self.logger.info(f"Initializing OpenRouter LLM with model: {model_name}")
-        return OpenAI(
+        return OpenRouterLLM(
             model=model_name,
-            api_key=config.api_key,
+            api_key=api_key,
             api_base=config.api_base,
+            temperature=temperature if temperature is not None else 0.0,
+            context_window=context_window or 4096,
+            max_retries=max_retries if max_retries is not None else 0,
+            timeout=timeout if timeout is not None else 360,
+            default_headers=self._openrouter_headers() or None,
         )
 
     def huggingface_llm(
@@ -245,6 +277,31 @@ class ModelManager:
             self._openai_embed_model = OpenAIEmbedding(model=model_name)
         return self._openai_embed_model
 
+
+    def openrouter_embedder(
+            self,
+            model_name: str,
+            embedding_dimensions: Optional[int] = None,
+    ) -> OpenAIEmbedding:
+        """Create an OpenRouter embedding model through its OpenAI-compatible API."""
+        api_key = self._require_openrouter_api_key()
+        config = settings.models_secrets.openrouter
+        cache_key = (model_name, embedding_dimensions)
+        if self._openrouter_embed_key != cache_key:
+            self.logger.info(f"Initializing OpenRouter embedding model: {model_name}")
+            # LlamaIndex validates `model` against OpenAIEmbeddingModelType. Pass a
+            # valid placeholder for that lookup and use `model_name` for the actual
+            # model id sent to the OpenAI-compatible OpenRouter embeddings API.
+            self._openrouter_embed_model = OpenAIEmbedding(
+                model="text-embedding-3-small",
+                model_name=model_name,
+                api_key=api_key,
+                api_base=config.api_base,
+                dimensions=embedding_dimensions,
+                default_headers=self._openrouter_headers() or None,
+            )
+            self._openrouter_embed_key = cache_key
+        return self._openrouter_embed_model
 
     def azure_embedder(self, 
                        model_name: str, 
@@ -334,7 +391,13 @@ class ModelManager:
             return self.openai_llm(actual_name)
 
         elif provider == "openrouter":
-            return self.openrouter_llm(actual_name)
+            return self.openrouter_llm(
+                model_name=actual_name,
+                context_window=context_window,
+                temperature=temperature,
+                max_retries=kwargs.get("max_retries"),
+                timeout=kwargs.get("timeout"),
+            )
 
         elif provider == "azure":
             return self.azure_llm(
@@ -365,6 +428,12 @@ class ModelManager:
 
         elif provider == "openai":
             return self.openai_embedder(actual_name)
+
+        elif provider == "openrouter":
+            return self.openrouter_embedder(
+                model_name=actual_name,
+                embedding_dimensions=config.get("embedding_dimensions"),
+            )
 
         elif provider == "azure":
             return self.azure_embedder(

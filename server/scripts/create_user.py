@@ -2,7 +2,6 @@ import argparse
 from datetime import datetime, timezone
 from getpass import getpass
 
-from src.services.authentication.hashing import PasswordHasher
 from src.common.connectors.postgres.base import get_postgres_manager
 from src.common.connectors.postgres.user import UserRepo
 from config.settings import settings
