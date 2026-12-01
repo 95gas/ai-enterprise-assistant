@@ -1,5 +1,4 @@
-import chatCompletion, { cancelChatAnswer, newChat, saveChatWithMessages } from "@/api/chat"
-import AgentActionRow from "@/components/sections/AgentActionRow"
+import chatCompletion, { cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages } from "@/api/chat"
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
@@ -8,13 +7,12 @@ import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction"
 import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Toggle } from "@/components/ui/toggle"
-import useSocket from "@/lib/hooks/useSocket"
+import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket"
 import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { defer, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom"
-import { getChats } from "@/api/chat"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -22,7 +20,6 @@ import { getModels } from "@/api/model"
 import { Model } from "@/lib/types/Model"
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth"
-import RecentChatsGroup from "../chats/RecentChatsGroup"
 
 function AskPage() {
   const { user } = useAuth()
@@ -72,6 +69,7 @@ function AskPage() {
 
   const [latestAssistantMessage, setLatestAssistantMessage] = useState<string | undefined>()
   const [latestUserMessage, setLatestUserMessage] = useState<string | undefined>()
+  const [hideStreamingCitations, setHideStreamingCitations] = useState(false)
   // Phase 44 / UC-23 — in-flight agent-action chip frames. Same pattern
   // as `ChatPage.tsx`: the chat-{id} listener dispatches by payload
   // shape; this list is cleared at the top of every turn.
@@ -154,6 +152,12 @@ function AskPage() {
 
       if (tmpChat && !controller.signal.aborted) {
         const chatForRequest = tmpChat
+        const socketId = await waitForSocketConnection(socket, controller.signal)
+        if (controller.signal.aborted) {
+          if (activeRequest.current === controller) activeRequest.current = null
+          setLoading(false)
+          return
+        }
         chatCompletion(
           chatForRequest.id,
           "chat",
@@ -163,7 +167,7 @@ function AskPage() {
           oldMessages.length,
           null,
           chatForRequest.name,
-          socket.id,
+          socketId,
           workspaceFiles,
           uploadedFiles,
           controller.signal,
@@ -176,7 +180,10 @@ function AskPage() {
               role: MessageRole.Assistant,
               content: res.answer,
               sources: res.sources,
-              metadata: res.metadata
+              metadata: {
+                ...res.metadata,
+                hide_citations: uploadedFiles.length > 0,
+              }
             }
           ]
 
@@ -208,9 +215,10 @@ function AskPage() {
             setTokensBlock(true)
           }
 
-          saveChatWithMessages(chatForRequest.id, updatedMessages)
-          if (chatForRequest.name === null && res.metadata.chat_name) {
-            setChat({...chatForRequest, name: res.metadata.chat_name})
+          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata.chat_name : undefined
+          saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
+          if (generatedChatName) {
+            setChat({...chatForRequest, name: generatedChatName})
           }
         }).catch((error) => {
           if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
@@ -263,13 +271,15 @@ function AskPage() {
 
   const onSend = async () => {
     const userQuestion = message
+    setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
     setLatestAssistantMessage("")
     setAgentActions([])
     setMessage("")
 
     const oldMessages = messages
-
+    setUploadedFiles([])
+    setWorkspaceFiles({})
     await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion}, workflow)
   }
 
@@ -298,16 +308,16 @@ function AskPage() {
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
                 {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage}} />}
-                {/* Phase 44 / UC-23 — in-flight agent-action chips above the streaming assistant bubble. */}
-                {(loading || agentActions.length > 0) && (
-                  <AgentActionRow
-                    frames={agentActions}
-                    loading={loading || stopping}
-                    streamingText={latestAssistantMessage}
+                {(loading || latestAssistantMessage !== undefined) && (
+                  <AssistantMessageComponent
+                    text={latestAssistantMessage ?? ""}
+                    loading={loading && !stopping}
+                    reasoningFrames={agentActions.filter((frame) => frame.tool_name === "reasoning")}
+                    actionFrames={agentActions}
                     chatId={chat?.id}
+                    hideCitations={hideStreamingCitations}
                   />
                 )}
-                {latestAssistantMessage !== undefined && <AssistantMessageComponent text={latestAssistantMessage} loading={loading} />}
                 <div className="pt-[18.5rem]" ref={bottomRef} />
               </div>
             </div>
@@ -379,10 +389,9 @@ const AskRoute: Route = {
   element: <AskPage />,
   loader: async () => {
     const chatWithMessages = new Promise((res) => res({messages: []}))
-    const chats = getChats()
     const models = getModels()
 
-    return defer({ chats, chatWithMessages, models })
+    return defer({ chatWithMessages, models })
   },
   handle: {
     getPageName: () => import.meta.env.VITE_NAME,
@@ -390,10 +399,6 @@ const AskRoute: Route = {
       group: "workarea",
       icon: <BotMessageSquare className='h-4 w-4'/>
     }),
-    getPageActions: (data, open) => {
-      const chats = (data as { chats: Chat[] }).chats
-      return <RecentChatsGroup chats={chats} open={open} />
-    }
   }
 }
 

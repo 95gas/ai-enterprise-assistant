@@ -454,6 +454,7 @@ class Settings(BaseSettings):
     models_secrets: ModelsSettings = Field(default_factory=ModelsSettings)
     CHAT_HISTORY_BUFFER_SIZE: int = 8192
     WEB_SEARCH_TOP_PAGES: int = Field(default=3, ge=1, le=10)
+    SEARXNG_URL: str = "http://localhost:8088"
     CHAT_ATTACHMENT_MAX_FILES: int = Field(default=5, ge=1, le=10)
     CHAT_ATTACHMENT_MAX_FILE_BYTES: int = Field(default=10_000_000, ge=1)
     CHAT_ATTACHMENT_MAX_TOTAL_BYTES: int = Field(default=20_000_000, ge=1)

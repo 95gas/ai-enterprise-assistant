@@ -6,7 +6,7 @@ from src.knowledge.provenance import generate_uuid7
 
 class Source(BaseModel):
     type: Literal["docs", "web", "provided", "produced", "image", "external_kb"] = Field(description="- 'docs' for retrieved sources from the Neo4J database; "
-                                                                             "- 'web' for sources retrieved using DDGS; "
+                                                                             "- 'web' for sources retrieved using SearXNG; "
                                                                              "- 'provided' for sources provided in input by the user; "
                                                                              "- 'produced' for sources produced by the Assistant during the current interaction; "
                                                                              "- 'image' for image sources; "

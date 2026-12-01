@@ -17,7 +17,9 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
   const { user } = useAuth()
   const [usage, setUsage] = useState<Model[]>([])
   const totalUsage = usage.reduce((a, b) => a + b.tot_tokens_timeframe, 0)
-  const totalUsagePercentage = Math.min(Math.ceil((totalUsage / user!.tot_token_limit) * 100), 100)
+  const totalUsagePercentage = user && user.tot_token_limit > 0
+    ? Math.min(Math.ceil((totalUsage / user.tot_token_limit) * 100), 100)
+    : 0
 
   useEffect(() => {
     getModels().then(res => setUsage(res))
@@ -49,7 +51,9 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
     header: t`Tokens usage`,
     cell: ({ row }) => {
       const model = row.original
-      const percentage = Math.min(Math.ceil((model.tot_tokens_timeframe / model.tokens_limit) * 100), 100)
+      const percentage = model.tokens_limit > 0
+        ? Math.min(Math.ceil((model.tot_tokens_timeframe / model.tokens_limit) * 100), 100)
+        : 0
       return (
         <div className="w-56 space-y-1">
           <Progress value={percentage} className="h-2"/>
@@ -80,7 +84,10 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
           <DialogTitle><Trans>Tokens Consumption</Trans></DialogTitle>
           <DialogDescription><Trans>Details on the usage of tokens</Trans></DialogDescription>
         </DialogHeader>
-        <div><Trans>Account tokens usage</Trans></div>
+        <div className="space-y-1">
+          <div className="font-medium"><Trans>Account tokens usage</Trans></div>
+          {user?.email && <div className="text-sm text-muted-foreground">{user.email}</div>}
+        </div>
         <div className="w-full space-y-1 border p-4 rounded-md">
           <Progress value={totalUsagePercentage} className="h-2"/>
           <div className="flex justify-between text-xs text-muted-foreground">

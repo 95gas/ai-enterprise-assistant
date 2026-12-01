@@ -585,38 +585,60 @@ def test_code_uses_uploaded_file_findings_before_generation(tmp_path, monkeypatc
     ]
 
 
-def test_web_research_obeys_configured_top_page_limit(tmp_path, monkeypatch):
+def test_web_research_uses_searxng_and_obeys_configured_top_page_limit(
+    tmp_path, monkeypatch
+):
     workflow = create_agent(tmp_path, monkeypatch)
     monkeypatch.setattr(orchestrator.settings, "WEB_SEARCH_TOP_PAGES", 2)
-    search_args = []
+    monkeypatch.setattr(orchestrator.settings, "SEARXNG_URL", "http://searx.test/")
+    requested = []
 
-    class FakeDDGS:
-        def text(self, query, max_results):
-            search_args.append((query, max_results))
-            return [
-                {"href": f"https://example.test/{n}", "title": f"Page {n}", "body": "Evidence"}
-                for n in range(5)
-            ]
-
-    class FakeAgent:
-        def __init__(self, *_args, **_kwargs):
+    class FakeResponse:
+        def raise_for_status(self):
             pass
 
-        async def run(self, *_args, **_kwargs):
-            return SimpleNamespace(data="The results describe the topic. [1]")
+        def json(self):
+            return {
+                "results": [
+                    {
+                        "url": f"https://example.test/{n}",
+                        "title": f"Page {n}",
+                        "content": "Evidence",
+                    }
+                    for n in range(5)
+                ]
+            }
 
-    monkeypatch.setattr(orchestrator, "DDGS", FakeDDGS)
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
-    monkeypatch.setattr(
-        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
-    )
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            assert timeout == 15.0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def get(self, url, params):
+            requested.append((url, params))
+            return FakeResponse()
+
+    async def summarize(_name, _query, sources, _config):
+        assert len(sources) == 2
+        return "The results describe the topic. [1]"
+
+    monkeypatch.setattr(orchestrator.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(workflow, "_summarize_sources", summarize)
     state = {"sources": [], "next_reference_id": 1}
     ctx = SimpleNamespace(write_event_to_stream=lambda _event: None)
 
     summary = asyncio.run(workflow._web_research(ctx, "topic", state))
 
-    assert search_args == [("topic", 2)]
+    assert requested == [
+        ("http://searx.test/search", {"q": "topic", "format": "json"})
+    ]
     assert len(state["sources"]) == 2
+    assert state["sources"][0].uri == "https://example.test/0"
     assert summary == "The results describe the topic. [1]"
 
 

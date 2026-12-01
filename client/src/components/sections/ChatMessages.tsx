@@ -4,9 +4,11 @@ import { Button } from "../ui/button";
 import { MutableRefObject, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
-import { Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
+import { AgentActionFrame } from "@/lib/types/AgentAction";
+import { Brain, Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
+import AgentActionRow from "./AgentActionRow";
 import { Trans } from "@lingui/react/macro";
 import { toast } from "sonner";
 import { t } from "@lingui/core/macro";
@@ -18,7 +20,7 @@ import remarkGfm from "remark-gfm";
 
 function UserMessageComponent({ message }: { message: UserMessage }) {
   return (
-    <div className="w-full flex space-x-2">
+    <div className="group/message w-full flex space-x-2">
       <div className="max-w-full ml-auto flex flex-col  space-y-1">
         <Card
           className="px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap"
@@ -26,8 +28,8 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
         >
           {message.content}
         </Card>
-        <div className="w-full text-sm text-muted-foreground flex justify-end items-center">
-          <Button variant={"ghost"} size={"sm"} onClick={() => {
+        <div className="flex w-full items-center justify-end text-sm text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+          <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
             copy(message.content)
             toast.info(t`Message copied to clipboard`)
           }}>
@@ -126,28 +128,69 @@ function AssistantMessageComponent(props: {
 } | {
   text: string,
   loading: boolean,
+  reasoningFrames?: AgentActionFrame[],
+  actionFrames?: AgentActionFrame[],
+  chatId?: string,
+  hideCitations?: boolean,
 }) {
-  const renderMessage = () => {
-    if (props.loading) {
-      if ("text" in props && props.text.length > 0) {
-        <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-muted-foreground">
-          <StyledMarkdown>{props.text ?? ""}</StyledMarkdown>
-        </div>
-      } else {
-        return (
-          <LoaderCircle className="w-5 h-5 my-1 animate-spin"/>
-        )
-      }
-    }
+  if ("text" in props && !props.text && !props.loading && !props.reasoningFrames?.length && !props.actionFrames?.length) {
+    return null
+  }
 
+  const renderMessage = () => {
     if ("text" in props) {
+      const reasoningList = props.loading && props.reasoningFrames?.length ? (
+        <section
+          className="rounded-md border bg-muted/30 px-3 py-2"
+          aria-label="Assistant reasoning"
+          aria-live="polite"
+          data-testid="assistant-reasoning-list"
+        >
+          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Brain className="size-3.5" aria-hidden="true" />
+            <Trans>Reasoning summary</Trans>
+          </div>
+          <ol className="flex flex-col gap-2">
+            {props.reasoningFrames.map((frame) => (
+              <li key={frame.id} className="flex items-start gap-2 text-sm leading-relaxed">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden="true" />
+                <span>{frame.message}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null
       return (
-        <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-muted-foreground">
-          <StyledMarkdown>{props.text}</StyledMarkdown>
+        <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-foreground">
+          {props.loading && (
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground" role="status">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              {props.text
+                ? <Trans>Writing your answer</Trans>
+                : <Trans>Thinking through your request</Trans>}
+            </div>
+          )}
+          {reasoningList}
+          {props.loading && props.actionFrames && props.actionFrames.length > 0 && (
+            <AgentActionRow
+              frames={props.actionFrames}
+              loading={props.loading}
+              streamingText={props.text}
+              chatId={props.chatId}
+            />
+          )}
+          {props.text.length > 0 && (
+            <StyledMarkdown hideCitations={props.hideCitations}>{props.text}</StyledMarkdown>
+          )}
         </div>
       )
     } else {
       const message = props.fullChat[props.messageIndex] as AssistantMessage
+      const hideCitations = Boolean(
+        message.metadata?.hide_citations || message.sources?.some(
+          (source) => source.type === "provided" || source.type === "image",
+        ),
+      )
       // Phase 55.E: typed narrowing via predicates so `endpoint_name`
       // on `DocumentSource.references[].endpoint_name` is reachable
       // without a cast in the JSX below.
@@ -169,7 +212,7 @@ function AssistantMessageComponent(props: {
       const generatedFiles = getGeneratedFiles(message.content, props.chatId)
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 hyphens-manual">
-          <StyledMarkdown references={inlineCitations}>
+          <StyledMarkdown references={inlineCitations} hideCitations={hideCitations}>
             {message.content}
           </StyledMarkdown>
           {generatedFiles.map((filename) => (
@@ -186,14 +229,14 @@ function AssistantMessageComponent(props: {
   
   return (
     <>
-      <div className="w-full flex space-x-2">
-        <Avatar className="p-1 bg-background">
+      <div className="group/message w-full flex space-x-2">
+        <Avatar className="p-1 bg-background shrink-0">
           <AvatarImage src={"/icon.svg"} alt="@assistant"/>
           <AvatarFallback>CA</AvatarFallback>
         </Avatar>
         <div className="max-w-full mr-auto flex flex-col space-y-1">
           <Card
-            className="px-3 py-2 text-sm"
+            className={`text-sm ${"text" in props ? "px-4 py-3" : "px-3 py-2"}`}
             style={{ overflowWrap: "anywhere" }}
           >
             {renderMessage()}
@@ -202,7 +245,7 @@ function AssistantMessageComponent(props: {
             const msg = props.fullChat[props.messageIndex] as AssistantMessage
             const actions = msg.metadata?.actions ?? []
             return (
-              <div className="mt-1 flex items-center justify-start gap-1 text-muted-foreground">
+              <div className="mt-1 flex items-center justify-start gap-1 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
                 {actions.length > 0 && (
                   <PersistentTraceBlock
                     frames={actions}

@@ -15,7 +15,7 @@ The `docker/docker-compose.yml` file orchestrates the complete production/stagin
 | `docker/chat/Dockerfile` | Chat & Multi-Agent Orchestration microservice (`services/chat/`). |
 | `docker/rag/Dockerfile` | Hybrid Vector + Graph RAG microservice (`services/rag/`). |
 | `docker/services/Dockerfile` | Ingestion (`md_maker`, `md_ingestor`), Authentication, and Temporal workers. |
-| **Infrastructure Services** | PostgreSQL, Neo4j, S3-compatible Object Storage, Temporal Server, and the Observability Stack. |
+| **Infrastructure Services** | PostgreSQL, Neo4j, S3-compatible Object Storage, Redis, Temporal Server, SearXNG web search, and the optional Observability Stack. |
 
 ### Deployment Steps
 1. Copy `server/config/secrets.env.example` to `server/config/secrets.env`. This is the shared environment file for Docker Compose and local application runs.
@@ -31,6 +31,22 @@ The `docker/docker-compose.yml` file orchestrates the complete production/stagin
    ```bash
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec -it server python -m scripts.create_user --email you@example.com --name "Your Name"
    ```
+
+### Rebuild after changes
+
+From the repository root, rebuild and restart the stack after changing client or backend code:
+```bash
+docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
+```
+This rebuilds the local client and shared backend images. SearXNG uses an upstream image; changes to `docker/searxng/settings.yml` are mounted into its container. Restart SearXNG after editing that file so it reloads the configuration:
+```bash
+docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml restart searxng
+```
+To refresh the SearXNG image too, pull it first:
+```bash
+docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml pull searxng
+docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
+```
 
 ---
 

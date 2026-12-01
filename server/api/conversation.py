@@ -9,7 +9,7 @@ from typing import List, Dict, Any, Optional, Literal
 
 import flask_login
 from flask_socketio import emit
-from flask import Blueprint, request, jsonify, current_app, g, has_app_context, send_from_directory
+from flask import Blueprint, request, jsonify, current_app, g, send_from_directory
 
 from llama_index.core.base.llms.types import ChatMessage
 
@@ -20,7 +20,7 @@ from src.common.connectors.postgres.user import UserRepo
 from src.common.models.manager import ModelManager, get_default_chat_model_config
 from src.services.chat.schema import AgentProgress
 from src.common.logging.logger import DebugLogger
-from src.common.privacy.pii_redactor import redact_nested
+from src.common.privacy.pii_redactor import redact_document_sources
 from src.common.privacy.nemo_guardrails import GuardrailViolation
 from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
 from src.services.chat.code_sandbox import validate_workspace_files
@@ -79,6 +79,9 @@ response_encoder = ResponseEncoder()
 logger = DebugLogger()
 _active_chat_cancellations: Dict[tuple[str, str], Event] = {}
 _active_chat_completions: Dict[tuple[str, str], Event] = {}
+_active_chat_tasks: Dict[
+    tuple[str, str], tuple[asyncio.AbstractEventLoop, asyncio.Task]
+] = {}
 _active_chat_cancellations_lock = Lock()
 CHAT_CANCELLATION_WAIT_SECONDS = 10
 
@@ -91,9 +94,14 @@ def _cancel_active_chat(key: tuple[str, str]) -> tuple[bool, bool]:
     with _active_chat_cancellations_lock:
         cancel_event = _active_chat_cancellations.get(key)
         completion_event = _active_chat_completions.get(key)
+        active_task = _active_chat_tasks.get(key)
         if cancel_event is None or completion_event is None:
             return False, False
         cancel_event.set()
+        if active_task is not None:
+            loop, task = active_task
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(task.cancel)
 
     return True, completion_event.wait(CHAT_CANCELLATION_WAIT_SECONDS)
 
@@ -167,10 +175,6 @@ def setup_route(func):
 
 def create_error_response(message, status_code=500, log_exception=False):
     """Creates a consistent JSON error response and logs the error."""
-    if has_app_context():
-        redactor = current_app.extensions.get("pii_redactor")
-        if redactor is not None:
-            message = redactor.redact(message)
     logger.error(f"Error: {message}")
     if log_exception:
         logger.debug(traceback.format_exc())
@@ -211,7 +215,7 @@ async def handle_streaming_response(
             if socket_id:
                 emit(
                     f"chat-{chat_id}",
-                    redactor.redact(moderated_prefix),
+                    moderated_prefix,
                     namespace="/",
                     to=socket_id,
                 )
@@ -225,7 +229,7 @@ async def handle_streaming_response(
                     "id": final_resp.id,
                     "tool_name": final_resp.tool_name,
                     "label": final_resp.label,
-                    "message": redactor.redact(final_resp.message),
+                    "message": final_resp.message,
                     "detail": None,
                     "language": final_resp.language,
                     "ts": datetime.now(timezone.utc).isoformat(),
@@ -240,6 +244,7 @@ async def handle_streaming_response(
                 continue
             if hasattr(final_resp, "model_dump"):
                 final_resp = final_resp.model_dump()
+            final_resp = redact_document_sources(final_resp, redactor)
             if isinstance(final_resp, dict) and isinstance(final_resp.get("answer"), str):
                 answer = await guardrails.check_output(
                     user_input,
@@ -247,13 +252,7 @@ async def handle_streaming_response(
                 )
                 if cancel_event is not None and cancel_event.is_set():
                     raise ChatExecutionCancelled()
-                final_resp = redact_nested(
-                    {key: value for key, value in final_resp.items() if key != "answer"},
-                    redactor,
-                )
-                final_resp["answer"] = redactor.redact(answer)
-            else:
-                final_resp = redact_nested(final_resp, redactor)
+                final_resp["answer"] = answer
             if isinstance(final_resp, dict) and action_frames:
                 metadata = final_resp.get("metadata")
                 if not isinstance(metadata, dict):
@@ -519,15 +518,25 @@ def get_answer(current_user, chat_id):
         _active_chat_completions[key] = completion_event
 
     try:
-        result = asyncio.run(
-            _handle_chat_interaction(
+        async def run_chat_interaction():
+            task = asyncio.current_task()
+            if task is None:
+                raise RuntimeError("Chat execution has no active asyncio task.")
+            with _active_chat_cancellations_lock:
+                _active_chat_tasks[key] = (asyncio.get_running_loop(), task)
+            return await _handle_chat_interaction(
                 chat_id,
                 current_user,
                 request.get_json(),
                 cancel_event,
             )
+
+        result = asyncio.run(
+            run_chat_interaction()
         )
         return result
+    except asyncio.CancelledError:
+        return jsonify({"cancelled": True}), 200
     except ChatExecutionCancelled:
         return jsonify({"cancelled": True}), 200
     except Exception as e:
@@ -540,6 +549,7 @@ def get_answer(current_user, chat_id):
             if _active_chat_cancellations.get(key) is cancel_event:
                 del _active_chat_cancellations[key]
                 _active_chat_completions.pop(key, None)
+                _active_chat_tasks.pop(key, None)
             completion_event.set()
 
 
@@ -614,11 +624,8 @@ async def _handle_chat_interaction(chat_id: str,
             return create_error_response("Unsupported chat workflow.", 400)
 
         redactor = current_app.extensions["pii_redactor"]
-        req.user_question = redactor.redact(req.user_question)
         guardrails = current_app.extensions["nemo_guardrails"]
         req.user_question = await guardrails.check_input(req.user_question)
-        if req.assistant_answer:
-            req.assistant_answer = redact_nested(req.assistant_answer, redactor)
 
         # Get main_agent from the request global `g`
         main_agent = g.main_agent
@@ -652,7 +659,7 @@ async def _handle_chat_interaction(chat_id: str,
             user_query=req.user_question
         )
         conversation = g.chat_manager.get(user_email=str(current_user.email), chat_id=chat_id)
-        conversation = redact_nested(conversation, redactor)
+        conversation = redact_document_sources(conversation, redactor)
 
         chat_history = _prepare_chat_history(chat_manager=chat_manager,
                                              user_message=user_message,
@@ -677,7 +684,7 @@ async def _handle_chat_interaction(chat_id: str,
             "prev_answer": ChatMessage(role="assistant",
                                        content=req.assistant_answer["content"],
                                        additional_kwargs={"sources": req.assistant_answer["sources"]}) if req.assistant_answer else None,
-            "generate_chat_name": not req.chat_name,
+            "generate_chat_name": not req.chat_name or req.chat_name.strip().casefold() == "conversation title generation request",
             "provided_sources": [],  # provided_sources,
             "approval_id": req.approval_id,
             "workspace_files": req.workspace_files or {},

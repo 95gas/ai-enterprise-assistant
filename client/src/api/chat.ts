@@ -2,6 +2,10 @@ import { Chat, ChatWithMessages, Invoke } from "@/lib/types/Chat"
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message"
 import RequestError from "@/lib/types/RequestError";
 
+export function isPlaceholderChatName(name: string | null | undefined): boolean {
+  return name?.trim().toLowerCase() === "conversation title generation request"
+}
+
 async function chatCompletion(
   chatId: string,
   action: "regenerate" | "expand" | "chat",
@@ -226,8 +230,8 @@ function getChatFileDownloadUrl(chatId: string, filename: string) {
   return `/api/general/v0/chats/${encodeURIComponent(chatId)}/files/${encodeURIComponent(filename)}?download=1`
 }
 
-async function saveChatWithMessages(chatId: string, conversation: Message[]) {
-  const payload = { conversation }
+async function saveChatWithMessages(chatId: string, conversation: Message[], chatName?: string) {
+  const payload = { conversation, ...(chatName ? { chat_name: chatName } : {}) }
   return fetch('/api/general/v0/chats/' + chatId, {
     method: 'PATCH',
     credentials: 'same-origin',

@@ -43,6 +43,7 @@ x-backend-common-env: &backend-common-env
     TEMPORAL_ADDRESS: temporal:7233
     TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
     TEMPORAL_MICROSERVICES_TASK_QUEUE: ${TEMPORAL_MICROSERVICES_TASK_QUEUE:-demo-microservices}
+    SEARXNG_URL: http://searxng:8080
 
 services:
 
@@ -127,6 +128,19 @@ services:
         volumes:
             - redisdata:/data
 
+    searxng:
+        image: docker.io/searxng/searxng:latest
+        container_name: searxng
+        environment:
+            SEARXNG_BASE_URL: http://localhost:${SEARXNG_PORT:-8088}/
+            SEARXNG_SECRET: ${SEARXNG_SECRET:-ask-local-demo-searxng-secret-change-before-deployment}
+        ports:
+            - "${SEARXNG_HOST:-127.0.0.1}:${SEARXNG_PORT:-8088}:8080"
+        volumes:
+            - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+            - searxng_cache:/var/cache/searxng
+        restart: unless-stopped
+
     temporal:
         image: temporalio/temporal:latest
         container_name: temporal
@@ -193,6 +207,8 @@ services:
             postgres:
                 condition: service_healthy
             auth-service:
+                condition: service_started
+            searxng:
                 condition: service_started
             code-runner:
                 condition: service_started
@@ -519,6 +535,8 @@ volumes:
     eval_results:
         driver: local
     code_sandbox_jobs:
+        driver: local
+    searxng_cache:
         driver: local
     grafanadata:
         driver: local

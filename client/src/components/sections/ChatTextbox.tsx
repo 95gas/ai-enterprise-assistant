@@ -30,7 +30,7 @@ function WorkspaceFileIcon({ filename }: { filename: string }) {
 }
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled}: {
+function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false}: {
   message: string
   setMessage: (message: string) => void
   selectedModel: Model | undefined,
@@ -41,6 +41,7 @@ function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFile
   loading: boolean
   onSend: () => Promise<void>
   disabled?: boolean
+  centered?: boolean
   onStop: () => void
 }) {
   const [maximize, setMaximize] = useState(false)
@@ -110,8 +111,8 @@ function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFile
   }
 
   return (
-  <div className="flex flex-col items-center absolute bottom-0 pb-4 w-full bg-gradient-to-t from-90% from-background">
-    <div className="w-full max-w-[58rem] mb-4 p-4 flex flex-col gap-4 rounded-md shadow-xl bg-card border border-border ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+  <div className={`absolute ${centered ? "top-1/2 -translate-y-1/2" : "bottom-0"} flex w-full flex-col items-center bg-gradient-to-t from-90% from-background px-4 pb-4`}>
+    <div className="mb-3 flex w-full max-w-3xl flex-col gap-3 rounded-2xl border border-border/80 bg-card/95 p-3 shadow-2xl backdrop-blur-md ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 sm:p-4">
       {uploadedFiles.length > 0 && (
         <div className="flex flex-wrap gap-3" aria-label="Attached files">
           {uploadedFiles.map((file) => (
@@ -154,7 +155,7 @@ function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFile
         className="border-none resize-none p-0 ring-offset-card bg-card focus-visible:ring-card focus-visible:ring-0"
         placeholder={import.meta.env.VITE_NAME}
         value={message}
-        rows={maximize ? 40 : 6}
+        rows={maximize ? 24 : 2}
         onChange={(e) => setMessage(e.target.value)}
         onKeyDown={handleKeyDown}
       />

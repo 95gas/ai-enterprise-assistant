@@ -133,6 +133,7 @@ export type AssistantMessage = {
     /** Phase 45.D — per-turn `agent-action` frame snapshot
      *  rehydrated for the collapsible persistent-trace block. */
     actions?: PersistedAgentActionFrame[]
+    hide_citations?: boolean
   }
 }
 

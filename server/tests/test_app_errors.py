@@ -6,7 +6,6 @@ def test_unknown_route_returns_json_not_missing_template(monkeypatch):
     monkeypatch.setattr(app_module, "temporal_enabled", lambda: False)
     app = app_module.create_app(
         main_agent_instance=object(),
-        pii_redactor=object(),
         nemo_guardrails=object(),
     )
     app.testing = True

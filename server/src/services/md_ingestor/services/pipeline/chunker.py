@@ -18,6 +18,7 @@ from src.common.document_processing.utils.utils import merge_lists_without_empty
 from src.common.errors import FileProcessingError
 from src.common.document_processing.parser.table import TableHelper
 from src.common.logging.logger import DebugLogger
+from src.common.privacy.pii_redactor import get_default_redactor, redact_document_chunks
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
@@ -86,6 +87,11 @@ class FileChunker:
             if progress_callback and process_tables:
                 progress_callback("analyzing_tables")
             elements = self.get_elements(md_pages=md_pages, process_tables=process_tables)
+            redactor = get_default_redactor()
+            for element in elements:
+                table_text = element["metadata"].get("markdown_table")
+                if isinstance(table_text, str):
+                    element["metadata"]["markdown_table"] = redactor.redact(table_text)
             if process_tables:
                 elements = await self.descr_tables(
                     elements=elements,
@@ -97,6 +103,13 @@ class FileChunker:
                 progress_callback("chunking")
             elements = self.tokenize(filename, md_pages, elements)
             elements = self.text_merger(elements)
+            elements = redact_document_chunks(elements, redactor)
+            for element in elements:
+                metadata = element["metadata"]
+                metadata["tokens"] = self.tokenizer.count(element["text"])
+                table_text = metadata.get("markdown_table")
+                if isinstance(table_text, str):
+                    metadata["table_tokens"] = self.tokenizer.count(table_text)
             if progress_callback:
                 progress_callback("chunking", chunks_count=len(elements))
             self.logger.success(f"Chunking pipeline finished for file: {filename}")

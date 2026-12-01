@@ -118,6 +118,7 @@ class QAManager:
                                internal_knowledge=req_info.get("internal_knowledge"), # TODO Passed by FE
                                prev_answer=req_info.get("prev_answer"),
                                generate_chat_name=req_info.get("generate_chat_name"),
+                               chat_name_source=req_info.get("chat_name_source"),
                                selected_language=req_info.get("selected_language"),
                                provided_sources=req_info.get("provided_sources", []),
                                approval_id=req_info.get("approval_id"),

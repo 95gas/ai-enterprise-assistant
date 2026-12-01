@@ -9,12 +9,13 @@
 ```mermaid
 flowchart TD
     Req["Incoming User Request"] --> Auth["Layer 1: Identity & Auth<br/>(JWT + LDAP / DB Hashing)"]
-    Auth --> PII["Layer 2: PII Redaction<br/>(common/privacy/pii_redactor.py)"]
-    PII --> InGuard["Layer 3: Input Guardrails<br/>(NVIDIA NeMo Guardrails)"]
-    InGuard --> RBAC["Layer 4: Document RBAC & Retriever Filters<br/>(services/rag/filters.py)"]
-    RBAC --> Agents["Multi-Agent & LLM Execution"]
-    Agents --> OutGuard["Layer 3b: Output Guardrails<br/>(Hallucination & Policy Check)"]
-    OutGuard --> Resp["Safe Response to Client"]
+    Auth --> InGuard["Input Guardrails<br/>(NVIDIA NeMo Guardrails)"]
+    InGuard --> Agents["Multi-Agent & LLM Execution"]
+    Agents --> OutGuard["Output Guardrails<br/>(Hallucination & Policy Check)"]
+    OutGuard --> Resp["Response to Client"]
+    Docs["Uploaded document pages"] --> PII["PII Redaction<br/>(document chunk text)"]
+    PII --> Chunks["Chunking, embeddings & indexing"]
+    Logs["Application logs"] --> LogPII["PII Redaction"]
 ```
 
 ---
@@ -32,10 +33,11 @@ flowchart TD
 
 ## 2. Automated PII Redaction (`common/privacy/pii_redactor.py`)
 
-Before user prompts are sent to external or internal LLMs—or persisted in telemetry/logs—`pii_redactor.py` scans and sanitizes Personally Identifiable Information (PII):
+`pii_redactor.py` masks PII in document chunk text before embedding and indexing, in retrieved document-source excerpts (including previously saved conversations), and in application logs before they are written or displayed. Table source text is masked before table-description generation. Chunk metadata such as filenames and source-location indexes is preserved.
 
 - **Detected Entities**: Email addresses, phone numbers, Social Security / national ID numbers, credit card numbers, IP addresses, and custom enterprise identifiers.
-- **Redaction Strategy**: Replaces sensitive spans with deterministic typed placeholders (e.g., `[REDACTED_EMAIL]`, `[REDACTED_PHONE]`, `[REDACTED_SSN]`) so downstream agents preserve semantic sentence structure without leaking raw personal data.
+- **Redaction Strategy**: Replaces detected sensitive spans with the configured replacement text (by default, `[PII REDACTED]`).
+- **Chat content**: Chat questions, conversation history, generated answers, and chat titles are not masked by this layer. Guardrails and access controls continue to apply independently.
 - **Verification**: Covered by unit tests in `server/tests/test_pii_redactor.py`.
 
 ---

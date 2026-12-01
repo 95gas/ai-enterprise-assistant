@@ -1,7 +1,13 @@
 from dataclasses import dataclass
 from pydantic import BaseModel
 
-from src.common.privacy.pii_redactor import PresidioRedactor, redact_nested
+from src.common.privacy.pii_redactor import (
+    PresidioRedactor,
+    redact_document_chunks,
+    redact_document_sources,
+    redact_nested,
+    redact_response_except_answer,
+)
 
 
 @dataclass
@@ -134,4 +140,104 @@ def test_redacts_pydantic_response_models():
 
     assert redact_nested(Model(answer="person@example.com"), redactor) == {
         "answer": "<REDACTED>",
+    }
+
+
+def test_response_preserves_generated_answer_but_redacts_other_fields():
+    redactor = PresidioRedactor(
+        FakeAnalyzer(),
+        FakeAnonymizer(),
+        ReplaceOperator({"new_value": "[PII REDACTED]"}),
+    )
+    response = {
+        "answer": "Contact person@example.com",
+        "sources": [{"text": "Contact person@example.com"}],
+    }
+
+    assert redact_response_except_answer(response, redactor) == {
+        "sources": [{"text": "Contact [PII REDACTED]"}],
+        "answer": "Contact person@example.com",
+    }
+
+
+def test_chat_name_is_not_masked_in_response_metadata():
+    redactor = PresidioRedactor(
+        FakeAnalyzer(),
+        FakeAnonymizer(),
+        ReplaceOperator({"new_value": "[PII REDACTED]"}),
+    )
+    response = {
+        "answer": "The account is ready.",
+        "metadata": {
+            "chat_name": "person@example.com account setup",
+            "llm_model": "test-model",
+        },
+    }
+
+    assert redact_response_except_answer(response, redactor) == {
+        "metadata": {
+            "chat_name": "person@example.com account setup",
+            "llm_model": "test-model",
+        },
+        "answer": "The account is ready.",
+    }
+
+
+def test_document_chunk_redaction_masks_text_but_preserves_metadata():
+    redactor = PresidioRedactor(
+        FakeAnalyzer(),
+        FakeAnonymizer(),
+        ReplaceOperator({"new_value": "[PII REDACTED]"}),
+    )
+    chunks = [{
+        "text": "Contact person@example.com",
+        "metadata": {
+            "filename": "person@example.com.pdf",
+            "markdown_table": "| Email | person@example.com |",
+            "chunk_number": 2,
+        },
+    }]
+
+    assert redact_document_chunks(chunks, redactor) == [{
+        "text": "Contact [PII REDACTED]",
+        "metadata": {
+            "filename": "person@example.com.pdf",
+            "markdown_table": "| Email | [PII REDACTED] |",
+            "chunk_number": 2,
+        },
+    }]
+
+
+def test_document_source_redaction_does_not_mask_chat_or_web_content():
+    redactor = PresidioRedactor(
+        FakeAnalyzer(),
+        FakeAnonymizer(),
+        ReplaceOperator({"new_value": "[PII REDACTED]"}),
+    )
+    response = {
+        "answer": "Email person@example.com",
+        "metadata": {"chat_name": "person@example.com"},
+        "sources": [
+            {
+                "type": "docs",
+                "text": "Contact person@example.com",
+                "references": [{"text": "Contact person@example.com"}],
+                "filename": "person@example.com.pdf",
+            },
+            {"type": "web", "text": "Contact person@example.com"},
+        ],
+    }
+
+    assert redact_document_sources(response, redactor) == {
+        "answer": "Email person@example.com",
+        "metadata": {"chat_name": "person@example.com"},
+        "sources": [
+            {
+                "type": "docs",
+                "text": "Contact [PII REDACTED]",
+                "references": [{"text": "Contact [PII REDACTED]"}],
+                "filename": "person@example.com.pdf",
+            },
+            {"type": "web", "text": "Contact person@example.com"},
+        ],
     }

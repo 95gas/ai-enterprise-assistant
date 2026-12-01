@@ -2,21 +2,14 @@
  * Phase 44 — Agent action chip row.
  *
  * Renders the live `agent-action` frames the backend pushes onto the
- * `chat-{chatId}` Socket.IO channel as a horizontal row of chips
- * above the streaming assistant bubble. Each chip shows the
+ * `chat-{chatId}` Socket.IO channel as a vertical activity timeline
+ * inside the streaming assistant bubble. Each step shows the
  * lifecycle phase (start / complete / error) + a localised
  * `message`; hover shows the truncated `detail` excerpt when one
  * lands on the complete frame.
  *
- * Phase 44 round-4 (EW-44.17): `tool_name="reasoning"` chips are
- * split out into a separate "Thinking…" surface above the action
- * row. Reasoning frames come from two sources:
- *
- * The reasoning row is reserved for concise, user-facing progress
- * summaries. It must not contain the model's private chain-of-thought.
- *
- * The two-row layout (safe progress summaries on top, actions
- * below) keeps user-facing status separate from the answer body.
+ * User-facing reasoning summaries render inside the assistant's
+ * loading bubble; this row contains tool/action progress only.
  *
  * The component is purely presentational — the parent
  * (`ChatPage.tsx` / `AskPage.tsx`) owns the in-flight frame list and
@@ -233,6 +226,12 @@ function isRedactedFrame(frame: AgentActionFrame): boolean {
   );
 }
 
+function isOverallCompletionFrame(frame: AgentActionFrame): boolean {
+  return frame.tool_name === "orchestrator"
+    && frame.phase === "complete"
+    && frame.message === "Response completed";
+}
+
 /**
  * Phase 45.C — render a compact "1.4 s · 234 in / 467 out" telemetry
  * badge to the right of the chip text when the frame carries the
@@ -323,14 +322,16 @@ function ChipBadge({
     <Badge
       variant="outline"
       className={cn(
-        "px-2 py-1 text-xs font-normal inline-flex items-center gap-1.5 max-w-full",
+        "w-full justify-start whitespace-normal px-3 py-2 text-left text-xs font-normal inline-flex items-start gap-2",
         phaseClassname(frame.phase, frame.tool_name),
       )}
       data-phase={frame.phase}
       data-tool={frame.tool_name || "summary"}
     >
-      <PhaseIcon phase={frame.phase} tool_name={frame.tool_name} />
-      <span className="truncate" style={{ overflowWrap: "anywhere" }}>
+      <span className="mt-0.5 shrink-0">
+        <PhaseIcon phase={frame.phase} tool_name={frame.tool_name} />
+      </span>
+      <span className="min-w-0 flex-1 whitespace-normal break-words">
         {frame.message}
       </span>
       <TelemetryBadge frame={frame} />
@@ -380,19 +381,16 @@ export function AgentActionRow({
    */
   chatId?: string;
 }) {
-  const visibleFrames = frames.filter((frame) => !isRedactedFrame(frame));
+  const visibleFrames = frames.filter(
+    (frame) => !isRedactedFrame(frame) && !isOverallCompletionFrame(frame),
+  );
   if (!loading && visibleFrames.length === 0) return null;
   const collapsed = collapseFrames(visibleFrames);
 
-  // Phase 44 round-4 (EW-44.17) — split reasoning chips into their
-  // own row above the action chips. The user reads "Thinking…"
-  // narration first, then "Actions" (summary / tool calls).
-  const reasoningFrames = collapsed.filter(
-    (f) => f.tool_name === "reasoning",
-  );
   const actionFrames = collapsed.filter(
     (f) => f.tool_name !== "reasoning",
   );
+  if (actionFrames.length === 0) return null;
 
   // Phase 47.G — quantise the streaming length to 200-char buckets
   // so the forecast badge updates 5×/typical-turn instead of
@@ -405,49 +403,26 @@ export function AgentActionRow({
       : 0;
 
   return (
-    <div className="flex flex-col gap-2 -mb-2" data-testid="agent-action-row">
+    <div className="flex flex-col gap-2" data-testid="agent-action-row">
       <TooltipProvider delayDuration={150}>
-        {collapsed.length === 0 && loading && (
-          <div
-            className="flex items-center gap-2 text-sm text-muted-foreground"
-            aria-label="Assistant progress"
-            data-testid="agent-progress-placeholder"
-          >
-            <LoaderCircle className="size-4 animate-spin" aria-hidden />
-            <Trans>Working on your request…</Trans>
-          </div>
-        )}
-        {reasoningFrames.length > 0 && (
-          <div
-            className="flex flex-row flex-wrap gap-2"
-            aria-label="agent reasoning stream"
-            data-testid="agent-reasoning-row"
-          >
-            {reasoningFrames.map((frame) => (
-              <ChipBadge
-                key={frame.id}
-                frame={frame}
-                streamingChars={0}
-                chatId={chatId}
+        <ol
+          className="ml-2 space-y-2 border-l border-border/70 pl-4"
+          aria-label="Agent activity"
+        >
+          {actionFrames.map((frame) => (
+            <li key={frame.id} className="relative">
+              <span
+                className="absolute -left-[1.3rem] top-2.5 size-2 rounded-full border border-border bg-background"
+                aria-hidden="true"
               />
-            ))}
-          </div>
-        )}
-        {actionFrames.length > 0 && (
-          <div
-            className="flex flex-row flex-wrap gap-2"
-            aria-label="agent action stream"
-          >
-            {actionFrames.map((frame) => (
               <ChipBadge
-                key={frame.id}
                 frame={frame}
                 streamingChars={streamingChars}
                 chatId={chatId}
               />
-            ))}
-          </div>
-        )}
+            </li>
+          ))}
+        </ol>
       </TooltipProvider>
     </div>
   );

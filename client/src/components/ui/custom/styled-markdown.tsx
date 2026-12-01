@@ -120,32 +120,28 @@ function TableWrapper({ children }: PropsWithChildren) {
  * preserving the legacy zero-overhead path for static markdown
  * (manual page, privacy notice, changelog).
  */
-const CITE_TOKEN_RE = /\[(\d{1,3})\]/g
-
 function wrapInlineCitations(
   source: string,
   knownIds: Set<number>,
+  hideCitations = false,
 ): string {
-  if (knownIds.size === 0) return source
+  if (knownIds.size === 0 && !hideCitations) return source
 
-  // Walk the source detecting code-block / inline-code regions and
-  // replace `[N]` only outside of them.
   let out = ""
   let i = 0
   let inFence = false
   while (i < source.length) {
     if (source.startsWith("```", i)) {
-      const end = source.indexOf("```", i + 3)
-      if (end === -1) {
-        out += source.slice(i)
-        break
-      }
-      out += source.slice(i, end + 3)
-      i = end + 3
+      out += "```"
+      i += 3
       inFence = !inFence
       continue
     }
-    // Inline-code: backticks with non-newline content.
+    if (inFence) {
+      out += source[i]
+      i += 1
+      continue
+    }
     if (source[i] === "`") {
       const end = source.indexOf("`", i + 1)
       if (end !== -1 && source.slice(i + 1, end).indexOf("\n") === -1) {
@@ -154,20 +150,26 @@ function wrapInlineCitations(
         continue
       }
     }
+    if (source[i] === "[") {
+      const citation = /^\[(\d{1,3})\]/.exec(source.slice(i))
+      if (citation) {
+        const id = Number(citation[1])
+        if (hideCitations && (knownIds.size === 0 || knownIds.has(id))) {
+          i += citation[0].length
+          continue
+        }
+        if (knownIds.has(id)) {
+          out += `<cite data-ref="${id}">${citation[0]}</cite>`
+          i += citation[0].length
+          continue
+        }
+      }
+    }
     out += source[i]
     i += 1
   }
 
-  // Now apply citation replacement on the assembled non-code-block
-  // string. Code-block regions are already in `out`; we run the
-  // regex globally here. False positives inside indented blocks are
-  // rare in chat answers and acceptable for the demo path; a stricter
-  // walk lives in 28.C.b if needed.
-  return out.replace(CITE_TOKEN_RE, (match, idStr: string) => {
-    const id = Number(idStr)
-    if (!knownIds.has(id)) return match
-    return `<cite data-ref="${id}">${match}</cite>`
-  })
+  return out
 }
 
 export type CitationReference = {
@@ -226,9 +228,10 @@ function CitationToken({
   )
 }
 
-export function StyledMarkdown({ children, highlight, references }: {
+export function StyledMarkdown({ children, highlight, references, hideCitations = false }: {
   children: string,
   highlight?: [number, number],
+  hideCitations?: boolean,
   /**
    * Optional citation references for inline `[N]` hover preview
    * (Phase 28.C). When supplied, every `[N]` whose `N` matches a
@@ -243,8 +246,8 @@ export function StyledMarkdown({ children, highlight, references }: {
     for (const r of references) refsById.set(r.reference_id, r)
   }
   const knownIds = new Set(refsById.keys())
-  const transformed = knownIds.size > 0
-    ? wrapInlineCitations(children, knownIds)
+  const transformed = knownIds.size > 0 || hideCitations
+    ? wrapInlineCitations(children, knownIds, hideCitations)
     : children
 
   return (

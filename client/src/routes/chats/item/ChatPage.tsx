@@ -1,4 +1,4 @@
-import chatCompletion, { cancelChatAnswer, getChatWithMessages, saveChatWithMessages } from "@/api/chat";
+import chatCompletion, { cancelChatAnswer, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages } from "@/api/chat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
@@ -8,12 +8,11 @@ import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevali
 import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Repeat from "@/components/ui/custom/repeat";
-import AgentActionRow from "@/components/sections/AgentActionRow";
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments";
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages";
 import ChatHeader from "@/components/sections/ChatHeader";
 import ChatTextbox from "@/components/sections/ChatTextbox";
-import useSocket from "@/lib/hooks/useSocket";
+import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket";
 import { t } from "@lingui/core/macro";
 import { Model } from "@/lib/types/Model";
 import { getModels } from "@/api/model";
@@ -51,6 +50,7 @@ function ChatPage() {
   
   const [latestAssistantMessage, setLatestAssistantMessage] = useState<string | undefined>()
   const [latestUserMessage, setLatestUserMessage] = useState<string | undefined>()
+  const [hideStreamingCitations, setHideStreamingCitations] = useState(false)
   // Phase 44 — per-turn agent-action chip frames (UC-23). Append-only;
   // the AgentActionRow collapses correlated start/complete pairs by id.
   // Cleared at the top of `onSend` so a new
@@ -140,20 +140,24 @@ function ChatPage() {
     setLoading(true)
     const controller = new AbortController()
     activeRequest.current = controller
-    chatCompletion(
-      chatId,
-      "chat",
-      userMessage,
-      workflow,
-      true,
-      oldMessages.length,
-      null,
-      chatName,
-      socket.id,
-      workspaceFiles,
-      uploadedFiles,
-      controller.signal,
-    ).then((res) => {
+    waitForSocketConnection(socket, controller.signal).then((socketId) => {
+      if (controller.signal.aborted) return undefined
+      return chatCompletion(
+        chatId,
+        "chat",
+        userMessage,
+        workflow,
+        true,
+        oldMessages.length,
+        null,
+        chatName,
+        socketId,
+        workspaceFiles,
+        uploadedFiles,
+        controller.signal,
+      )
+    }).then((res) => {
+      if (!res) return
       if (!controller.signal.aborted && !pageChanged.current && !stoppingRef.current) {
         const updatedMessages: Message[] = [
           ...oldMessages,
@@ -162,7 +166,10 @@ function ChatPage() {
             role: MessageRole.Assistant,
             content: res.answer,
             sources: res.sources,
-            metadata: res.metadata
+            metadata: {
+              ...res.metadata,
+              hide_citations: uploadedFiles.length > 0,
+            }
           }
         ]
 
@@ -205,7 +212,9 @@ function ChatPage() {
           setTokensBlock(true)
         }
 
-        saveChatWithMessages(chatId, updatedMessages)
+        const generatedChatName = (!chatName || isPlaceholderChatName(chatName)) ? res.metadata.chat_name : undefined
+        saveChatWithMessages(chatId, updatedMessages, generatedChatName)
+        if (generatedChatName) setChatName(generatedChatName)
       }
     }).catch((error) => {
       if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
@@ -246,6 +255,7 @@ function ChatPage() {
 
   const onSend = async () => {
     const userQuestion = message
+    setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
     setLatestAssistantMessage("")
     setAgentActions([])
@@ -254,6 +264,8 @@ function ChatPage() {
     const oldMessages = messages
 
     callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion}, workflow)
+    setUploadedFiles([])
+    setWorkspaceFiles({})
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -290,21 +302,22 @@ function ChatPage() {
             </Suspense>
             
             {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage}} />}
-            {/* Phase 44 / UC-23 — in-flight agent-action chips above the streaming bubble. */}
-            {(loading || agentActions.length > 0) && (
-              <AgentActionRow
-                frames={agentActions}
-                loading={loading || stopping}
-                streamingText={latestAssistantMessage}
+            {(loading || latestAssistantMessage !== undefined) && (
+              <AssistantMessageComponent
+                text={latestAssistantMessage ?? ""}
+                loading={loading && !stopping}
+                reasoningFrames={agentActions.filter((frame) => frame.tool_name === "reasoning")}
+                actionFrames={agentActions}
                 chatId={chatId}
+                hideCitations={hideStreamingCitations}
               />
             )}
-            {latestAssistantMessage !== undefined && <AssistantMessageComponent text={latestAssistantMessage} loading={loading} />}
             <div className="pt-[18.5rem]" ref={bottomRef} />
           </div>
         </div>
         <ChatTextbox
           disabled={tokensBlock || dateBlock}
+          centered={messages.length === 0 && latestUserMessage === undefined && !loading}
           message={message}
           setMessage={setMessage}
           selectedModel={selectedModel}

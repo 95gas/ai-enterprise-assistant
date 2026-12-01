@@ -8,9 +8,6 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import DocumentsTableCard from "./DocumentsTableCard"
 import useAuth from "@/lib/hooks/useAuth"
 import { Trans } from "@lingui/react/macro"
-import { getChats } from "@/api/chat"
-import { Chat } from "@/lib/types/Chat"
-import RecentChatsGroup from "../chats/RecentChatsGroup"
 
 function DocumentPage() {
   const { user } = useAuth()
@@ -37,9 +34,8 @@ const DocumentRoute: Route = {
   element: <DocumentPage/>,
   loader: async () => {
     const documents = getDocuments()
-    const chats = getChats()
 
-    return defer({ documents, chats })
+    return defer({ documents })
   },
   handle: {
     getPageName: () => <Trans>Documents</Trans>,
@@ -47,10 +43,6 @@ const DocumentRoute: Route = {
       group: "workarea",
       icon: <Folder className='h-4 w-4'/>
     }),
-    getPageActions: (data, open) => {
-      const chats = (data as { chats: Chat[] }).chats
-      return <RecentChatsGroup chats={chats} open={open} />
-    },
   }
 }
 

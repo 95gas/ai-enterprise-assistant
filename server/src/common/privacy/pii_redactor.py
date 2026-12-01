@@ -134,3 +134,83 @@ def redact_nested(value, redactor: TextRedactor):
     if isinstance(value, dict):
         return {key: redact_nested(item, redactor) for key, item in value.items()}
     return value
+
+
+def redact_document_chunks(chunks, redactor: TextRedactor):
+    """Redact chunk text and table source text without altering chunk metadata."""
+    redacted_chunks = []
+    for chunk in chunks:
+        redacted_chunk = dict(chunk)
+        text = redacted_chunk.get("text")
+        if isinstance(text, str):
+            redacted_chunk["text"] = redactor.redact(text)
+
+        metadata = redacted_chunk.get("metadata")
+        if isinstance(metadata, dict) and isinstance(metadata.get("markdown_table"), str):
+            redacted_metadata = dict(metadata)
+            redacted_metadata["markdown_table"] = redactor.redact(
+                redacted_metadata["markdown_table"]
+            )
+            redacted_chunk["metadata"] = redacted_metadata
+        redacted_chunks.append(redacted_chunk)
+    return redacted_chunks
+
+
+def redact_document_sources(value, redactor: TextRedactor):
+    """Redact retrieved document chunk text while preserving chat content and metadata."""
+    if hasattr(value, "model_dump"):
+        return redact_document_sources(value.model_dump(), redactor)
+    if isinstance(value, list):
+        return [redact_document_sources(item, redactor) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    result = {}
+    for key, item in value.items():
+        if key == "sources" and isinstance(item, list):
+            result[key] = [_redact_document_source(source, redactor) for source in item]
+        else:
+            result[key] = redact_document_sources(item, redactor)
+    return result
+
+
+def _redact_document_source(source, redactor: TextRedactor):
+    if not isinstance(source, dict):
+        return source
+    if source.get("type") not in {"docs", "external_kb"}:
+        return source
+
+    result = dict(source)
+    text = result.get("text")
+    if isinstance(text, str):
+        result["text"] = redactor.redact(text)
+    references = result.get("references")
+    if isinstance(references, list):
+        result["references"] = [
+            {
+                **reference,
+                "text": redactor.redact(reference["text"]),
+            }
+            if isinstance(reference, dict) and isinstance(reference.get("text"), str)
+            else reference
+            for reference in references
+        ]
+    return result
+
+
+def redact_response_except_answer(value, redactor: TextRedactor):
+    """Redact response metadata and sources while preserving the generated answer."""
+    if isinstance(value, dict) and isinstance(value.get("answer"), str):
+        redacted = {
+            key: redact_nested(item, redactor)
+            for key, item in value.items()
+            if key != "answer"
+        }
+        metadata = value.get("metadata")
+        if isinstance(metadata, dict) and "chat_name" in metadata:
+            redacted_metadata = redacted.get("metadata")
+            if isinstance(redacted_metadata, dict):
+                redacted_metadata["chat_name"] = metadata["chat_name"]
+        redacted["answer"] = value["answer"]
+        return redacted
+    return redact_nested(value, redactor)

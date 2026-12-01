@@ -175,11 +175,21 @@ These are recommended minimums for a local development deployment, not productio
 
 ### Option A: Full Stack with Docker Compose (Recommended)
 
-1. **Build and launch all core services** (Frontend, API Gateway, Microservices, PostgreSQL, Neo4j, SeaweedFS S3, Redis, and Temporal):
+1. **Build and launch all core services** (Frontend, API Gateway, Microservices, PostgreSQL, Neo4j, SeaweedFS S3, Redis, Temporal, and SearXNG for web search):
    ```bash
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
    ```
    The backend microservices share one image, which Compose builds once. The first build can take a while while Python dependencies and language data are installed; later source-only changes can reuse those dependency layers. Docker build contexts exclude local virtual environments and generated frontend files.
+
+   To rebuild and restart after changing client or backend code, run the same command again. SearXNG uses an upstream image, not a local build. Its settings file is mounted from `docker/searxng/settings.yml`; restart SearXNG after editing that file so it reloads the configuration:
+   ```bash
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml restart searxng
+   ```
+   To refresh the SearXNG image too, pull it before bringing the stack up:
+   ```bash
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml pull searxng
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
+   ```
 
    On memory-limited machines, use the low-memory override instead of the command above:
    ```bash

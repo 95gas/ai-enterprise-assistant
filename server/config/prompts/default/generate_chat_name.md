@@ -1,6 +1,8 @@
-Create a short, descriptive title for a conversation based on the user's message.
+Write a concise conversation title that describes the user's actual topic or request.
 
 User message:
 {user_query}
 
-Return only the title, with no quotation marks or explanation. Keep it under 8 words.
+Return only the title itself: no label, preamble, explanation, or quotation marks.
+Use the same language as the user's message and no more than 8 words.
+Never return instructions or metadata such as "Conversation Title Generation Request".

@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 # Project imports
 # ---------------------------------------------------------------------------
 from src.common.logging.logger import DebugLogger
-from src.common.privacy.pii_redactor import get_default_redactor, redact_nested
+from src.common.privacy.pii_redactor import get_default_redactor, redact_document_sources
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService, GuardrailViolation
 from src.common.telemetry import configure_fastapi_metrics
 from src.common.models.manager import ModelManager, get_default_chat_model_config
@@ -349,14 +349,10 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         validate_workspace_files(body.workspace_files)
         decode_chat_attachments(body.uploaded_files)
 
-        # PII redaction
-        body.user_question = pii_redactor.redact(body.user_question)
+        chat_name_source = body.user_question
 
         # Guardrails input check
         body.user_question = await nemo_guardrails.check_input(body.user_question)
-
-        if body.assistant_answer:
-            body.assistant_answer = redact_nested(body.assistant_answer, pii_redactor)
 
         # Validate user access
         agent = main_agent
@@ -390,7 +386,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
             user_query=body.user_question
         )
         conversation = chat_repo.get(user_email=user.email, chat_id=chat_id)
-        conversation = redact_nested(conversation, pii_redactor)
+        conversation = redact_document_sources(conversation, pii_redactor)
 
         # Chat history
         messages = conversation.get("messages", [])
@@ -416,7 +412,8 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
                 content=body.assistant_answer["content"],
                 additional_kwargs={"sources": body.assistant_answer["sources"]},
             ) if body.assistant_answer else None,
-            "generate_chat_name": not body.chat_name,
+            "generate_chat_name": not body.chat_name or body.chat_name.strip().casefold() == "conversation title generation request",
+            "chat_name_source": chat_name_source,
             "provided_sources": [],
             "approval_id": body.approval_id,
             "workspace_files": body.workspace_files,
@@ -439,8 +436,8 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
                     "id": final_resp.id,
                     "tool_name": final_resp.tool_name,
                     "label": final_resp.label,
-                    "message": pii_redactor.redact(final_resp.message),
-                    "detail": pii_redactor.redact(final_resp.detail) if final_resp.detail else None,
+                    "message": final_resp.message,
+                    "detail": final_resp.detail,
                     "language": final_resp.language,
                     "ts": datetime.now(timezone.utc).isoformat(),
                     "duration_ms": final_resp.duration_ms,
@@ -450,17 +447,12 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
 
             if hasattr(final_resp, "model_dump"):
                 final_resp = final_resp.model_dump()
+            final_resp = redact_document_sources(final_resp, pii_redactor)
             if isinstance(final_resp, dict) and isinstance(final_resp.get("answer"), str):
                 answer = await nemo_guardrails.check_output(
                     body.user_question, final_resp["answer"]
                 )
-                final_resp = redact_nested(
-                    {key: value for key, value in final_resp.items() if key != "answer"},
-                    pii_redactor,
-                )
-                final_resp["answer"] = pii_redactor.redact(answer)
-            else:
-                final_resp = redact_nested(final_resp, pii_redactor)
+                final_resp["answer"] = answer
             if isinstance(final_resp, dict) and action_frames:
                 metadata = final_resp.get("metadata") or {}
                 metadata["actions"] = action_frames

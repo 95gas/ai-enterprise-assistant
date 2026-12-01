@@ -32,7 +32,6 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trans } from "@lingui/react/macro";
 import { PersistedAgentActionFrame } from "@/lib/types/Message";
@@ -125,10 +124,10 @@ function isRedactedFrame(frame: PersistedAgentActionFrame): boolean {
   );
 }
 
-function compactDuration(ms: number): string {
-  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)} min`;
-  if (ms >= 1000) return `${(ms / 1000).toFixed(1)} s`;
-  return `${ms} ms`;
+function isOverallCompletionFrame(frame: PersistedAgentActionFrame): boolean {
+  return frame.tool_name === "orchestrator"
+    && frame.phase === "complete"
+    && frame.message === "Response completed";
 }
 
 function compactTokens(n: number): string {
@@ -136,11 +135,32 @@ function compactTokens(n: number): string {
   return String(n);
 }
 
+function formatDuration(ms: number): string {
+  if (ms >= 60_000) {
+    const minutes = Math.floor(ms / 60_000);
+    const seconds = ((ms % 60_000) / 1000).toFixed(1);
+    return `${minutes} min ${seconds} s`;
+  }
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
+  return `${ms} ms`;
+}
+
+function getTotalDuration(
+  frames: PersistedAgentActionFrame[],
+  steps: PersistedAgentActionFrame[],
+): number {
+  const timestamps = frames
+    .filter((frame) => frame.phase === "start" || frame.phase === "complete" || frame.phase === "error")
+    .map((frame) => Date.parse(frame.ts))
+    .filter(Number.isFinite);
+  if (timestamps.length >= 2) {
+    return Math.max(...timestamps) - Math.min(...timestamps);
+  }
+  return steps.reduce((total, frame) => total + (frame.duration_ms ?? 0), 0);
+}
+
 function TelemetryBadge({ frame }: { frame: PersistedAgentActionFrame }) {
   const parts: string[] = [];
-  if (frame.duration_ms !== null && frame.duration_ms !== undefined) {
-    parts.push(compactDuration(frame.duration_ms));
-  }
   if (
     (frame.tokens_in !== null && frame.tokens_in !== undefined && frame.tokens_in > 0) ||
     (frame.tokens_out !== null && frame.tokens_out !== undefined && frame.tokens_out > 0)
@@ -253,44 +273,7 @@ function ChipBadge({
   );
 }
 
-/**
- * Headline summary line shown in the collapsed `<summary>` element.
- * Formula matches `docs/guides/agent-trace-replay.md` § Cumulative
- * summary line:
- *   Trace — N steps · X.X s · A in / B out · M reasoning stages
- *
- * Token totals come from the chat envelope's
- * `metadata.{input,output}_tokens` since per-tool token attribution
- * is engine-dependent (Phase 45.C accumulates on `TranslatedRun`
- * but per-frame `tokens_in/out` stay null today). Duration is the
- * sum of per-frame `duration_ms` values (null skipped).
- */
-function buildSummaryLine(
-  frames: PersistedAgentActionFrame[],
-  tokensIn: number,
-  tokensOut: number,
-): string {
-  const nonSummary = frames.filter((f) => f.phase !== "summary");
-  const reasoning = nonSummary.filter((f) => f.tool_name === "reasoning");
-  const actions = nonSummary.filter((f) => f.tool_name !== "reasoning");
-  const totalMs = frames.reduce((acc, f) => acc + (f.duration_ms ?? 0), 0);
-
-  const parts: string[] = [];
-  parts.push(`${actions.length} step${actions.length === 1 ? "" : "s"}`);
-  if (totalMs > 0) parts.push(compactDuration(totalMs));
-  if (tokensIn > 0 || tokensOut > 0) {
-    parts.push(
-      `${compactTokens(tokensIn)} in / ${compactTokens(tokensOut)} out`,
-    );
-  }
-  if (reasoning.length > 0) {
-    parts.push(
-      `${reasoning.length} reasoning stage${reasoning.length === 1 ? "" : "s"}`,
-    );
-  }
-  return parts.join(" · ");
-}
-
+/** Displays per-turn token usage, runtime, and ordered agent steps. */
 export function PersistentTraceBlock({
   frames,
   tokensIn,
@@ -302,60 +285,67 @@ export function PersistentTraceBlock({
 }) {
   if (!frames || frames.length === 0) return null;
 
-  const visibleFrames = frames.filter((frame) => !isRedactedFrame(frame));
+  const visibleFrames = frames.filter(
+    (frame) => !isRedactedFrame(frame) && !isOverallCompletionFrame(frame),
+  );
   if (visibleFrames.length === 0) return null;
   const collapsed = collapseFrames(visibleFrames);
-  const summaryLine = buildSummaryLine(collapsed, tokensIn, tokensOut);
+  const steps = collapsed.filter((frame) => frame.phase !== "summary");
+  const totalTokens = tokensIn + tokensOut;
+  const totalDuration = getTotalDuration(visibleFrames, steps);
 
   return (
     <div
       className="inline-flex"
       data-testid="persistent-trace-block"
     >
-      <Popover>
-        <PopoverTrigger asChild>
+      <TooltipProvider delayDuration={250}>
+      <Tooltip>
+        <TooltipTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
             aria-label="Show response trace"
-            title="Show response trace"
             data-testid="trace-info-button"
           >
             <Info className="size-4" aria-hidden />
           </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          side="top"
-          className="max-h-[70vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto text-xs"
-        >
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start" className="max-h-[70vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto p-4 text-left text-xs">
           <div className="mb-3">
-            <div className="font-medium">
-              <Trans>Trace</Trans>
+            <div className="font-medium"><Trans>Response details</Trans></div>
+            <div className="mt-2 space-y-1 text-muted-foreground">
+              <div><Trans>Total tokens</Trans>: <span className="font-medium text-foreground">{totalTokens.toLocaleString()} ({tokensIn.toLocaleString()} in · {tokensOut.toLocaleString()} out)</span></div>
+              <div><Trans>Total running time</Trans>: <span className="font-medium text-foreground">{totalDuration > 0 ? formatDuration(totalDuration) : <Trans>Not available</Trans>}</span></div>
+              <div><Trans>Steps</Trans>: <span className="font-medium text-foreground">{steps.length}</span></div>
             </div>
-            <div className="text-muted-foreground">{summaryLine}</div>
           </div>
           <div className="flex flex-col gap-2">
-            <TooltipProvider delayDuration={150}>
-              {collapsed.length > 0 && (
+              {steps.length > 0 && (
                 <ol
-                  className="list-decimal space-y-2 pl-5 marker:text-muted-foreground"
+                  className="list-none space-y-2 p-0"
                   aria-label="agent execution trace"
                   data-testid="persistent-action-row"
                 >
-                  {collapsed.map((frame) => (
-                    <li key={frame.id} className="pl-1">
-                      <ChipBadge frame={frame} totalTokensOut={tokensOut} />
+                  {steps.map((frame, index) => (
+                    <li key={frame.id}>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="w-5 shrink-0 text-muted-foreground">{index + 1}.</span>
+                        <ChipBadge frame={frame} totalTokensOut={tokensOut} />
+                        {frame.duration_ms !== null && frame.duration_ms !== undefined && (
+                          <span className="text-muted-foreground">· {formatDuration(frame.duration_ms)}</span>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ol>
               )}
-            </TooltipProvider>
           </div>
-        </PopoverContent>
-      </Popover>
+        </TooltipContent>
+      </Tooltip>
+      </TooltipProvider>
     </div>
   );
 }
