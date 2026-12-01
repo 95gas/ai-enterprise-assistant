@@ -83,7 +83,7 @@ async def _run_in_background(
 async def _run_ragas_only(request: TriggerEvalRequest) -> EvalRunResult:
     """Execute Ragas-only evaluation and persist the result."""
     cfg = _runner._cfg
-    model_name = request.model_name or (cfg.get("model") or {}).get("name", "gpt-4o-mini")
+    model_name = request.model_name or _runner._llm_config.model_name
     evaluator = _runner._build_ragas_evaluator(model_name, request.metrics)
     samples = load_dataset_by_name(request.dataset_name, eval_config=cfg)
     result = await evaluator.run(samples=samples, dataset_name=request.dataset_name)
@@ -94,7 +94,7 @@ async def _run_ragas_only(request: TriggerEvalRequest) -> EvalRunResult:
 async def _run_nemo_only(request: TriggerEvalRequest) -> List[EvalRunResult]:
     """Execute NeMo-only evaluation for all configured benchmarks."""
     cfg = _runner._cfg
-    model_name = request.model_name or (cfg.get("model") or {}).get("name", "gpt-4o-mini")
+    model_name = request.model_name or _runner._llm_config.model_name
     nemo_client = _runner._build_nemo_client()
     samples = load_dataset_by_name(request.dataset_name, eval_config=cfg)
     nemo_cfg = cfg.get("nemo_evaluator", {})

@@ -4,11 +4,11 @@ from llama_index.core.prompts import RichPromptTemplate
 from typing import Optional, Union
 from pathlib import Path
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 DEFAULT_PROMPTS_PATH = settings.DEFAULT_PROMPTS_PATH
 THEME_PROMPTS_PATH = settings.THEME_PROMPTS_PATH
-PROMPTS_KEYS_DICT = settings.prompts_keys
 
 
 class PromptManager:
@@ -22,7 +22,6 @@ class PromptManager:
                                   main_feature="PROMPTS")
         self.default_prompts_folder = DEFAULT_PROMPTS_PATH
         self.theme_prompts_folder = THEME_PROMPTS_PATH
-        self.prompts_keys = PROMPTS_KEYS_DICT
         self.custom_prompts_folder = Path(prompts_folder) if prompts_folder else None
 
     def _fetch_prompt(self, prompt_name: str) -> str:
@@ -60,12 +59,12 @@ class PromptManager:
         raise FileNotFoundError(
             f"Prompt file '{prompt_name}.md' not found in any of the following locations:\n{searched_locations}")
 
-    def _get_param(self, arg_name: str) -> str:
+    def _get_param(self, arg_name: str) -> Optional[str]:
         if arg_name == "datetime":
             return datetime.now(timezone.utc).strftime("%Y/%m/%d %H:%M:%S %Z")
         elif arg_name == "username":
             return self.user
-        return self.prompts_keys.get(arg_name)
+        return None
 
     def get_prompt(self, prompt_name: str, **kwargs) -> RichPromptTemplate:
         try:

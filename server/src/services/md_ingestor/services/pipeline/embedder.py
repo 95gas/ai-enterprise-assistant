@@ -7,7 +7,8 @@ from src.common.errors import FileProcessingError
 from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 DEVICE = settings.system.device
 

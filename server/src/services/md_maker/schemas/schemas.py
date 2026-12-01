@@ -3,7 +3,8 @@ from typing import List, Optional
 from pathlib import Path
 
 from src.common.schema.documents import DocumentToProcess, DocumentToIngest, DocumentToDelete
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_MARKDOWN = settings.STORAGE_MARKDOWN
 

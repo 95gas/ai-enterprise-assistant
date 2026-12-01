@@ -7,9 +7,12 @@
 # (overridden per request via API)
 # ----------------------------------------------------------
 model:
-  provider: openai          # openai | azure | ollama | google
-  name: gpt-4o-mini
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  base_url: "https://openrouter.ai/api/v1"
   temperature: 0.0
+  max_tokens: 2048
+  reasoning_enabled: false
 
 # ----------------------------------------------------------
 # Ragas evaluator settings
@@ -32,7 +35,6 @@ nemo_evaluator:
   enabled: true
   base_url: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
   timeout_seconds: 300
-  api_key_env: "NEMO_EVALUATOR_API_KEY"
   # Benchmarks to run when NeMo eval is triggered
   benchmarks:
     - name: custom_qa
@@ -48,10 +50,6 @@ nemo_evaluator:
 datasets:
   default:
     path: "config/evaluation/datasets/default.yaml"
-    description: "Default AskMe RAG evaluation set"
-  enterprise_qa:
-    path: "config/evaluation/datasets/enterprise_qa.yaml"
-    description: "Enterprise domain Q&A golden set"
 
 # ----------------------------------------------------------
 # Storage — where evaluation results are persisted
@@ -62,12 +60,6 @@ storage:
   # postgres table is 'evaluation_runs' (created automatically)
 
 # ----------------------------------------------------------
-# Continuous scheduling via Temporal
+# Flag metric drops larger than this value against the previous run.
 # ----------------------------------------------------------
-scheduler:
-  enabled: true
-  # Temporal workflow schedule (cron syntax, UTC)
-  cron: "0 2 * * *"         # Nightly at 02:00 UTC
-  dataset: default
-  notify_on_regression: true
-  regression_threshold: 0.05  # Flag if any metric drops > 5 %
+regression_threshold: 0.05

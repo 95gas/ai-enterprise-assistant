@@ -16,7 +16,8 @@ from src.services.chat.qa_manager import QAManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
 from src.services.rag.graph_rag import GraphRAG
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 CHAT_HISTORY_BUFFER_SIZE = settings.CHAT_HISTORY_BUFFER_SIZE
 

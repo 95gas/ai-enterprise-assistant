@@ -6,7 +6,8 @@ from typing import Optional
 from src.knowledge.graph.manager import GraphManager
 from src.services.rag.base import RAG
 from src.common.connectors.neo4j.manager import Neo4jDBManager
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 
 class GraphRAG(RAG):

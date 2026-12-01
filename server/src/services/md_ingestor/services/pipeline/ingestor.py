@@ -23,7 +23,8 @@ from src.common.utils.validator import FileManager
 from src.common.models.manager import ModelManager
 from src.common.errors import FileProcessingError
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers

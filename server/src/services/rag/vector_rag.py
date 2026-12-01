@@ -4,8 +4,10 @@ from llama_index.core import StorageContext
 
 from src.knowledge.vector.manager import VectorManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
-from config.settings import settings
 from src.services.rag.base import RAG
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 

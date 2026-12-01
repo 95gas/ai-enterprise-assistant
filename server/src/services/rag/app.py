@@ -45,7 +45,8 @@ from src.services.rag.retriever import CustomRetriever
 from src.services.chat.temporal import temporal_enabled
 from src.services.temporal.client import TemporalMicroserviceClient
 from src.common.telemetry import configure_fastapi_metrics
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 # ---------------------------------------------------------------------------
 # Settings

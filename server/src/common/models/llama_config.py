@@ -2,7 +2,9 @@ from llama_index.core import Settings
 
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings as conf_settings
+from config.settings import SettingsManager
+
+conf_settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = conf_settings.models_info.model_dump()
 

@@ -66,6 +66,7 @@ function ChatPage() {
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
   const activeRequest = useRef<AbortController | null>(null)
+  const stoppingRef = useRef(false)
 
   useEffect(() => {
     const hasSources = hasDocumentSources(messages)
@@ -135,6 +136,7 @@ function ChatPage() {
     workflow: Workflow,
   ) => {
     pageChanged.current = false
+    stoppingRef.current = false
     setLoading(true)
     const controller = new AbortController()
     activeRequest.current = controller
@@ -152,7 +154,7 @@ function ChatPage() {
       uploadedFiles,
       controller.signal,
     ).then((res) => {
-      if (!controller.signal.aborted && !pageChanged.current) {
+      if (!controller.signal.aborted && !pageChanged.current && !stoppingRef.current) {
         const updatedMessages: Message[] = [
           ...oldMessages,
           userMessage,
@@ -212,8 +214,10 @@ function ChatPage() {
       setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
       console.log("Something went wrong: ", error)
     }).finally(() => {
-      if (activeRequest.current === controller) activeRequest.current = null
-      setLoading(false)
+      if (!stoppingRef.current) {
+        if (activeRequest.current === controller) activeRequest.current = null
+        setLoading(false)
+      }
     })
   }
 
@@ -221,11 +225,18 @@ function ChatPage() {
     const controller = activeRequest.current
     if (!controller || stopping) return
     setStopping(true)
+    stoppingRef.current = true
+    setLatestAssistantMessage(undefined)
+    setAgentActions([])
     const cancellation = chatId ? cancelChatAnswer(chatId) : Promise.resolve()
     controller.abort()
     try {
       await cancellation
+      if (activeRequest.current === controller) activeRequest.current = null
+      stoppingRef.current = false
+      setLoading(false)
     } catch (error) {
+      stoppingRef.current = false
       console.error("Unable to stop the response:", error)
       window.alert(t`Unable to stop the response on the server. It may continue running.`)
     } finally {

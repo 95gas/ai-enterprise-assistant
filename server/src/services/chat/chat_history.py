@@ -6,7 +6,8 @@ from llama_index.core.base.llms.types import ChatMessage
 from src.common.models.tokenizer import TokenCounter
 from src.common.logging.logger import DebugLogger
 from src.services.chat.schema import Source
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 CHAT_HISTORY_BUFFER_SIZE = settings.CHAT_HISTORY_BUFFER_SIZE

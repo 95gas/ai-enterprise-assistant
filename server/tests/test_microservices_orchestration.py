@@ -15,7 +15,8 @@ from src.services.temporal.client import TemporalMicroserviceClient
 def test_redis_settings_configuration():
     pytest.importorskip("presidio_analyzer")
     pytest.importorskip("presidio_anonymizer")
-    from config.settings import settings
+    from config.settings import SettingsManager
+    settings = SettingsManager.get_instance().get_settings()
 
     assert hasattr(settings, "redis")
     assert settings.redis.port == 6379

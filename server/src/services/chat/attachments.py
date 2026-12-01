@@ -13,11 +13,13 @@ import xlrd
 from PIL import Image
 import pytesseract
 
-from config.settings import settings
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 SUPPORTED_EXTENSIONS = {
-    ".pdf", ".txt", ".csv", ".xlsx", ".xls",
+    ".pdf", ".txt", ".md", ".csv", ".xlsx", ".xls",
     ".png", ".jpg", ".jpeg", ".webp", ".bmp",
 }
 
@@ -84,7 +86,7 @@ def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
     suffix = PurePath(attachment.filename).suffix.lower()
     digest = hashlib.sha256(attachment.content).hexdigest()
 
-    if suffix in {".txt", ".csv"}:
+    if suffix in {".txt", ".md", ".csv"}:
         text = attachment.content.decode("utf-8-sig")
         if suffix == ".csv":
             rows = csv.reader(io.StringIO(text))

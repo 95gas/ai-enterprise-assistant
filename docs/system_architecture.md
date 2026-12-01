@@ -154,22 +154,25 @@ To prevent code duplication and enforce backend standardization (see `BACKEND_ST
 - **Document Processing Primitives (`common/document_processing/`)**:
   - `parser/table.py` & `prompts/table_descr.md`: Converts complex tabular layouts into structured Markdown + natural-language summaries.
 - **Prompt Management (`common/prompt_manager.py`)**:
-  - Centralized loader and Jinja/variable renderer backed by `server/config/prompts.yaml`.
+  - Centralized loader and variable renderer for Markdown templates under `server/config/prompts/`.
 
 ---
 
 ## Configuration Architecture (`server/config/`)
 
-Runtime behavior is decoupled from code via declarative YAML files in `server/config/` and validated by `server/config/settings.py`:
+Core settings are loaded and validated by `server/config/settings.py`. Evaluation,
+S3, and NeMo Guardrails load their configuration files directly:
 
 | Configuration File | Purpose |
 | :--- | :--- |
-| `system.yaml` | Global environment mode, host/port bindings, CORS, and feature toggles. |
-| `microservices.yaml` | Service discovery URLs, timeouts, retry policies, and internal auth headers. |
-| `models.yaml` | LLM, VLM, embedding, and reranker model endpoints, temperatures, and token limits. |
-| `chat.yaml` | History window sizes, streaming chunk intervals, default agent routing rules. |
-| `ingestion.yaml` | Chunk sizes, chunk overlap, supported MIME types, OCR/VLM enrichment flags. |
-| `storage.yaml` | S3 bucket names, PostgreSQL pool settings, Neo4j URI, SharePoint site mappings. |
-| `users.yaml` | Default roles, RBAC permissions, and LDAP attribute mappings. |
-| `prompts.yaml` | System prompts for agents, routers, summarizers, and query rewriters. |
-| `guardrails/config.yml` | NVIDIA NeMo Guardrails topical, safety, and jailbreak prevention rules. |
+| `system.yaml` | Theme, HTTP port, worker count, device, and allowed origins. |
+| `chat.yaml` | Chat history size, web-search page limit, attachment limits, and intent-model settings. |
+| `models.yaml` | Configured chat, embedding, helper, document, and vision models. |
+| `ingestion.yaml` | Chunking, date formatting, and private-document limits. |
+| `users.yaml` | Default account limits, group mappings, and permission rules. |
+| `microservices.yaml` | Shared task time-to-live. |
+| `evaluation.yaml` | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
+| `storage.yaml` | Shared S3 folder structure. |
+| `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback is implemented in `services/authentication/opa.py`. |
+| `guardrails/config.yml`, `guardrails/prompts.yml` | NeMo Guardrails input/output rails and their prompts. |
+| `prompts/` | Markdown prompt templates loaded by `PromptManager`. |

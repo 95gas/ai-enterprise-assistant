@@ -1,9 +1,36 @@
 import asyncio
-from threading import Event
+from threading import Event, Thread
 
 import pytest
 
-from api.conversation import ChatExecutionCancelled, _next_response_or_cancel
+from api.conversation import (
+    ChatExecutionCancelled,
+    _active_chat_cancellations,
+    _active_chat_completions,
+    _cancel_active_chat,
+    _next_response_or_cancel,
+)
+
+
+def test_cancel_waits_for_active_response_to_finish(monkeypatch):
+    key = ("user@example.com", "chat-1")
+    cancel_event = Event()
+    completion_event = Event()
+    monkeypatch.setitem(_active_chat_cancellations, key, cancel_event)
+    monkeypatch.setitem(_active_chat_completions, key, completion_event)
+    result = []
+
+    cancellation = Thread(
+        target=lambda: result.append(_cancel_active_chat(key))
+    )
+    cancellation.start()
+
+    assert cancel_event.wait(timeout=1)
+    assert cancellation.is_alive()
+    completion_event.set()
+    cancellation.join(timeout=1)
+
+    assert result == [(True, True)]
 
 
 def test_response_iteration_stops_when_cancel_event_is_set():

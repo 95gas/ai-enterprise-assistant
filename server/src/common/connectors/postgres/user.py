@@ -7,7 +7,8 @@ from src.common.connectors.postgres.base import PostgresManager, get_postgres_ma
 from src.common.connectors.postgres.models import UserRecord
 from src.common.logging.logger import DebugLogger
 from src.schema.user import User, UserPermissions
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 
 class UserRepo:

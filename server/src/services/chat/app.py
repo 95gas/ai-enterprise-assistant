@@ -54,9 +54,10 @@ from src.services.chat.attachments import decode_chat_attachments
 from src.services.chat.schema import AgentProgress, Response
 from src.services.authentication.client import require_user
 from src.services.authentication.opa import default_opa_enforcer
-from config.settings import settings
-
 from llama_index.core.base.llms.types import ChatMessage
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 # ---------------------------------------------------------------------------
 # Settings

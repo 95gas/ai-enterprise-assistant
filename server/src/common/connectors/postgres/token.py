@@ -8,7 +8,8 @@ from sqlalchemy import func, select
 from src.common.connectors.postgres.base import PostgresManager, get_postgres_manager
 from src.common.connectors.postgres.models import ModelLimitRecord, TokenUsageRecord
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 

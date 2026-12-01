@@ -20,7 +20,8 @@ from llama_index.core.graph_stores.types import (
 from src.knowledge.base import KnowledgeManager
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 

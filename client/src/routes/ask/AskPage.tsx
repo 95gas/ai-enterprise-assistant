@@ -83,6 +83,7 @@ function AskPage() {
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
   const activeRequest = useRef<AbortController | null>(null)
+  const stoppingRef = useRef(false)
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
@@ -132,6 +133,7 @@ function AskPage() {
     workflow: Workflow,
   ) => {
     let tmpChat = chat
+    stoppingRef.current = false
     setLoading(true)
     const controller = new AbortController()
     activeRequest.current = controller
@@ -166,7 +168,7 @@ function AskPage() {
           uploadedFiles,
           controller.signal,
         ).then((res) => {
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted || stoppingRef.current) return
           const updatedMessages: Message[] = [
             ...oldMessages,
             userMessage,
@@ -217,8 +219,10 @@ function AskPage() {
           setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
           console.log("Something went wrong: ", error)
         }).finally(() => {
-          if (activeRequest.current === controller) activeRequest.current = null
-          setLoading(false)
+          if (!stoppingRef.current) {
+            if (activeRequest.current === controller) activeRequest.current = null
+            setLoading(false)
+          }
         })
       } else {
         if (activeRequest.current === controller) activeRequest.current = null
@@ -238,11 +242,18 @@ function AskPage() {
     const controller = activeRequest.current
     if (!controller || stopping) return
     setStopping(true)
+    stoppingRef.current = true
+    setLatestAssistantMessage(undefined)
+    setAgentActions([])
     const cancellation = chat?.id ? cancelChatAnswer(chat.id) : Promise.resolve()
     controller.abort()
     try {
       await cancellation
+      if (activeRequest.current === controller) activeRequest.current = null
+      stoppingRef.current = false
+      setLoading(false)
     } catch (error) {
+      stoppingRef.current = false
       console.error("Unable to stop the response:", error)
       window.alert(t`Unable to stop the response on the server. It may continue running.`)
     } finally {

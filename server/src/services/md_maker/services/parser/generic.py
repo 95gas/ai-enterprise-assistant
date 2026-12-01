@@ -17,7 +17,8 @@ from audio_extract import extract_audio
 from os.path import isfile, join
 from pydub import AudioSegment
 from os import listdir
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
 

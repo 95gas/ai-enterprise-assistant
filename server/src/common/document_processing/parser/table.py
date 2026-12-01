@@ -15,7 +15,8 @@ from src.common.prompt_manager import PromptManager
 from src.common.logging.logger import DebugLogger
 from src.common.models.tokenizer import TokenCounter
 from src.common.document_processing.schemas.schemas import TableDescription
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 

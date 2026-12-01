@@ -27,8 +27,10 @@ from src.services.chat.code_sandbox import validate_workspace_files
 from src.services.chat.attachments import decode_chat_attachments
 from src.services.authentication.opa import default_opa_enforcer
 from src.common.telemetry import trace_chat_turn
-from config.settings import settings
 from src.schema.user import User
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 DATE_FORMAT = settings.DATE_FORMAT
@@ -76,11 +78,24 @@ chat_router = Blueprint("chat_router", __name__)
 response_encoder = ResponseEncoder()
 logger = DebugLogger()
 _active_chat_cancellations: Dict[tuple[str, str], Event] = {}
+_active_chat_completions: Dict[tuple[str, str], Event] = {}
 _active_chat_cancellations_lock = Lock()
+CHAT_CANCELLATION_WAIT_SECONDS = 10
 
 
 class ChatExecutionCancelled(Exception):
     pass
+
+
+def _cancel_active_chat(key: tuple[str, str]) -> tuple[bool, bool]:
+    with _active_chat_cancellations_lock:
+        cancel_event = _active_chat_cancellations.get(key)
+        completion_event = _active_chat_completions.get(key)
+        if cancel_event is None or completion_event is None:
+            return False, False
+        cancel_event.set()
+
+    return True, completion_event.wait(CHAT_CANCELLATION_WAIT_SECONDS)
 
 
 async def _next_response_or_cancel(iterator, cancel_event: Optional[Event]):
@@ -496,10 +511,12 @@ def get_answer(current_user, chat_id):
     """Endpoint to invoke the conversation chain."""
     key = (str(current_user.email), chat_id)
     cancel_event = Event()
+    completion_event = Event()
     with _active_chat_cancellations_lock:
         if key in _active_chat_cancellations:
             return create_error_response("A response is already running for this chat.", 409)
         _active_chat_cancellations[key] = cancel_event
+        _active_chat_completions[key] = completion_event
 
     try:
         result = asyncio.run(
@@ -522,17 +539,20 @@ def get_answer(current_user, chat_id):
         with _active_chat_cancellations_lock:
             if _active_chat_cancellations.get(key) is cancel_event:
                 del _active_chat_cancellations[key]
+                _active_chat_completions.pop(key, None)
+            completion_event.set()
 
 
 @chat_router.route("/general/v0/chats/<chat_id>/cancel", methods=["POST"])
 @setup_route
 def cancel_chat_answer(current_user, chat_id):
     key = (str(current_user.email), chat_id)
-    with _active_chat_cancellations_lock:
-        cancel_event = _active_chat_cancellations.get(key)
-        if cancel_event is not None:
-            cancel_event.set()
-    return response_encoder.encode({"cancelled": cancel_event is not None})
+    found, stopped = _cancel_active_chat(key)
+    if not found:
+        return response_encoder.encode({"cancelled": False})
+    if not stopped:
+        return create_error_response("Chat response did not stop in time.", 504)
+    return response_encoder.encode({"cancelled": True})
 
 
 @chat_router.route(

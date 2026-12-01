@@ -2,7 +2,8 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 
 from src.common.schema.documents import DocumentToIngest, DocumentToDelete
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_MARKDOWN = settings.STORAGE_MARKDOWN
 

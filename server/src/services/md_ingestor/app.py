@@ -16,8 +16,10 @@ from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
 from src.services.rag.graph_rag import GraphRAG
-from config.settings import settings
 from src.common.realtime import emit_document_progress
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 

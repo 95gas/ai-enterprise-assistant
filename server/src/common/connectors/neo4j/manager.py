@@ -6,7 +6,8 @@ from llama_index.vector_stores.neo4jvector import Neo4jVectorStore
 from llama_index.tools.neo4j import Neo4jQueryToolSpec
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 NEO4J_URL = settings.neo4j.url
 NEO4J_USERNAME = settings.neo4j.username

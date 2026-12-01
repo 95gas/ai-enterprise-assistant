@@ -18,7 +18,8 @@ from src.common.realtime import _redis_url
 from src.services.chat.temporal import TemporalAgentLoopClient, temporal_enabled
 from src.common.models.llama_config import LIConfig
 from src.services.rag.orchestrator import get_main_agent
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 ORIGINS = settings.system.allowed_origins
 PORT = settings.system.port

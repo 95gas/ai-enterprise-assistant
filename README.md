@@ -92,8 +92,8 @@ cd ai-enterprise-assistant
 cp server/config/secrets.env.example server/config/secrets.env
 ```
 
-The default model configuration uses OpenRouter's free tier (`openrouter/free`
-for chat and `nvidia/nemotron-3.5-embed-8b:free` for embeddings). The backend
+The default model configuration uses OpenRouter's `openai/gpt-6-luna` model
+for chat and `qwen/qwen3-embedding-8b` for embeddings. The backend
 selects the first entry under `chat_models` in `server/config/models.yaml`; it
 cannot be overridden in the client. Set a free
 `OPENROUTER_API_KEY` from https://openrouter.ai/settings/keys in
@@ -124,27 +124,29 @@ All runtime behavior, model providers, storage connectors, safety policies, and 
 
 ### 1. Secrets & Environment Variables (`server/config/secrets.env`)
 Use this single file for local application runs and Docker Compose:
-- **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the free `openrouter/free` LLM and `nvidia/nemotron-3.5-embed-8b:free` embedder), OpenAI, Azure OpenAI, or self-hosted vLLM/Ollama endpoints (`OLLAMA_BASE_URL`).
+- **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the configured chat and embedding models), OpenAI, Azure OpenAI, or self-hosted vLLM/Ollama endpoints (`OLLAMA_BASE_URL`).
 - **Relational & Graph Databases**: PostgreSQL connection credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and Neo4j credentials (`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`). For the local Neo4j Community container, use the default database name `neo4j`, the required admin username `neo4j`, and a password of at least 8 characters. If the Neo4j data volume has already been initialized, configure the credentials already stored in that database; changing `NEO4J_AUTH` does not reset them.
 - **Object Storage & SharePoint**: SeaweedFS / S3 credentials (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) and optional Microsoft SharePoint / Graph API credentials (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`, `SHAREPOINT_SITE_URL`).
 - **Authentication & LDAP**: `JWT_SECRET`, token expiration TTL, and optional enterprise LDAP bind settings (`LDAP_SERVER_URI`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN`).
 - **Temporal & Observability**: Temporal server address/namespace (`TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`) and OpenTelemetry toggles (`OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
 
 ### 2. Backend Service Configurations (`server/config/`)
-Each subsystem is tuned through declarative YAML files in `server/config/` (validated at startup by `server/config/settings.py`):
+Backend settings live in `server/config/`. Core settings are validated by
+`server/config/settings.py`; evaluation, S3, and NeMo Guardrails load their
+configuration directly:
 
 | Configuration File | What You Can Configure |
 | :--- | :--- |
-| **`server/config/system.yaml`** | Runtime environment (`dev`/`prod`), API Gateway host/port, allowed CORS origins, log levels, and global feature flags. |
-| **`server/config/microservices.yaml`** | Internal URLs, ports, HTTP timeouts, retry policies, and service-to-service headers for `authentication`, `chat`, `rag`, `md_maker`, `md_ingestor`, and `temporal`. |
-| **`server/config/models.yaml`** | Model providers, model names, temperatures, max tokens, and context limits for **chat LLMs**, **Vision-Language Models (VLMs)**, **dense embedding models**, and **rerankers**. Defaults to the free OpenRouter models; local Hugging Face demo models are also registered. |
-| **`server/config/chat.yaml`** | Conversation memory, maximum web results (`WEB_SEARCH_TOP_PAGES`, default `3`), and upload file, size, and PDF page limits. |
-| **`server/config/ingestion.yaml`** | Semantic chunk size, chunk overlap, allowed MIME types/file extensions, VLM image/slide/table description toggles, and ingestion batch sizes. |
-| **`server/config/storage.yaml`** | PostgreSQL pool sizes, Neo4j graph database names, S3 raw/markdown bucket prefixes, and SharePoint document library mappings. |
-| **`server/config/users.yaml`** | Default user roles, document RBAC permission rules, and LDAP security group-to-role mappings. |
-| **`server/config/tickets.yaml`** | External ticketing system URL, project/queue identifiers, and field mappings. |
-| **`server/config/prompts.yaml`** | System prompts, agent personas, query rewriting instructions, and citation formatting templates. |
-| **`server/config/guardrails/config.yml`** | **NVIDIA NeMo Guardrails** topical boundaries, jailbreak/prompt-injection filters, and output grounding rules. |
+| **`system.yaml`** | Theme, HTTP port, worker count, device, and allowed origins. |
+| **`chat.yaml`** | Chat history size, web-search page limit, attachment limits, and intent-model settings. |
+| **`models.yaml`** | Model providers and the configured chat, embedding, helper, document, and vision models. |
+| **`ingestion.yaml`** | Chunking, date formatting, and private-document limits. |
+| **`users.yaml`** | Default account limits, group mappings, and permission rules. |
+| **`microservices.yaml`** | Shared task time-to-live. |
+| **`evaluation.yaml`** | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
+| **`storage.yaml`** | Shared S3 folder structure. |
+| **`guardrails/config.yml`, `guardrails/prompts.yml`** | NeMo Guardrails input/output rails and their prompts. |
+| **`prompts/`** | Markdown prompt templates loaded by `PromptManager`; this is not a YAML settings file. |
 
 ### 3. Frontend & White-Label Configuration (`client/config/`)
 The React client supports multi-tenant white-labeling via profile folders under `client/config/` (`default`, `askme`, `askme`, `necto`):
@@ -200,7 +202,7 @@ These are recommended minimums for a local development deployment, not productio
    # Limited: can search documents visible to demo-readers, but not the web or upload
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers
    ```
-   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is controlled by `server/config/opa/rbac.rego`: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
+   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is granted by the configured OPA policy: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The local fallback policy is implemented in `server/src/services/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
 
    To upload a document, sign in as `demo-full@gmail.com`, open **Documents**, and upload a supported file. Choose **Common** to share it with selected visibility groups (for this example, include `demo-readers`), or **Private** to restrict it to the uploader. The account must have the matching `--upload-common` or `--upload-private` permission. Document search also requires policy authorization and only returns documents whose visibility groups the user belongs to. The limited account above can search the shared demo documents but cannot upload documents or use web search. Re-running a command for an existing email updates its upload permissions and password.
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*

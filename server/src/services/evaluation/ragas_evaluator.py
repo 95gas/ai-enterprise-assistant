@@ -91,10 +91,14 @@ class RagasEvaluator:
         openai_api_key: Optional[str] = None,
         openai_base_url: Optional[str] = None,
         metrics: Optional[Sequence[MetricName]] = None,
+        temperature: float = 0.0,
+        max_tokens: Optional[int] = None,
     ) -> None:
         self._model_name = model_name
         self._api_key = openai_api_key
         self._base_url = openai_base_url
+        self._temperature = temperature
+        self._max_tokens = max_tokens
         self._requested_metrics: List[MetricName] = list(
             metrics or _DEFAULT_METRICS
         )
@@ -109,7 +113,9 @@ class RagasEvaluator:
 
     def _build_ragas_llm(self) -> LangchainLLMWrapper:
         """Instantiate the LangChain ChatOpenAI adapter Ragas expects."""
-        kwargs: dict = {"model": self._model_name, "temperature": 0}
+        kwargs: dict = {"model": self._model_name, "temperature": self._temperature}
+        if self._max_tokens is not None:
+            kwargs["max_tokens"] = self._max_tokens
         if self._api_key:
             kwargs["openai_api_key"] = self._api_key
         if self._base_url:

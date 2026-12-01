@@ -4,7 +4,9 @@ from urllib.parse import quote
 
 from flask_socketio import SocketIO
 
-from config.settings import settings
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 def _redis_url() -> str:

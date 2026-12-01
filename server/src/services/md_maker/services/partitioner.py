@@ -14,7 +14,8 @@ from src.services.md_maker.services.parser.pdf import PDFHelper
 from src.services.md_maker.services.parser.office import OfficeHelper
 from src.services.md_maker.services.parser.generic import GeneralFileTypeHelper
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
 

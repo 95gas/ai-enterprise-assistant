@@ -71,17 +71,6 @@ Configuration:
   services.
 - Set `GRAFANA_ADMIN_PASSWORD` to a non-default secret before exposing Grafana.
 
-## MCP tools
-
-- Added a streamable-HTTP MCP client for the ResearchAgent.
-- Exposed only tools explicitly named in each server's `allowed_tools` list.
-- Added configurable bearer-token authentication through a named environment
-  variable, request timeouts, and redaction of tool arguments and results.
-
-Configuration is supplied as a JSON list in `MCP_SERVERS_JSON`. Each server
-entry requires a unique `name`, HTTP(S) `url`, and explicit `allowed_tools`;
-`token_env` can name an environment variable containing its bearer token.
-
 ## Temporal
 
 - Added document-ingestion, extraction, and batch-deletion workflows with

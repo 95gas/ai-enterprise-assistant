@@ -13,7 +13,8 @@ from src.services.authentication.jwt_manager import jwt_manager
 from src.services.authentication.errors import UserNotFoundError
 from src.services.authentication.manager import AuthService
 from src.services.authentication.opa import default_opa_enforcer
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 
 PORT = int(os.getenv("AUTH_SERVICE_PORT", "8000"))

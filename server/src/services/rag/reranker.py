@@ -10,7 +10,8 @@ from llama_index.postprocessor.rankgpt_rerank import RankGPTRerank
 from llama_index.core.postprocessor import SentenceTransformerRerank, LLMRerank
 
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 GOOGLE_CREDENTIALS_PATH = settings.GOOGLE_CREDENTIALS_PATH
 GOOGLE_PROJECT_ID = settings.models_secrets.google.project_id

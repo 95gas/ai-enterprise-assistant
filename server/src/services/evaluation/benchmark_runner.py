@@ -39,6 +39,7 @@ from src.services.evaluation.nemo_evaluator import NemoEvaluatorClient
 from src.services.evaluation.dataset_loader import load_dataset_by_name
 from src.services.evaluation.storage import EvalStorage, get_eval_storage
 from src.common.logging.logger import DebugLogger
+from config.settings import LLMConfig
 
 _log = DebugLogger(class_name="BenchmarkRunner", main_feature="EVALUATION")
 logger = logging.getLogger(__name__)
@@ -78,7 +79,8 @@ class BenchmarkRunner:
         storage: Optional[EvalStorage] = None,
         eval_config: Optional[Dict] = None,
     ) -> None:
-        self._cfg = eval_config or _load_eval_config()
+        self._cfg = dict(eval_config or _load_eval_config())
+        self._llm_config = LLMConfig.model_validate(self._cfg.get("model") or {})
         storage_cfg = self._cfg.get("storage", {})
         self._storage = storage or get_eval_storage(
             backend=storage_cfg.get("backend", "json"),
@@ -103,6 +105,9 @@ class BenchmarkRunner:
                 _log.warning(f"[Runner] Unknown metric '{m}', skipping.")
         return RagasEvaluator(
             model_name=model_name,
+            temperature=self._llm_config.temperature,
+            max_tokens=self._llm_config.max_tokens,
+            openai_base_url=self._llm_config.base_url,
             metrics=metric_enums or None,
         )
 
@@ -147,8 +152,7 @@ class BenchmarkRunner:
         Both Ragas and NeMo runs execute concurrently via ``asyncio.gather``.
         Results are persisted individually as they complete.
         """
-        cfg_model = (self._cfg.get("model") or {}).get("name", "gpt-4o-mini")
-        model_name = request.model_name or cfg_model
+        model_name = request.model_name or self._llm_config.model_name
         dataset_name = request.dataset_name
 
         _log.info(
@@ -199,9 +203,7 @@ class BenchmarkRunner:
         run_results: List[EvalRunResult] = await asyncio.gather(*coros, return_exceptions=False)
 
         # 4. Persist & assemble report
-        threshold = float(
-            (self._cfg.get("scheduler") or {}).get("regression_threshold", 0.05)
-        )
+        threshold = float(self._cfg.get("regression_threshold", 0.05))
         for run_result in run_results:
             await self._storage.save(run_result)
             report.add_run(run_result)

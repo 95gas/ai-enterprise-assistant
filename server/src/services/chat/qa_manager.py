@@ -1,5 +1,4 @@
 from typing import AsyncGenerator, Dict, Optional, Union, Any, List
-import uuid
 from llama_index.core.postprocessor import SimilarityPostprocessor
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.google_genai import GoogleGenAI
@@ -14,9 +13,6 @@ from src.common.connectors.postgres.base import PostgresManager
 from src.services.rag.retriever import CustomRetriever
 from src.common.logging.logger import DebugLogger
 from src.services.rag.graph_rag import GraphRAG
-from config.settings import settings
-
-STEP_STRING_DICT = settings.step_streaming
 
 
 class QAManager:
@@ -142,20 +138,6 @@ class QAManager:
                         duration_ms=ev.duration_ms,
                         detail=ev.progress_detail,
                     )
-                if ev.step_id:
-                    step_messages = STEP_STRING_DICT.get(str(ev.step_id), {})
-                    message = step_messages.get(language)
-                    if message:
-                        yield AgentProgress(
-                            id=str(uuid.uuid4()),
-                            phase="complete",
-                            tool_name="reasoning",
-                            label="Progress",
-                            message=message,
-                            language=language,
-                        )
-                    else:
-                        self.logger.warning(f"Missing step string with step_id: {ev.step_id}")
                 if ev.is_answer and ev.msg:
                     yield ev.msg
 

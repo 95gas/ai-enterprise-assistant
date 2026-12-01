@@ -8,7 +8,8 @@ from src.services.authentication.errors import (
 from src.services.authentication.database import DBAuthService
 from src.common.logging.logger import DebugLogger
 from src.schema.user import User
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 CREDENTIALS_DICT = settings.credentials
 

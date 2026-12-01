@@ -1,11 +1,23 @@
 import os
 from pathlib import Path
 
-from config.settings import CONFIG_DIR, PostgresSettings, Settings, settings
+import pytest
+
+from config.settings import (
+    CONFIG_DIR,
+    LLMConfig,
+    PostgresSettings,
+    Settings,
+    SettingsManager,
+)
 from src.utils.env_loader import EnvLoader
 
+settings = SettingsManager.get_instance().get_settings()
 
-def test_pipeline_yaml_files_populate_typed_settings():
+
+def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
+    monkeypatch.delenv("STORAGE_PATH", raising=False)
+
     assert settings.theme == "askme"
     assert settings.system.port == 8080
     assert settings.system.allowed_origins == [
@@ -16,28 +28,62 @@ def test_pipeline_yaml_files_populate_typed_settings():
     assert settings.CHUNK_SIZE == 256
     assert settings.CHUNK_OVERLAP == 0
     assert settings.s3.structure_config == CONFIG_DIR / "storage.yaml"
-    assert settings.STORAGE_PATH == Path.home() / "ask_storage" / "docs"
+    expected_storage_path = settings.storage_path or Path.home() / "ask_storage" / "docs"
+    assert settings.STORAGE_PATH == expected_storage_path
     assert settings.credentials.default_values.tot_token_limit == 10000
     models = settings.models_info
     assert models.chat_models[0].provider == "openrouter"
-    assert models.providers["openrouter"]["free_chat"]["actual_model_name"] == "openrouter/free"
+    assert models.providers["openrouter"]["free_chat"]["actual_model_name"] == (
+        "openrouter:openai/gpt-6-luna"
+    )
     assert models.embedder_model.provider == "openrouter"
     assert models.providers["openrouter"]["free_embedder"]["actual_model_name"] == (
-        "nvidia/nemotron-3.5-embed-8b:free"
+        "qwen/qwen3-embedding-8b"
     )
     assert models.providers["openrouter"]["free_embedder"]["embedding_dimensions"] == 4096
     # The local Hugging Face demo models remain available as an alternative.
     assert models.providers["huggingface"]["demo_embedder"]["embedding_dimensions"] == 384
     assert settings.s3.url == "http://localhost:8333"
-    assert settings.pipeline.llm_for("postgres").request_limit == 15
-    assert settings.pipeline.llm_for("postgres").max_retries == 3
-    assert settings.pipeline.llm_for("synthesis").temperature == 0.1
-    assert settings.pipeline.llm_for("router").max_tokens == 500
-    assert settings.pipeline.multimodal.max_retrieved_images == 4
-    assert settings.llama_guard.enabled is True
-    assert settings.llama_guard.check_input is True
-    assert settings.llama_guard.check_output is True
-    assert settings.llama_guard.model_name == "openrouter:meta-llama/llama-guard-4-12b"
+    assert settings.llm_intent.model_name == "openai/gpt-6-luna"
+    assert settings.llm_intent.provider == "openrouter"
+    assert settings.llm_intent is not settings.llm_searchweb
+    assert settings.llm_searchweb is not settings.llm_searchdocs
+    for llm_name in (
+        "llm_intent",
+        "llm_searchweb",
+        "llm_searchdocs",
+        "llm_readfiles",
+        "llm_vision",
+        "llm_markdown",
+        "llm_code",
+        "llm_synthesis",
+    ):
+        llm_config = getattr(settings, llm_name)
+        assert isinstance(llm_config, LLMConfig)
+        assert llm_config.system_prompt.strip()
+        assert llm_config.user_prompt.strip()
+    assert settings.CHAT_HISTORY_BUFFER_SIZE == 8192
+    assert settings.WEB_SEARCH_TOP_PAGES == 5
+
+
+def test_llm_settings_reject_conflicting_reasoning_options():
+    with pytest.raises(ValueError, match="cannot be combined"):
+        LLMConfig(reasoning_effort="low", reasoning_max_tokens=256)
+    assert LLMConfig(
+        reasoning_max_tokens=256,
+        reasoning_exclude=True,
+    ).get_reasoning_config() == {
+        "max_tokens": 256,
+        "exclude": True,
+    }
+
+
+def test_settings_manager_is_a_singleton():
+    first = SettingsManager.get_instance()
+    second = SettingsManager()
+
+    assert first is second
+    assert first.get_settings() is second.get_settings()
 
 
 def test_environment_values_override_pipeline_yaml(monkeypatch):
@@ -69,7 +115,17 @@ def test_postgres_components_override_legacy_database_url(tmp_path):
     assert configured.url == "postgresql+psycopg://demo:demo@localhost:5433/demo"
 
 
-def test_legacy_database_url_is_supported_without_shared_postgres_values(tmp_path):
+def test_legacy_database_url_is_supported_without_shared_postgres_values(tmp_path, monkeypatch):
+    for key in (
+        "DATABASE_URL",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
     legacy_env = tmp_path / "legacy.env"
     legacy_env.write_text(
         "DATABASE_URL=postgresql+psycopg://old:old@db.example.test:5432/old\n",

@@ -18,7 +18,8 @@ from src.common.document_processing.utils.utils import merge_lists_without_empty
 from src.common.errors import FileProcessingError
 from src.common.document_processing.parser.table import TableHelper
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers

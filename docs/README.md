@@ -31,7 +31,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | **Retrieval & Knowledge** | Hybrid Vector Search, Neo4j Knowledge Graph (`GraphRAG`), UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
 | **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (graph store), Amazon S3 / Object Storage, Microsoft SharePoint, Elasticsearch (legacy migration support) |
-| **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, `rbac.rego`), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, LDAP / JWT Auth |
+| **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, optional `rbac.rego` for a remote OPA server), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, JWT Auth |
 | **Observability & Ops** | Docker & Docker Compose, Nginx, OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana |
 
 ---

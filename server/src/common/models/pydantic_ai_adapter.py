@@ -17,7 +17,8 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIModel
 
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 
 class OpenRouterPydanticAIModel(OpenAIModel):
@@ -60,7 +61,7 @@ class OpenRouterPydanticAIModel(OpenAIModel):
                 reasoning_effort=model_settings.get(
                     "openai_reasoning_effort", NOT_GIVEN
                 ),
-                extra_body=model_settings.get("extra_body", NOT_GIVEN),
+                extra_body=model_settings.get("extra_body") or {},
             )
         except APIStatusError as exc:
             if exc.status_code >= 400:
@@ -112,6 +113,10 @@ def build_pydantic_ai_model(
             resolved_provider = "huggingface"
         else:
             resolved_provider = "openai"
+
+    provider_prefix = f"{resolved_provider}:"
+    if resolved_name.lower().startswith(provider_prefix):
+        resolved_name = resolved_name[len(provider_prefix):]
 
     if resolved_provider == "openrouter":
         api_key = (

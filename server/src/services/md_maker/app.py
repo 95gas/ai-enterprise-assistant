@@ -28,7 +28,8 @@ from src.common.errors import FileProcessingError
 from src.services.md_maker.schemas.schemas import InputData, OutputData
 from src.common.document_processing.utils.utils import convert_file_to_pdf
 from src.services.authentication.jwt_manager import jwt_manager
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 DATE_FORMAT = settings.DATE_FORMAT

@@ -1,8 +1,8 @@
 from pathlib import Path
 from functools import wraps
-from typing import Optional, List
+from typing import Optional, List, Any, Literal, Dict, Tuple, Union
 from flask_cors import cross_origin
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError, field_validator
 from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
 from pathvalidate import sanitize_filepath
@@ -18,7 +18,9 @@ from src.services.temporal.client import TemporalMicroserviceClient
 from src.services.chat.temporal import temporal_enabled
 from src.common.utils.validator import FileManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 STORAGE_PATH = settings.STORAGE_PATH
@@ -41,10 +43,6 @@ logger = DebugLogger()
 ingest_router = Blueprint('ingest_router', __name__)
 file_manager = FileManager()
 storage_path = Path(STORAGE_PATH)
-
-
-from typing import Any, Literal, List
-from pydantic import BaseModel, field_validator
 
 
 class FileUploadItem(BaseModel):

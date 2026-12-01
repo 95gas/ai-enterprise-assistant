@@ -12,7 +12,8 @@ from src.common.connectors.s3.manager import S3DBManager
 from src.common.logging.logger import DebugLogger
 from src.common.models.manager import ModelManager
 from src.common.connectors.postgres.chat import ChatRepo
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 main_agent = None

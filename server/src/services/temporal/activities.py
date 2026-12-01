@@ -4,7 +4,8 @@ from typing import Any, Dict
 import httpx
 
 from src.services.authentication.jwt_manager import jwt_manager
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MD_MAKER_URL = os.getenv("MD_MAKER_URL", "http://localhost:8005")
 MD_INGESTOR_URL = os.getenv("MD_INGESTOR_URL", "http://localhost:8006")

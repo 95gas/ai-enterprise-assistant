@@ -62,12 +62,20 @@ class LLMService:
             output_cls: BaseModel = None,
             label: str = None,
             helper_llm: Optional[Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI]] = None,
+            system_prompt: Optional[str] = None,
     ) -> Union[str, BaseModel]:
         """
         Main method to run a query against an LLM asynchronously, with support for retries,
         structured output, and multi-modal input. Delegates execution to LLMCallManager.
         """
-        messages = [ChatMessage(role="system", content=prompt)]
+        messages = [
+            ChatMessage(
+                role="system",
+                content=system_prompt if system_prompt is not None else prompt,
+            )
+        ]
+        if system_prompt is not None and prompt:
+            messages.append(ChatMessage(role="user", content=prompt))
         if text:
             messages.append(ChatMessage(role="user", content=text))
         if image:
@@ -86,7 +94,7 @@ class LLMService:
 
         generator = llm_manager._aexecute_llm_call(
             messages=messages,
-            prompt=prompt,
+            prompt=None if system_prompt is not None else prompt,
             streaming=False,
             output_model=output_cls if structured else None,
             label=label

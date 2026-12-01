@@ -22,7 +22,8 @@ from src.common.prompt_manager import PromptManager
 from src.services.md_maker.services.utils.language_detector import PdfLanguageDetector
 from src.services.md_maker.services.parser.pdf import PDFHelper
 from src.services.md_maker.schemas.schemas import SlideDescription
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
 NUM_WORKERS = settings.system.num_workers

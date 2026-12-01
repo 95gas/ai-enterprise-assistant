@@ -220,7 +220,8 @@ class TokenCounter:
                                    logger=self.logger) if host else OllamaTokenizer(model_name=self.model_name,
                                                                                     logger=self.logger)
         elif self.provider == "huggingface":
-            from config.settings import settings
+            from config.settings import SettingsManager
+            settings = SettingsManager.get_instance().get_settings()
 
             model_config = settings.models_info.model_dump()["providers"].get("huggingface", {}).get(
                 self.model_name

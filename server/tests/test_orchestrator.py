@@ -54,6 +54,49 @@ def test_pydantic_ai_adapter_preserves_model_and_converts_messages():
     assert len(messages) == 2
 
 
+def test_pydantic_ai_adapter_strips_provider_prefix_from_model_name():
+    model = build_pydantic_ai_model(
+        provider="openrouter",
+        model_name="openrouter:openai/gpt-6-luna",
+    )
+
+    assert isinstance(model, OpenRouterPydanticAIModel)
+    assert model.model_name == "openai/gpt-6-luna"
+
+
+def test_answer_synthesis_emits_completed_progress(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+
+    class FakeResult:
+        async def stream_text(self):
+            yield "A grounded answer."
+
+    class FakeRun:
+        async def __aenter__(self):
+            return FakeResult()
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class FakeAgent:
+        def run_stream(self, *_args, **_kwargs):
+            return FakeRun()
+
+    monkeypatch.setattr(workflow, "_build_agent", lambda **_kwargs: FakeAgent())
+    events = []
+    ctx = SimpleNamespace(write_event_to_stream=events.append)
+
+    answer = asyncio.run(workflow._synthesize(ctx, "question", [], [], []))
+
+    progress = [
+        event for event in events
+        if getattr(event, "progress_phase", None) is not None
+    ]
+    assert answer == "A grounded answer."
+    assert [event.progress_phase for event in progress] == ["start", "complete"]
+    assert progress[-1].progress_tool_name == "answer_synthesis"
+
+
 def test_openrouter_adapter_forwards_reasoning_body(monkeypatch):
     model = OpenRouterPydanticAIModel(
         "openrouter/free",
@@ -84,6 +127,29 @@ def test_openrouter_adapter_forwards_reasoning_body(monkeypatch):
     assert captured["max_tokens"] == 1500
 
 
+def test_openrouter_adapter_uses_empty_extra_body_for_sdk_options(monkeypatch):
+    model = OpenRouterPydanticAIModel(
+        "openrouter/free",
+        base_url="https://openrouter.ai/api/v1",
+        api_key="test-key",
+    )
+    captured = {}
+
+    async def fake_post(*_args, **kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(model.client.chat.completions, "_post", fake_post)
+    asyncio.run(model._completions_create(
+        [ModelRequest(parts=[UserPromptPart("hello")])],
+        False,
+        {},
+        ModelRequestParameters(function_tools=[], allow_text_result=True, result_tools=[]),
+    ))
+
+    assert captured["options"]["extra_json"] == {}
+
+
 def test_subagents_use_the_configured_intent_model_and_settings(
     tmp_path, monkeypatch
 ):
@@ -101,14 +167,15 @@ def test_subagents_use_the_configured_intent_model_and_settings(
         lambda llm, provider, model_name: (llm, provider, model_name),
     )
 
-    workflow._build_agent(name="ConfiguredAgent")
-
     config = orchestrator.settings.llm_intent
+    workflow._build_agent(llm_config=config, name="ConfiguredAgent")
+
     assert captured["model"] == (
         workflow._llm,
-        "openrouter",
-        "openrouter/free",
+        config.provider,
+        config.model_name,
     )
+    assert captured["system_prompt"] == config.system_prompt
     assert captured["model_settings"] == {
         "temperature": config.temperature,
         "max_tokens": config.max_tokens,
@@ -119,12 +186,13 @@ def test_subagents_use_the_configured_intent_model_and_settings(
     }
 
 
-def test_image_reader_uses_the_configured_intent_model(monkeypatch):
+def test_image_reader_uses_the_configured_file_reader_model(monkeypatch):
     manager = object.__new__(ModelManager)
+    config = orchestrator.settings.llm_vision
     manager.models_configs = {
         "openrouter": {
             "free_chat": {
-                "actual_model_name": "openrouter/free",
+                "actual_model_name": f"openrouter:{config.model_name}",
                 "context_window": 200000,
             }
         }
@@ -139,11 +207,13 @@ def test_image_reader_uses_the_configured_intent_model(monkeypatch):
     manager.get_agent_vision_model()
 
     assert captured == {
-        "model_name": "openrouter/free",
+        "model_name": config.model_name,
         "context_window": 200000,
-        "temperature": 0.0,
-        "max_tokens": 1500,
-        "additional_kwargs": {"reasoning": {"effort": "low"}},
+        "temperature": config.temperature,
+        "max_tokens": config.max_tokens,
+        "additional_kwargs": {
+            "reasoning": {"effort": config.reasoning_effort}
+        },
     }
 
 
@@ -571,6 +641,21 @@ def test_attachment_extraction_reads_csv_and_workbook():
     assert "North | 5" in xlsx_result.text
 
 
+def test_markdown_chat_attachment_is_decoded_as_text():
+    content = b"# RAG system guardrails\n\nKeep the source context intact."
+    payload = [{
+        "filename": "rag_system_guardrails.md",
+        "media_type": "text/markdown",
+        "content_base64": base64.b64encode(content).decode("ascii"),
+    }]
+
+    decoded = attachments.decode_chat_attachments(payload)
+    extracted = attachments.extract_chat_attachment(decoded[0])
+
+    assert extracted.filename == "rag_system_guardrails.md"
+    assert extracted.text == content.decode("utf-8")
+
+
 def test_attachment_payload_is_validated_and_decoded():
     payload = [{
         "filename": "notes.txt",
@@ -606,3 +691,22 @@ def test_appending_sources_assigns_stable_reference_numbers():
 
     assert source.reference_id == 1
     assert len(state["sources"]) == 1
+
+
+def test_response_sources_include_only_cited_references():
+    sources = [
+        Source(
+            type="web",
+            filename=f"Source {reference_id}",
+            id=f"source-{reference_id}",
+            reference_id=reference_id,
+        )
+        for reference_id in range(1, 6)
+    ]
+
+    cited = OrchestratorAgent._cited_sources(
+        "Evidence from [2] and [4–5], but not [99].",
+        sources,
+    )
+
+    assert [source.reference_id for source in cited] == [2, 4, 5]

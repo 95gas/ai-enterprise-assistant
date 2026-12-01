@@ -175,6 +175,8 @@ export type CitationReference = {
   text?: string | null
   s3_page?: string | null
   chunk_number?: number | null
+  uri?: string | null
+  onClick?: () => void
 }
 
 function CitationToken({
@@ -186,19 +188,37 @@ function CitationToken({
   reference?: CitationReference
   children: React.ReactNode
 }) {
-  if (!reference?.text) {
-    return <span className="text-primary font-medium">{children}</span>
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className="cursor-help rounded bg-primary/10 px-1 text-primary font-medium hover:bg-primary/20"
-          aria-label={`Citation ${refId}`}
+  const className =
+    "rounded bg-primary/10 px-1 font-medium text-primary hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  const target = reference?.onClick
+    ? (
+      <button
+        type="button"
+        className={`${className} cursor-pointer`}
+        onClick={reference.onClick}
+        aria-label={`Open document citation ${refId}`}
+      >
+        {children}
+      </button>
+    )
+    : reference?.uri
+      ? (
+        <a
+          href={reference.uri}
+          target="_blank"
+          rel="noreferrer"
+          className={`${className} cursor-pointer`}
+          aria-label={`Open web citation ${refId} in a new tab`}
         >
           {children}
-        </span>
-      </TooltipTrigger>
+        </a>
+      )
+      : <span className="text-primary font-medium">{children}</span>
+  if (!reference?.text) return target
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{target}</TooltipTrigger>
       <TooltipContent side="top" className="max-w-md text-xs whitespace-pre-line">
         {reference.text}
       </TooltipContent>

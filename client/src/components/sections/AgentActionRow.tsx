@@ -12,10 +12,8 @@
  * split out into a separate "Thinking…" surface above the action
  * row. Reasoning frames come from two sources:
  *
- * 1. Engine pipeline-stage events (`kind: "reasoning"` from
- *    askme-agent-core's `engine.py`/`orchestrator.py`).
- * 2. `<think>…</think>` blocks the runtime extracts from the
- *    streamed LLM text BEFORE shipping the user-facing answer.
+ * The reasoning row is reserved for concise, user-facing progress
+ * summaries. It must not contain the model's private chain-of-thought.
  *
  * The two-row layout (safe progress summaries on top, actions
  * below) keeps user-facing status separate from the answer body.
@@ -211,15 +209,21 @@ function HITLActionButtons({
  * steps render as multiple chips in chronological order.
  *
  * Summary frames have a unique id with no companion and are kept
- * as-is. Insertion order is preserved so the chip row reads
- * chronologically from left to right.
+ * as-is. Ordering follows each frame's first timestamp, so a tool
+ * that finishes late stays in the position where it started.
  */
 function collapseFrames(frames: AgentActionFrame[]): AgentActionFrame[] {
   const latestById = new Map<string, AgentActionFrame>();
+  const firstSeenAt = new Map<string, string>();
   for (const frame of frames) {
+    if (!firstSeenAt.has(frame.id)) firstSeenAt.set(frame.id, frame.ts);
     latestById.set(frame.id, frame);
   }
-  return Array.from(latestById.values());
+  return Array.from(latestById.values()).sort((a, b) => {
+    const aFirstSeen = firstSeenAt.get(a.id) ?? a.ts;
+    const bFirstSeen = firstSeenAt.get(b.id) ?? b.ts;
+    return aFirstSeen.localeCompare(bFirstSeen);
+  });
 }
 
 function isRedactedFrame(frame: AgentActionFrame): boolean {
@@ -379,7 +383,6 @@ export function AgentActionRow({
   const visibleFrames = frames.filter((frame) => !isRedactedFrame(frame));
   if (!loading && visibleFrames.length === 0) return null;
   const collapsed = collapseFrames(visibleFrames);
-  if (collapsed.length === 0) return null;
 
   // Phase 44 round-4 (EW-44.17) — split reasoning chips into their
   // own row above the action chips. The user reads "Thinking…"
@@ -404,6 +407,16 @@ export function AgentActionRow({
   return (
     <div className="flex flex-col gap-2 -mb-2" data-testid="agent-action-row">
       <TooltipProvider delayDuration={150}>
+        {collapsed.length === 0 && loading && (
+          <div
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+            aria-label="Assistant progress"
+            data-testid="agent-progress-placeholder"
+          >
+            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            <Trans>Working on your request…</Trans>
+          </div>
+        )}
         {reasoningFrames.length > 0 && (
           <div
             className="flex flex-row flex-wrap gap-2"

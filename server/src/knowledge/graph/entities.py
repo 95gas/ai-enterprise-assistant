@@ -15,7 +15,8 @@ from llama_index.llms.ollama import Ollama
 from src.schema.knowledge_graph import SchemaHandler
 from src.core.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers

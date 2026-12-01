@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 
 from src.schema.user import User, UserPermissions
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 

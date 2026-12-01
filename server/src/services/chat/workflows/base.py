@@ -32,9 +32,11 @@ from src.knowledge.provenance import (
 from src.services.rag.retriever import CustomRetriever
 from src.common.logging.logger import DebugLogger
 from src.services.chat.schema import Source
-from config.settings import settings
 from src.common.telemetry import trace_rag_retrieval
 from pydantic_ai import Agent
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_CHATS = settings.STORAGE_CHATS
 
@@ -46,10 +48,8 @@ class Summary(BaseModel):
 class StreamingEvent(Event):
     """
     :param msg: Directly streamed
-    :param step_id: Streamed only if configured in STEP_STRING_DICT, otherwise catch KeyError
     """
     msg: Union[str, None] = None
-    step_id: Union[str, None] = None
     progress_id: Union[str, None] = None
     progress_phase: Union[str, None] = None
     progress_agent: Union[str, None] = None

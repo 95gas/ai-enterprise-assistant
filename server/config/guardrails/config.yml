@@ -1,12 +1,12 @@
 models:
   - type: main
-    engine: openai
-    model: gpt-4o-mini
+    engine: openrouter
+    model: "openai/gpt-6-luna"
     api_key_env_var: OPENROUTER_API_KEY
     parameters:
       base_url: https://openrouter.ai/api/v1
   - type: llama_guard
-    engine: openai
+    engine: openrouter
     model: meta-llama/llama-guard-4-12b
     api_key_env_var: OPENROUTER_API_KEY
     parameters:

@@ -10,7 +10,8 @@ from office365.sharepoint.client_context import ClientContext
 from office365.runtime.auth.client_credential import ClientCredential
 
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 TENANT_ID = settings.connectors.sharepoint_tenant_id
 CLIENT_ID = settings.connectors.sharepoint_client_id

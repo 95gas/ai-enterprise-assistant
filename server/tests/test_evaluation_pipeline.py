@@ -322,14 +322,20 @@ class TestBenchmarkRunner:
     @pytest.fixture
     def eval_config(self, tmp_path: Path) -> Dict:
         return {
-            "model": {"name": "gpt-4o-mini"},
+            "model": {
+                "model_name": "gpt-4o-mini",
+                "provider": "openrouter",
+                "base_url": "https://openrouter.ai/api/v1",
+                "temperature": 0.25,
+                "max_tokens": 1024,
+            },
             "ragas": {"enabled": True, "metrics": ["faithfulness", "answer_relevancy"]},
             "nemo_evaluator": {"enabled": False},  # Disable NeMo so no HTTP calls
             "datasets": {
                 "test_ds": {"path": "config/evaluation/datasets/default.yaml"}
             },
             "storage": {"backend": "json", "json_dir": str(tmp_path)},
-            "scheduler": {"regression_threshold": 0.05},
+            "regression_threshold": 0.05,
         }
 
     @pytest.fixture
@@ -337,6 +343,25 @@ class TestBenchmarkRunner:
         from src.services.evaluation.benchmark_runner import BenchmarkRunner
         storage = JsonEvalStorage(root_dir=str(tmp_path))
         return BenchmarkRunner(storage=storage, eval_config=eval_config)
+
+    def test_ragas_evaluator_uses_shared_llm_settings(
+        self, runner: "BenchmarkRunner", monkeypatch
+    ) -> None:
+        import src.services.evaluation.benchmark_runner as benchmark_runner
+
+        captured = {}
+
+        class FakeRagasEvaluator:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+        monkeypatch.setattr(benchmark_runner, "RagasEvaluator", FakeRagasEvaluator)
+        runner._build_ragas_evaluator("override")
+
+        assert captured["model_name"] == "override"
+        assert captured["temperature"] == 0.25
+        assert captured["max_tokens"] == 1024
+        assert captured["openai_base_url"] == "https://openrouter.ai/api/v1"
 
     @pytest.mark.asyncio
     async def test_run_produces_report(self, runner: "BenchmarkRunner") -> None:

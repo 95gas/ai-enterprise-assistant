@@ -4,9 +4,11 @@ from getpass import getpass
 
 from src.common.connectors.postgres.base import get_postgres_manager
 from src.common.connectors.postgres.user import UserRepo
-from config.settings import settings
 from src.schema.user import User, UserPermissions
 from src.services.authentication.hashing import PasswordHasher
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 def main():

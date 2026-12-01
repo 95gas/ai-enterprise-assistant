@@ -31,6 +31,8 @@
  */
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trans } from "@lingui/react/macro";
 import { PersistedAgentActionFrame } from "@/lib/types/Message";
@@ -39,12 +41,12 @@ import {
   AlertTriangle,
   Brain,
   CheckCircle2,
-  ChevronRight,
   Clock,
+  Info,
   LoaderCircle,
   Settings2,
 } from "lucide-react";
-import { ReactNode, useState } from "react";
+import { ReactNode } from "react";
 
 function PhaseIcon({
   phase,
@@ -104,10 +106,16 @@ function collapseFrames(
   frames: PersistedAgentActionFrame[],
 ): PersistedAgentActionFrame[] {
   const latestById = new Map<string, PersistedAgentActionFrame>();
+  const firstSeenAt = new Map<string, string>();
   for (const frame of frames) {
+    if (!firstSeenAt.has(frame.id)) firstSeenAt.set(frame.id, frame.ts);
     latestById.set(frame.id, frame);
   }
-  return Array.from(latestById.values());
+  return Array.from(latestById.values()).sort((a, b) => {
+    const aFirstSeen = firstSeenAt.get(a.id) ?? a.ts;
+    const bFirstSeen = firstSeenAt.get(b.id) ?? b.ts;
+    return aFirstSeen.localeCompare(bFirstSeen);
+  });
 }
 
 function isRedactedFrame(frame: PersistedAgentActionFrame): boolean {
@@ -292,58 +300,62 @@ export function PersistentTraceBlock({
   tokensIn: number;
   tokensOut: number;
 }) {
-  const [open, setOpen] = useState(false);
   if (!frames || frames.length === 0) return null;
 
   const visibleFrames = frames.filter((frame) => !isRedactedFrame(frame));
   if (visibleFrames.length === 0) return null;
   const collapsed = collapseFrames(visibleFrames);
-  const reasoningFrames = collapsed.filter((f) => f.tool_name === "reasoning");
-  const actionFrames = collapsed.filter((f) => f.tool_name !== "reasoning");
   const summaryLine = buildSummaryLine(collapsed, tokensIn, tokensOut);
 
   return (
-    <details
-      className="mt-2 group border rounded-md text-xs"
+    <div
+      className="inline-flex"
       data-testid="persistent-trace-block"
-      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
     >
-      <summary className="cursor-pointer select-none px-2 py-1.5 inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-        <ChevronRight
-          className={cn(
-            "size-3 transition-transform",
-            open && "rotate-90",
-          )}
-          aria-hidden
-        />
-        <Trans>Trace</Trans> — {summaryLine}
-      </summary>
-      <div className="px-2 pb-2 pt-1 flex flex-col gap-2">
-        <TooltipProvider delayDuration={150}>
-          {reasoningFrames.length > 0 && (
-            <div
-              className="flex flex-row flex-wrap gap-2"
-              aria-label="agent reasoning trace"
-              data-testid="persistent-reasoning-row"
-            >
-              {reasoningFrames.map((frame) => (
-                <ChipBadge key={frame.id} frame={frame} totalTokensOut={tokensOut} />
-              ))}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-muted-foreground"
+            aria-label="Show response trace"
+            title="Show response trace"
+            data-testid="trace-info-button"
+          >
+            <Info className="size-4" aria-hidden />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          side="top"
+          className="max-h-[70vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto text-xs"
+        >
+          <div className="mb-3">
+            <div className="font-medium">
+              <Trans>Trace</Trans>
             </div>
-          )}
-          {actionFrames.length > 0 && (
-            <div
-              className="flex flex-row flex-wrap gap-2"
-              aria-label="agent action trace"
-              data-testid="persistent-action-row"
-            >
-              {actionFrames.map((frame) => (
-                <ChipBadge key={frame.id} frame={frame} totalTokensOut={tokensOut} />
-              ))}
-            </div>
-          )}
-        </TooltipProvider>
-      </div>
-    </details>
+            <div className="text-muted-foreground">{summaryLine}</div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <TooltipProvider delayDuration={150}>
+              {collapsed.length > 0 && (
+                <ol
+                  className="list-decimal space-y-2 pl-5 marker:text-muted-foreground"
+                  aria-label="agent execution trace"
+                  data-testid="persistent-action-row"
+                >
+                  {collapsed.map((frame) => (
+                    <li key={frame.id} className="pl-1">
+                      <ChipBadge frame={frame} totalTokensOut={tokensOut} />
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </TooltipProvider>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }

@@ -15,7 +15,9 @@ from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.logging.logger import DebugLogger
 from src.common.models.openrouter import OpenRouterLLM
-from config.settings import settings
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 GOOGLE_CREDENTIALS_PATH = settings.GOOGLE_CREDENTIALS_PATH
 MODELS_INFO_DICT = settings.models_info.model_dump()
@@ -242,8 +244,8 @@ class ModelManager:
         )
 
     def get_agent_vision_model(self) -> OpenRouterLLM:
-        """Create the image-reading model using the configured agent LLM settings."""
-        config = settings.llm_intent
+        """Create the image-reading model using its dedicated settings."""
+        config = settings.llm_vision
         model_name = config.model_name
         provider = config.provider
         if ":" in model_name:
@@ -256,22 +258,27 @@ class ModelManager:
             (
                 item
                 for item in self.models_configs.get("openrouter", {}).values()
-                if item.get("actual_model_name") == model_name
+                if self._normalize_openrouter_model_name(
+                    item.get("actual_model_name")
+                ) == model_name
             ),
             {},
         )
-        reasoning = (
-            {"effort": config.reasoning_effort}
-            if config.reasoning_enabled and config.reasoning_effort
-            else {"enabled": config.reasoning_enabled}
-        )
+        reasoning = config.get_reasoning_config()
+        additional_kwargs = {"reasoning": reasoning} if reasoning else {}
         return self.openrouter_llm(
             model_name=model_name,
             context_window=model_config.get("context_window"),
             temperature=config.temperature,
             max_tokens=config.max_tokens,
-            additional_kwargs={"reasoning": reasoning},
+            additional_kwargs=additional_kwargs,
         )
+
+    @staticmethod
+    def _normalize_openrouter_model_name(model_name: Optional[str]) -> Optional[str]:
+        if model_name and model_name.startswith("openrouter:"):
+            return model_name.removeprefix("openrouter:")
+        return model_name
 
     def huggingface_llm(
             self,
