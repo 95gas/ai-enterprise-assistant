@@ -127,7 +127,6 @@ export type AssistantMessage = {
   role: MessageRole.Assistant
   content: string
   sources?: Source[]
-  recorded_notes?: Record<string, string>
   metadata: {
     input_tokens: number
     output_tokens: number

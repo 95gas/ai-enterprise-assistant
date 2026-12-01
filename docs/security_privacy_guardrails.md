@@ -49,7 +49,7 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured declaratively via
   - **Topical Boundaries**: Ensures conversations remain within authorized enterprise domains and rejects out-of-policy requests.
 - **Output Rails**:
   - **Toxicity & Compliance Filtering**: Prevents generation of harmful, biased, or non-compliant content.
-  - **Grounding & Factuality Verification**: Ensures `AnswerAgent` responses remain faithful to retrieved RAG context rather than fabricating unsupported claims.
+  - **Grounding & Factuality Verification**: The chat agent is instructed to ground citations in retrieved RAG context and distinguish sourced claims from internal knowledge.
 - **Verification**: Covered by `server/tests/test_nemo_guardrails.py`.
 
 ---
@@ -63,8 +63,8 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured declaratively via
 - **Metadata-Driven Access Control (`services/rag/filters.py`)**:
   - Every ingested document chunk in the Vector Store and node in Neo4j carries ownership and role metadata (`owner_id`, `allowed_roles`, `tenant_id`).
   - At query time, `RetrieverFilters` injects mandatory access predicates into both `VectorRAG` and `GraphRAG`, ensuring users can never retrieve or infer knowledge from unauthorized documents.
-- **Focus Mode Isolation (`services/chat/workflows/focus.py`)**:
-  - When a user selects specific documents in `DocumentSelectorDialog.tsx`, retrieval is hard-scoped strictly to those document IDs.
+- **Scoped document retrieval**:
+  - When a user selects documents, pages, or chunks, those filters are applied by the retriever before results are exposed to the chat agent.
 
 ---
 

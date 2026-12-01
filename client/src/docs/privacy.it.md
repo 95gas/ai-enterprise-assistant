@@ -1,6 +1,6 @@
 # Informativa Privacy
 
-AskMe, in qualità di Titolare del trattamento dei Suoi dati personali (di seguito anche “Titolare”) Le fornisce l’informativa, ex articolo 13 del Regolamento UE in materia di protezione dei dati personali (“Regolamento”), in occasione della navigazione sul portale di intelligenza artificiale messo a disposizione dal Titolare e denominato “ASK” (il “Portale”). 
+AskMe, in qualità di Titolare del trattamento dei Suoi dati personali (di seguito anche “Titolare”) Le fornisce l’informativa, ex articolo 13 del Regolamento UE in materia di protezione dei dati personali (“Regolamento”), in occasione della navigazione sul portale di intelligenza artificiale messo a disposizione dal Titolare e denominato “AskMe” (il “Portale”).
 
 La presente informativa è resa solo per il Portale e non anche per altri siti web eventualmente consultabili tramite links proposti dallo strumento. 
 

@@ -1,6 +1,6 @@
 # Privacy Policy 
 
-AskMe, in its capacity as **Data Controller** of your personal data (hereinafter also referred to as the "Data Controller") provides you with the information, pursuant to **Article 13 of the EU Regulation** on the protection of personal data ("Regulation"), when browsing the artificial intelligence portal made available by the Data Controller and called **"ASK"** (the "Portal"). 
+AskMe, in its capacity as **Data Controller** of your personal data (hereinafter also referred to as the "Data Controller") provides you with the information, pursuant to **Article 13 of the EU Regulation** on the protection of personal data ("Regulation"), when browsing the artificial intelligence portal made available by the Data Controller and called **"AskMe"** (the "Portal").
 
 > This information is provided only for the Portal and not for other websites that may be consulted through links proposed by the tool. 
 

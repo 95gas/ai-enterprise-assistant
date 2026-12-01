@@ -14,6 +14,7 @@ models_info:
       free_embedder:
         actual_model_name: nvidia/nemotron-3.5-embed-8b:free
         embedding_dimensions: 4096
+  # The backend always uses the first configured chat model.
   chat_models:
     - provider: openrouter
       custom_name: free_chat

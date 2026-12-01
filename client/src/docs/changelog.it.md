@@ -26,9 +26,9 @@
 ## [2.0.0] - 01-04-2026
 ### Aggiunte
 - Funzionalità chiave implementate:
-  - **Chat agentica**: Capacità di pianificazione e ragionamento attive; ASK scompone automaticamente le richieste complesse e determina gli strumenti da utilizzare per fornire risposte complete, iterando se necessario.
+  - **Chat agentica**: Capacità di pianificazione e ragionamento attive; AskMe scompone automaticamente le richieste complesse e determina gli strumenti da utilizzare per fornire risposte complete, iterando se necessario.
   - **Ricerca Web integrata e ricerca avanzata**: Navigazione web in tempo reale e confronto incrociato di dati esterni con la knowledge base aziendale tramite filtri di ricerca avanzati.
-  - **Sincronizzazione dinamica del Wiki**: Aggiorna automaticamente le informazioni tra il Wiki aziendale e la knowledge base di ASK entro 24 ore, garantendo un'unica fonte di verità.
+  - **Sincronizzazione dinamica del Wiki**: Aggiorna automaticamente le informazioni tra il Wiki aziendale e la knowledge base di AskMe entro 24 ore, garantendo un'unica fonte di verità.
 
 ### Modifiche
 - Riprogettazione dei filtri di ricerca nell'interfaccia utente (UI) per promuovere trasparenza, fiducia e controllo.
@@ -37,7 +37,7 @@
   - Rimosso il sistema di **ruoli** a favore dei **permessi**, per visualizzare chiaramente i permessi dell'utente connesso.
 - Nuove **scorciatoie**, **logo ufficiale**, manuale aggiornato e **informativa sulla privacy**.
 - Transizione del backend a un'architettura **a microservizi** e **cloud-native** (integrazione con S3), migliorando scalabilità e sicurezza.
-- Implementato lo **strumento di streaming** integrato con la ricerca agentica, per rendere visibili le azioni calcolate da ASK.
+- Implementato lo **strumento di streaming** integrato con la ricerca agentica, per rendere visibili le azioni calcolate da AskMe.
 
 ### Correzioni
 - Gestione del contesto ottimizzata grazie alla **Cronologia chat dinamica**, che mantiene la memoria della conversazione senza sprecare risorse.

@@ -167,10 +167,11 @@ class TokenRepo:
     @staticmethod
     def _new_limit(model_config: Dict) -> Dict:
         current_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        period = model_config["limit_reset_period"]
+        defaults = settings.credentials.default_values
+        period = model_config.get("limit_reset_period", defaults.tot_limit_reset_period)
         return {
             "id": str(uuid.uuid4()),
-            "tokens_limit": model_config["default_tokens_limit"],
+            "tokens_limit": model_config.get("default_tokens_limit", defaults.tot_token_limit),
             "limit_reset_period": period,
             "resetting_datetime": TokenRepo.compute_date(period, current_date, "add"),
         }

@@ -1,9 +1,7 @@
 from types import SimpleNamespace
 
-import pytest
-
 from src.common import realtime
-from src.services.chat.agents.base_agent import AgentStream, BaseAgentWorkflow
+from src.services.chat.agents.tool_agent import ToolAgent
 
 
 def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
@@ -40,47 +38,22 @@ def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
 
 def test_document_progress_without_a_socket_does_not_create_an_emitter(monkeypatch):
     monkeypatch.setattr(realtime, "_socketio_emitter", None)
-
-    realtime.emit_document_progress(
-        None,
-        stage="queued",
-        filename="manual.pdf",
-    )
-
+    realtime.emit_document_progress(None, stage="queued", filename="manual.pdf")
     assert realtime._socketio_emitter is None
 
 
-@pytest.mark.asyncio
-async def test_only_answer_agent_text_is_forwarded_to_the_chat_stream():
-    class FakeHandler:
-        async def stream_events(self):
-            yield AgentStream(step="private tool plan")
-            yield AgentStream(msg="A moderated answer prefix")
-
-        def __await__(self):
-            async def completed():
-                return None
-
-            return completed().__await__()
-
+def test_agent_streams_only_concise_user_safe_progress():
     events = []
-    context = SimpleNamespace(write_event_to_stream=events.append)
-    workflow = SimpleNamespace(curr_stream="")
-
-    await BaseAgentWorkflow.stream_agent(
-        workflow,
-        ctx=context,
-        handler=FakeHandler(),
-        agent_name="ResearchAgent",
+    ToolAgent._progress(
+        SimpleNamespace(write_event_to_stream=events.append),
+        progress_id="progress-1",
+        phase="complete",
+        tool_name="search_docs",
+        label="Document search",
+        message="Found 2 relevant sources",
     )
-    assert events == []
 
-    await BaseAgentWorkflow.stream_agent(
-        workflow,
-        ctx=context,
-        handler=FakeHandler(),
-        agent_name="AnswerAgent",
-    )
     assert len(events) == 1
-    assert events[0].msg == "A moderated answer prefix"
-    assert events[0].is_answer is True
+    assert events[0].progress_tool_name == "search_docs"
+    assert events[0].progress_message == "Found 2 relevant sources"
+    assert events[0].msg is None

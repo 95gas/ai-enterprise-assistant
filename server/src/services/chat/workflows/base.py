@@ -53,6 +53,10 @@ class StreamingEvent(Event):
     progress_id: Union[str, None] = None
     progress_phase: Union[str, None] = None
     progress_agent: Union[str, None] = None
+    progress_tool_name: Union[str, None] = None
+    progress_label: Union[str, None] = None
+    progress_message: Union[str, None] = None
+    progress_detail: Union[str, None] = None
     duration_ms: Union[int, None] = None
     is_answer: bool = False
 
@@ -409,12 +413,6 @@ class BaseWorkflow(Workflow):
 
     def format_agents_to_str(self, agents) -> str:
         return "\n".join([f'<agent agent_name="{agent.name}">{agent.description}</agent>' for agent in agents.values()])
-
-
-    def format_recorded_notes_to_str(self, recorded_notes: Dict[str, str]) -> str:
-        if not recorded_notes:
-            return "No recorded notes."
-        return "\n---\n".join([f"**{title}**:{content}" for title, content in recorded_notes.items()])
 
 
     def format_sources_to_str(self, sources_with_ids: List[Source]) -> str:

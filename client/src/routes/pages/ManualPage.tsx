@@ -1,7 +1,7 @@
 import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Route } from "@/lib/types/Route"
-import { BookOpen, ListTree } from "lucide-react"
+import { ListTree } from "lucide-react"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useMemo, useState } from "react"
 import { Toggle } from "@/components/ui/toggle"
@@ -12,7 +12,6 @@ import GithubSlugger from "github-slugger"
 
 import manual_en from "@/docs/manual.en.md?raw"
 import manual_it from "@/docs/manual.it.md?raw"
-import manual_zh from "@/docs/manual.zh.md?raw"
 
 type Heading = {
   text: string;
@@ -23,8 +22,7 @@ type Heading = {
 
 const manual: Record<string, string> = {
   en: manual_en,
-  it: manual_it,
-  zh: manual_zh
+  it: manual_it
 }
 
 const getHeadings = (source: string) => {
@@ -59,7 +57,7 @@ const replaceEnvs = (rawContent: string) => {
 function ManualPage() {
   const { i18n } = useLingui()
   const [openIndex, setOpenIndex] = useState(true)
-  const rawContent = manual[i18n.locale]
+  const rawContent = manual[i18n.locale] || manual.en
   const content = useMemo(() => {
     return replaceEnvs(rawContent)
   }, [rawContent])
@@ -131,10 +129,6 @@ const ManualRoute: Route = {
   element: <ManualPage/>,
   handle: {
     getPageName: () => <Trans id="manual.page">Manual</Trans>,
-    getPageSidebar: () => ({
-      group: "information",
-      icon: <BookOpen className='h-4 w-4'/>
-    })
   }
 }
 

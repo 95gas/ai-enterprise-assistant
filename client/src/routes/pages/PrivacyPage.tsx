@@ -1,7 +1,7 @@
 import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Route } from "@/lib/types/Route"
-import { ShieldUser, ListTree } from "lucide-react"
+import { ListTree } from "lucide-react"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useMemo, useState } from "react"
 import { Toggle } from "@/components/ui/toggle"
@@ -12,7 +12,6 @@ import GithubSlugger from "github-slugger"
 
 import privacy_it from "@/docs/privacy.it.md?raw"
 import privacy_en from "@/docs/privacy.en.md?raw"
-import privacy_zh from "@/docs/privacy.zh.md?raw"
 
 type Heading = {
   text: string;
@@ -23,8 +22,7 @@ type Heading = {
 
 const privacyDocs: Record<string, string> = {
   it: privacy_it,
-  en: privacy_en,
-  zh: privacy_zh
+  en: privacy_en
 }
 
 const getHeadings = (source: string) => {
@@ -132,10 +130,6 @@ const PrivacyRoute: Route = {
   element: <PrivacyPage />,
   handle: {
     getPageName: () => <Trans id="privacy.page">Privacy Policy</Trans>,
-    getPageSidebar: () => ({
-      group: "information",
-      icon: <ShieldUser className="h-4 w-4" />
-    })
   }
 }
 

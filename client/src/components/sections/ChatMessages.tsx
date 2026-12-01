@@ -1,14 +1,13 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
-import { MutableRefObject, useEffect } from "react";
+import { MutableRefObject, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import type { DocumentSource, WebSource } from "@/lib/types/Chat";
-import ChatFeedbackDialog from "./ChatFeedbackDialog";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { CircleHelp, Copy, FileText, Globe, LoaderCircle, Notebook, Pencil, Redo, UnfoldVertical, User } from "lucide-react";
+import { CircleHelp, Copy, Download, FileText, Globe, LoaderCircle, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import MessageInfoDialog from "./MessageInfoDialog";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
@@ -18,8 +17,11 @@ import { t } from "@lingui/core/macro";
 import copy from "copy-to-clipboard";
 import { Source } from "@/lib/types/Chat";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { getChatFile, getChatFileDownloadUrl } from "@/api/chat";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
-function UserMessageComponent({ messageIndex, message, onEdit }: { messageIndex: number, message: UserMessage, onEdit: (messageIndex: number) => void }) {
+function UserMessageComponent({ message }: { message: UserMessage }) {
   return (
     <div className="w-full flex space-x-2">
       <div className="max-w-full ml-auto flex flex-col  space-y-1">
@@ -36,10 +38,6 @@ function UserMessageComponent({ messageIndex, message, onEdit }: { messageIndex:
           }}>
             <Copy className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Copy</Trans></span>
           </Button>
-          <Separator orientation="vertical" className="h-4" />
-          <Button variant={"ghost"} size={"sm"} onClick={() => onEdit(messageIndex)}>
-            <Pencil className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Edit</Trans></span>
-          </Button>
         </div>
       </div>
       <Avatar className="bg-background">
@@ -52,14 +50,82 @@ function UserMessageComponent({ messageIndex, message, onEdit }: { messageIndex:
   )
 }
 
+function getGeneratedFiles(content: string, chatId: string) {
+  const found: string[] = []
+  const pattern = /\[Preview ([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:md|tex))\]\(([^)]+)\)/g
+  for (const match of content.matchAll(pattern)) {
+    const filename = match[1]
+    const expectedUrl = `/api/general/v0/chats/${encodeURIComponent(chatId)}/files/${encodeURIComponent(filename)}`
+    if (match[2] === expectedUrl && !found.includes(filename)) {
+      found.push(filename)
+    }
+  }
+  return found
+}
+
+function GeneratedFilePreview({ chatId, filename }: { chatId: string; filename: string }) {
+  const [open, setOpen] = useState(false)
+  const [content, setContent] = useState<string>()
+  const [error, setError] = useState<string>()
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!open || content !== undefined) return
+    const controller = new AbortController()
+    setLoading(true)
+    setError(undefined)
+    getChatFile(chatId, filename, controller.signal)
+      .then(setContent)
+      .catch((fetchError: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(fetchError instanceof Error ? fetchError.message : t`Unable to load generated file.`)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [chatId, content, filename, open])
+
+  return (
+    <details
+      className="rounded-md border bg-muted/30 p-3"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="flex cursor-pointer items-center gap-2 font-medium">
+        <FileText className="h-4 w-4" />
+        <Trans>Generated file:</Trans> {filename}
+      </summary>
+      <div className="mt-3 space-y-3">
+        {loading && <p className="text-sm text-muted-foreground"><Trans>Loading preview...</Trans></p>}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        {content !== undefined && (filename.endsWith(".md")
+          ? (
+            <div className="max-h-[32rem] overflow-auto rounded-md border bg-background p-4 text-sm">
+              <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+            </div>
+          )
+          : (
+            <pre className="max-h-[32rem] overflow-auto rounded-md border bg-background p-4 text-xs">
+              <code>{content}</code>
+            </pre>
+          ))}
+        <a href={getChatFileDownloadUrl(chatId, filename)}>
+          <Button type="button" variant="outline" size="sm">
+            <Download className="mr-2 h-4 w-4" />
+            <Trans>Download</Trans>
+          </Button>
+        </a>
+      </div>
+    </details>
+  )
+}
+
 function AssistantMessageComponent(props: {
   messageIndex: number,
   chatId: string,
   fullChat: Message[],
   loading: boolean,
-  checkpoint: number | undefined
-  onExpand: () => void,
-  onRegen: (messageIndex: number) => Promise<void>,
   onSourceClick: (source: Source, referenceId?: number) => void
 } | {
   text: string,
@@ -106,11 +172,19 @@ function AssistantMessageComponent(props: {
           chunk_number: ref.chunk_number,
         }))
       )
+      const generatedFiles = getGeneratedFiles(message.content, props.chatId)
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 hyphens-manual">
           <StyledMarkdown references={inlineCitations}>
             {message.content}
           </StyledMarkdown>
+          {generatedFiles.map((filename) => (
+            <GeneratedFilePreview
+              key={filename}
+              chatId={props.chatId}
+              filename={filename}
+            />
+          ))}
           {doucumentSources && doucumentSources.length > 0 && (
             <div className="mt-2 flex flex-row items-center flex-wrap gap-2 border rounded-md p-2">
               <div className="text-muted-foreground inline-flex items-center gap-1 text-xs">
@@ -236,30 +310,12 @@ function AssistantMessageComponent(props: {
                   </Button>
                 </MessageInfoDialog>
                 <Separator orientation="vertical" className="h-4" />
-                <ChatFeedbackDialog messageIndex={props.messageIndex} chatId={props.chatId} fullChat={props.fullChat}>
-                  <Button variant="ghost" size={"sm"} disabled={props.loading}>
-                    <Notebook className="w-4 h-4 mr-0 sm:mr-2"/> <span className="hidden sm:contents"><Trans>Feedback</Trans></span>
-                  </Button>
-                </ChatFeedbackDialog>
-                <Separator orientation="vertical" className="h-4" />
                 <Button variant={"ghost"} size={"sm"} onClick={() => {
                   copy(props.fullChat[props.messageIndex].content)
                   toast.info(t`Message copied to clipboard`)
                 }}>
                   <Copy className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Copy</Trans></span>
                 </Button>
-                {props.messageIndex === (props.fullChat.length - 1) && (
-                  <>
-                    <Separator orientation="vertical" className="h-4" />
-                    <Button variant="ghost" size={"sm"} disabled={props.loading || props.checkpoint !== undefined} onClick={props.onExpand}>
-                      <UnfoldVertical className="w-4 h-4 mr-0 sm:mr-2"/> <span className="hidden sm:contents"><Trans>Expand</Trans></span>
-                    </Button>
-                    <Separator orientation="vertical" className="h-4" />
-                    <Button variant="ghost" size={"sm"} disabled={props.loading || props.checkpoint !== undefined} onClick={() => props.onRegen(props.messageIndex)}>
-                      <Redo className="w-4 h-4 mr-0 sm:mr-2"/> <span className="hidden sm:contents"><Trans>Regenerate</Trans></span>
-                    </Button>
-                  </>
-                )}
               </div>
             </>
           )}
@@ -270,15 +326,11 @@ function AssistantMessageComponent(props: {
   )
 }
 
-function ChatMessages({messages, chatId, bottomRef, loading, checkpoint, onEdit, onExpand, onRegen, onSourceClick}: {
+function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
   messages: Message[],
   chatId: string,
   bottomRef: MutableRefObject<HTMLDivElement | null>,
   loading: boolean
-  checkpoint: number | undefined
-  onEdit: (messageIndex: number) => void
-  onExpand: () => Promise<void>
-  onRegen: (messageIndex: number) => Promise<void>
   onSourceClick: (source: Source, referenceId?: number) => void
 }) {
   useEffect(() => {
@@ -288,8 +340,8 @@ function ChatMessages({messages, chatId, bottomRef, loading, checkpoint, onEdit,
   return (
     <>
       {messages?.map((message, index) => {
-        if (message.role === "assistant") return <AssistantMessageComponent key={"message " + index} chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} checkpoint={checkpoint} onExpand={onExpand} onRegen={onRegen} onSourceClick={onSourceClick}/>
-        if (message.role === "user") return <UserMessageComponent key={"message " + index} message={message} messageIndex={index} onEdit={onEdit} />
+        if (message.role === "assistant") return <AssistantMessageComponent key={"message " + index} chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick}/>
+        if (message.role === "user") return <UserMessageComponent key={"message " + index} message={message} />
         return <></>
       })}
     </>

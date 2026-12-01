@@ -26,9 +26,9 @@
 ## [2.0.0] - 04-01-2026
 ### Added
 - Implemented key features:
-  - **Active Chat**: Active planning and reasoning capabilities; ASK automatically breaks down complex requests and determines which tools to use to provide complete answers, iterating when necessary.
+  - **Active Chat**: Active planning and reasoning capabilities; AskMe automatically breaks down complex requests and determines which tools to use to provide complete answers, iterating when necessary.
   - **Integrated Web Search and Advanced Search**: Real-time web browsing and cross-referencing of external data with the company knowledge base through advanced search filters.
-  - **Dynamic Wiki Synchronization**: Automatically updates information between the company Wiki and ASK’s knowledge base within 24 hours, ensuring a single source of truth.
+  - **Dynamic Wiki Synchronization**: Automatically updates information between the company Wiki and AskMe’s knowledge base within 24 hours, ensuring a single source of truth.
 
 ### Modified
 - Redesigned search filters in the user interface (UI) to promote transparency, trust, and control.
@@ -37,7 +37,7 @@
   - Removed the **roles** system in favor of **permissions**, to clearly display the connected user’s access rights.
 - New **shortcuts**, **official logo**, updated manual, and **privacy policy**.
 - Backend transitioned to a **microservices** and **cloud-native** architecture (integration with S3), improving scalability and security.
-- Implemented the **streaming tool** integrated with agentic search, making ASK’s computed actions visible.
+- Implemented the **streaming tool** integrated with agentic search, making AskMe’s computed actions visible.
 
 ### Fixed
 - Optimized context management through **Dynamic Chat History**, which maintains conversation memory without wasting resources.

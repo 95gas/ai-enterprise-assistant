@@ -67,7 +67,7 @@ $effectiveTheme = if ($PSBoundParameters.ContainsKey("Theme")) { $Theme } elseif
 $effectiveDevice = if ($PSBoundParameters.ContainsKey("Device")) { $Device } elseif ($env:DEVICE) { $env:DEVICE } else { $Device }
 
 if ($Worker) {
-    $Host.UI.RawUI.WindowTitle = "ASK - $Service"
+    $Host.UI.RawUI.WindowTitle = "AskMe - $Service"
     $env:ENV_FLAG = "prod"
     $env:THEME = $effectiveTheme
     $env:DEVICE = $effectiveDevice

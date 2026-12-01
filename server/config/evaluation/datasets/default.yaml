@@ -32,8 +32,7 @@ samples:
 
   - question: "How are write operations protected in the agent layer?"
     ground_truth: >
-      Every write-capable tool (document creation, ticket updates, notes, PDF
-      compilation, MCP mutations) is wrapped with a HITL (Human-In-The-Loop) gate.
-      The gate raises an HITLApprovalRequired exception, which the FastAPI layer
-      converts to a 202 response containing an approval_id. A human operator must
-      POST to /hitl/{approval_id}/approve before the action is executed.
+      Code execution requires explicit approval before it runs. The approval is
+      bound to the exact code and workspace contents, so changing the requested
+      code requires a new approval. LaTeX reports are saved as .tex files in the
+      current chat and can be downloaded by that chat's owner.

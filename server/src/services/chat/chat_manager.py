@@ -111,7 +111,6 @@ class ChatManager:
                     yield {
                         "answer": str(response.response),
                         "sources": self.format_sources(response.sources),
-                        "recorded_notes": response.recorded_notes,
                         "metadata": response.metadata,
                     }, 200
                 else:

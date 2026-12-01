@@ -32,7 +32,7 @@ import jsonpickle
 from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
 # Project imports
@@ -41,7 +41,7 @@ from src.common.logging.logger import DebugLogger
 from src.common.privacy.pii_redactor import get_default_redactor, redact_nested
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService, GuardrailViolation
 from src.common.telemetry import configure_fastapi_metrics
-from src.common.models.manager import ModelManager
+from src.common.models.manager import ModelManager, get_default_chat_model_config
 from src.common.models.llama_config import LIConfig
 from src.common.connectors.postgres.chat import ChatRepo
 from src.common.connectors.postgres.feedback import FeedbackRepo
@@ -49,6 +49,7 @@ from src.common.connectors.postgres.token import TokenRepo
 from src.common.connectors.postgres.user import UserRepo
 from src.services.rag.orchestrator import get_main_agent
 from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
+from src.services.chat.code_sandbox import validate_workspace_files
 from src.services.chat.schema import AgentProgress, Response
 from src.services.authentication.client import require_user
 from src.services.authentication.opa import default_opa_enforcer
@@ -85,7 +86,7 @@ class ChatCreateRequest(BaseModel):
 
 
 class ChatSaveRequest(BaseModel):
-    conversation: List[Dict[str, Any]]
+    conversation: Optional[List[Dict[str, Any]]] = None
     chat_name: Optional[str] = None
 
 
@@ -96,11 +97,9 @@ class FeedbackRequest(BaseModel):
 class ChatInvokeRequest(BaseModel):
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"] = "en"
-    provider: Literal["azure", "openai", "openrouter", "google", "ollama", "huggingface"]
-    llm_model: str
     workflow: Literal[
         "ExampleQuestions", "FocusMode", "UserSupport", "QA",
-        "Report", "AllForOne", "General", "DeepResearch",
+        "Report", "AllForOne", "General", "DeepResearch", "AdminAssistant",
     ]
     user_question: str
     doc_search: bool = True
@@ -113,6 +112,8 @@ class ChatInvokeRequest(BaseModel):
     assistant_answer: Optional[Dict] = None
     chat_name: Optional[str] = None
     socket_id: Optional[str] = None
+    approval_id: Optional[str] = None
+    workspace_files: Dict[str, str] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -285,16 +286,24 @@ async def get_chat(chat_id: str, user=Depends(require_user)):
 @app.patch("/general/v0/chats/{chat_id}")
 async def save_chat(chat_id: str, body: ChatSaveRequest, user=Depends(require_user)):
     try:
+        if body.conversation is None and body.chat_name is None:
+            raise HTTPException(status_code=400, detail="Provide a conversation or chat_name to update.")
+        if body.chat_name is not None and not body.chat_name.strip():
+            raise HTTPException(status_code=400, detail="Chat name cannot be empty.")
+
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
-        payload = {
-            "conversation": body.conversation,
-            "last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT),
-        }
-        if body.chat_name:
-            payload["chat_name"] = body.chat_name
-        resp = chat_repo.save(chat_id, payload)
+        payload = {"last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT)}
+        if body.conversation is not None:
+            payload["conversation"] = body.conversation
+        if body.chat_name is not None:
+            payload["chat_name"] = body.chat_name.strip()
+        resp = chat_repo.save(user.email, chat_id, payload)
         return resp
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail="Chat not found.") from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -305,7 +314,11 @@ async def delete_chat(chat_id: str, user=Depends(require_user)):
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
         resp = chat_repo.delete(user.email, chat_id)
+        if resp.get("deleted") != 1:
+            raise HTTPException(status_code=404, detail="Chat not found.")
         return resp
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -335,6 +348,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
     try:
         if not body.user_question:
             raise HTTPException(status_code=400, detail="'user_question' is required.")
+        validate_workspace_files(body.workspace_files)
 
         # PII redaction
         body.user_question = pii_redactor.redact(body.user_question)
@@ -352,12 +366,15 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         user_repo = UserRepo(db_manager=db_manager)
         token_manager = TokenRepo(db_manager=db_manager)
 
-        _validate_user_access(user, body.llm_model, body.provider, user_repo, token_manager)
+        model_config = get_default_chat_model_config()
+        provider = model_config["provider"]
+        custom_name = model_config["custom_name"]
+        _validate_user_access(user, custom_name, provider, user_repo, token_manager)
 
         # Get LLM
         model_manager = ModelManager()
         model_manager.config_log(user.email)
-        llm = model_manager.get_model({"custom_name": body.llm_model, "provider": body.provider})
+        llm = model_manager.get_model(model_config)
 
         # Prepare chat context
         chat_manager = agent.get_new_chat_manager()
@@ -378,25 +395,11 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         chat_history.append(user_message)
         chat_manager.chat_history_manager.set_history(chat_history)
 
-        # Recorded notes
-        recorded_notes = {
-            k: v
-            for m in messages if m.get("recorded_notes")
-            for k, v in m["recorded_notes"].items()
-        }
-
-        # Workflow override (backward compat)
-        workflow = body.workflow
-        if str(body.user_question).startswith("!"):
-            workflow = "AllForOne"
-        elif str(body.user_question).startswith("?"):
-            workflow = "ExampleQuestions"
-
         req_info = {
             "chat_id": chat_id,
-            "workflow": workflow,
+            "workflow": body.workflow,
             "chat_history": chat_history,
-            "provider": body.provider,
+            "provider": provider,
             "user_roles": user.groups,
             "doc_search": body.doc_search,
             "web_search": body.web_search,
@@ -412,8 +415,8 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
             ) if body.assistant_answer else None,
             "generate_chat_name": not body.chat_name,
             "provided_sources": [],
-            "report_type": "free",
-            "recorded_notes": recorded_notes,
+            "approval_id": body.approval_id,
+            "workspace_files": body.workspace_files,
         }
 
         # Generate answer
@@ -432,6 +435,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
                     "tool_name": final_resp.tool_name,
                     "label": final_resp.label,
                     "message": pii_redactor.redact(final_resp.message),
+                    "detail": pii_redactor.redact(final_resp.detail) if final_resp.detail else None,
                     "language": final_resp.language,
                     "ts": datetime.now(timezone.utc).isoformat(),
                     "duration_ms": final_resp.duration_ms,
@@ -472,6 +476,8 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
     except HITLRejectedError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise

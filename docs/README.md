@@ -1,8 +1,8 @@
 # `ai-enterprise-assistant` — Technical Documentation Hub
 
-Welcome to the comprehensive engineering documentation for **`ai-enterprise-assistant`**, an enterprise-grade, multi-agent Retrieval-Augmented Generation (RAG) and conversational AI platform.
+Welcome to the engineering documentation for **`ai-enterprise-assistant`**, an enterprise-grade Retrieval-Augmented Generation (RAG) and conversational AI platform.
 
-The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph traversal + cross-encoder reranking), **multi-agent orchestration** with Model Context Protocol (MCP) tools, **durable workflow execution** via Temporal, **multi-modal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, and a **white-label React/TypeScript web client** with full OpenTelemetry observability.
+The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph traversal + cross-encoder reranking), a **single PydanticAI tool-using chat agent**, an isolated code runner, **durable ingestion workflows** via Temporal, **multi-modal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, and a **white-label React/TypeScript web client**.
 
 ---
 
@@ -11,7 +11,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | Document | Scope & Audience |
 | :--- | :--- |
 | **[System & Microservices Architecture](SYSTEM_ARCHITECTURE.md)** | High-level topology, service boundaries, data persistence (PostgreSQL, Neo4j, S3, SharePoint), inter-service contracts, and end-to-end request flows. |
-| **[Multi-Agent Orchestration & Workflows](MULTI_AGENT_AND_WORKFLOWS.md)** | Architecture of `BaseAgent` and the 7 domain agents (`Chat`, `Research`, `Answer`, `Notes`, `Report`, `Ticket`, `UserSupport`), MCP tools, and execution workflows (`Focus`, `ExampleQuestions`). |
+| **[Chat Agent and Tools](MULTI_AGENT_AND_WORKFLOWS.md)** | The single tool-using agent, document/web search, LaTeX report creation, and approval-gated isolated code execution. |
 | **[Hybrid RAG & Document Ingestion Pipeline](HYBRID_RAG_AND_INGESTION.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, `VectorRAG`, `GraphRAG`, metadata filtering, and reranking. |
 | **[API Reference & Real-Time Streaming](API_AND_REALTIME_SPEC.md)** | Gateway REST APIs (`/login`, `/conversation`, `/ingest`), internal microservice contracts, WebSocket/Socket event protocol, and trace streaming schemas. |
 | **[Security, Privacy & Guardrails](SECURITY_PRIVACY_GUARDRAILS.md)** | Authentication (LDAP + local DB + JWT), NVIDIA NeMo Guardrails integration, automated PII redaction, RBAC document filtering, and secrets management. |
@@ -26,7 +26,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | :--- | :--- |
 | **Frontend Client** | React, TypeScript, Vite, Tailwind CSS, Shadcn/Radix UI, Lingui (`en`, `it`, `zh`), PDF.js, WebSockets |
 | **API Gateway & Services** | Python 3.10+, FastAPI, Uvicorn, Pydantic, `uv` dependency management |
-| **Multi-Agent & Tooling** | `pydantic_ai` (`Agent`, `pydantic_ai_adapter.py`), HITL Write Gates (`hitl.py`), Model Context Protocol (`mcp_tools.py`), YAML Prompt Registry |
+| **Chat Agent & Tooling** | `pydantic_ai` (`Agent`, `pydantic_ai_adapter.py`), document/web search, LaTeX reports, approval-gated code sandbox |
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
 | **Retrieval & Knowledge** | Hybrid Vector Search, Neo4j Knowledge Graph (`GraphRAG`), UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
@@ -50,7 +50,7 @@ ai-enterprise-assistant/
 │       ├── lib/                # Hooks, token usage forecasting, TypeScript domain types
 │       ├── locales/            # Lingui translation catalogs (en, it, zh)
 │       └── routes/             # Application pages (ask, chats, documents, login, settings, pages)
-├── docker/                     # Container definitions & observability stack
+├── docker/                     # Container definitions, code sandbox & observability
 │   ├── docker-compose.yml      # Full multi-container orchestration
 │   ├── observability/          # OpenTelemetry, Prometheus, Loki, Tempo, and Grafana provisioning/dashboards
 │   └── {chat,client,rag,server,services}/  # Service-specific Dockerfiles & DB bootstrap scripts

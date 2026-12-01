@@ -60,7 +60,7 @@ Configuration:
 - Added a Prometheus `/metrics` endpoint when telemetry is enabled.
 - Forwarded application logs through OTLP after redaction.
 - Added an optional Docker Compose observability profile with an OTel
-  Collector, Prometheus, Tempo, Loki, Grafana provisioning, and an ASK runtime
+  Collector, Prometheus, Tempo, Loki, Grafana provisioning, and an AskMe runtime
   dashboard.
 
 Configuration:

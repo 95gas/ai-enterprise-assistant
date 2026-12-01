@@ -14,14 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Set
 from pydantic import BaseModel, Field
 
 WRITE_TOOL_NAMES: Set[str] = {
-    "write_document",
-    "save_document",
-    "compile_pdf_from_tex",
-    "record_note",
-    "delete_note",
-    "new_empty_ticket",
-    "update_ticket",
-    "confirm_and_save_ticket",
+    "run_code",
 }
 
 _MUTATING_TOOL_PATTERN = re.compile(
@@ -114,8 +107,16 @@ class HITLGate:
         chat_id: Optional[str],
         approval_id: Optional[str] = None,
     ) -> Optional[HITLRequest]:
-        if approval_id and approval_id in self._requests:
-            return self._requests[approval_id]
+        if approval_id:
+            request = self._requests.get(approval_id)
+            if request and (
+                request.tool_name == tool_name
+                and request.args_hash == args_hash
+                and request.user == user
+                and request.chat_id == chat_id
+            ):
+                return request
+            return None
         for req in reversed(list(self._requests.values())):
             if (
                 req.tool_name == tool_name
@@ -135,6 +136,7 @@ class HITLGate:
         user: Optional[str] = None,
         chat_id: Optional[str] = None,
         approval_id: Optional[str] = None,
+        explicit_user_approval: bool = False,
     ) -> HITLRequest:
         """Enforce HITL approval before executing a write tool."""
         safe_args = arguments or {}
@@ -163,13 +165,13 @@ class HITLGate:
         )
         self._requests[req.approval_id] = req
 
-        if self._is_auto_approve_enabled():
+        if not explicit_user_approval and self._is_auto_approve_enabled():
             req.status = "consumed"
             req.decided_by = "auto_approve"
             req.decided_at = datetime.now(timezone.utc).isoformat()
             return req
 
-        if self._approval_callback is not None:
+        if not explicit_user_approval and self._approval_callback is not None:
             decision = self._approval_callback(req)
             if inspect.isawaitable(decision):
                 decision = await decision

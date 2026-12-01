@@ -18,7 +18,6 @@ def test_pipeline_yaml_files_populate_typed_settings():
     assert settings.s3.structure_config == CONFIG_DIR / "storage.yaml"
     assert settings.STORAGE_PATH == Path.home() / "ask_storage" / "docs"
     assert settings.credentials.default_values.tot_token_limit == 10000
-    assert settings.ticket_structure["type"] == ["Incident", "Service", "Change"]
     models = settings.models_info
     assert models.chat_models[0].provider == "openrouter"
     assert models.providers["openrouter"]["free_chat"]["actual_model_name"] == "openrouter/free"

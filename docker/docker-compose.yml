@@ -139,6 +139,31 @@ services:
             - temporaldata:/var/lib/temporal
         restart: unless-stopped
 
+    code-runner:
+        build:
+            context: ./code-sandbox
+        container_name: code-runner
+        environment:
+            CODE_SANDBOX_WORKDIR: ${CODE_SANDBOX_WORKDIR:-/tmp/code-sandbox}
+        volumes:
+            - code_sandbox_jobs:/sandbox_jobs
+        network_mode: none
+        read_only: true
+        tmpfs:
+            - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+        security_opt:
+            - no-new-privileges:true
+        cap_drop:
+            - ALL
+        cap_add:
+            - CHOWN
+            - SETUID
+            - SETGID
+        pids_limit: 64
+        mem_limit: 768m
+        cpus: 1.0
+        restart: unless-stopped
+
     # =========================================================================
     # MICROSERVICES
     # =========================================================================
@@ -153,8 +178,11 @@ services:
             AUTH_SERVICE_URL: http://auth-service:8000
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
+            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
             NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
+        volumes:
+            - code_sandbox_jobs:/sandbox_jobs
         ports:
             - "${CHAT_SERVICE_PORT:-8001}:8000"
         extra_hosts:
@@ -163,6 +191,8 @@ services:
             postgres:
                 condition: service_healthy
             auth-service:
+                condition: service_started
+            code-runner:
                 condition: service_started
             redis:
                 condition: service_healthy
@@ -306,13 +336,14 @@ services:
             <<: *backend-common-env
             OTEL_SERVICE_NAME: demo-server
             TEMPORAL_ENABLED: "true"
-            MCP_SERVERS_JSON: ${MCP_SERVERS_JSON:-[]}
+            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
             NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
         ports:
             - "${SERVER_PORT:-8080}:8080"
         volumes:
             - documentstaging:/tmp/demo-document-staging
+            - code_sandbox_jobs:/sandbox_jobs
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
@@ -323,6 +354,8 @@ services:
             temporal:
                 condition: service_started
             temporal-worker:
+                condition: service_started
+            code-runner:
                 condition: service_started
             neo4j:
                 condition: service_healthy
@@ -368,6 +401,9 @@ services:
         build:
             context: ../
             dockerfile: docker/client/Dockerfile
+        environment:
+            VITE_NAME: ${VITE_NAME:-AskMe}
+            VITE_LOCALE: ${VITE_LOCALE:-en}
         command: >
             sh -c '
             export ENV_FLAG="docker";
@@ -479,6 +515,8 @@ volumes:
     lokidata:
         driver: local
     eval_results:
+        driver: local
+    code_sandbox_jobs:
         driver: local
     grafanadata:
         driver: local

@@ -10,11 +10,10 @@ defaults. Malformed YAML and invalid setting values fail during startup.
 | File | Settings |
 |---|---|
 | `system.yaml` | Active theme label, HTTP port, device, and allowed origins. |
-| `chat.yaml` | Chat history and notes limits. |
+| `chat.yaml` | Chat history buffer size. |
 | `ingestion.yaml` | Chunking, date formatting, and private-document limits. |
 | `models.yaml` | Selected chat, embedding, helper, document, and vision models. The defaults use OpenRouter's free `openrouter/free` chat router and `nvidia/nemotron-3.5-embed-8b:free` embedder, with local Hugging Face demo models still registered as an alternative. |
 | `users.yaml` | Default account limits and configured groups/permissions. |
-| `tickets.yaml` | Ticket categories and allowed values used by the support workflow. |
 | `storage.yaml` | Shared S3 folder structure and optional local document path. |
 | `microservices.yaml` | Shared task TTL and service execution settings. |
 | `prompts.yaml` | Prompt substitution keys and streamed progress text. |

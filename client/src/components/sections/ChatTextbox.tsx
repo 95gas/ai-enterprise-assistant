@@ -1,14 +1,12 @@
-import { Folder, Maximize2, Minimize2, Send } from "lucide-react";
+import { Code2, Folder, Maximize2, Minimize2, Send, Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import DocumentSelectorDialog from "./DocumentSelectorDialog";
 import { Document } from "@/lib/types/Document";
-import { TypographyMuted } from "../ui/typography/muted";
 import { Trans } from "@lingui/react/macro";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { TypographyMuted } from "../ui/typography/muted";
 import { Model } from "@/lib/types/Model";
-import { t } from "@lingui/core/macro";
 import { Workflow } from "@/lib/types/Message";
 import { Switch } from "../ui/switch";
 import { Label } from "../ui/label";
@@ -19,28 +17,24 @@ import useAuth from "@/lib/hooks/useAuth";
 import useFeatureFlags from "@/lib/hooks/useFeatureFlags";
 
 const whitespaceRegex = /\S/
+const MAX_WORKSPACE_FILES = 2
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, models, selectedModel, setSelectedModel, workflow, setWorkflow: _setWorkflow, loading, selectedDocuments, setSelectedDocuments, internalKnowledge, setInternalKnowledge, docSearch, setDocSearch, webSearch, setWebSearch, onSend, checkpoint, setCheckpoint, disabled}: {
+function ChatTextbox({message, setMessage, selectedModel, workflow, loading, selectedDocuments, setSelectedDocuments, docSearch, setDocSearch, webSearch, setWebSearch, workspaceFiles, setWorkspaceFiles, onSend, disabled}: {
   message: string
   setMessage: (message: string) => void
-  models: Model[],
   selectedModel: Model | undefined,
-  setSelectedModel: (value: Model) => void,
   workflow: Workflow,
-  setWorkflow: (workflow: Workflow) => void,
   selectedDocuments: Document[],
   setSelectedDocuments: (document: Document[]) => void,
-  internalKnowledge: boolean,
-  setInternalKnowledge: (value: boolean) => void,
   docSearch: boolean,
   setDocSearch: (value: boolean) => void,
   webSearch: boolean,
   setWebSearch: (value: boolean) => void,
+  workspaceFiles: Record<string, string>,
+  setWorkspaceFiles: (files: Record<string, string>) => void,
   loading: boolean
   onSend: () => Promise<void>
-  checkpoint: number | undefined,
-  setCheckpoint: (value: number | undefined) => void,
   disabled?: boolean
 }) {
   const { user } = useAuth()
@@ -53,10 +47,11 @@ function ChatTextbox({message, setMessage, models, selectedModel, setSelectedMod
   useFeatureFlags()
   const data = useLoaderData() as unknown as { documents: Document[] }
   const [maximize, setMaximize] = useState(false)
+  const filesInput = useRef<HTMLInputElement>(null)
   const focusMode = workflow === "FocusMode"
   const overMaxLength = (message.length / 4) > Math.floor((selectedModel?.context_window ?? 0) / 4)
   const overMaxDocuments = focusMode && selectedDocuments.reduce((p, c) => p + c.totalTokens, 0) > Math.floor((selectedModel?.context_window ?? 0) / 4)
-  const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || selectedModel === undefined || (focusMode && selectedDocuments.length === 0) || !(internalKnowledge || docSearch || webSearch)
+  const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || selectedModel === undefined || (focusMode && selectedDocuments.length === 0)
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const key = e.key
@@ -76,6 +71,35 @@ function ChatTextbox({message, setMessage, models, selectedModel, setSelectedMod
     onSend()
   }
 
+  const addWorkspaceFiles = async (selected: FileList | null) => {
+    if (!selected?.length) return
+    const allowed = /\.(py|js|ts|tsx|jsx|json|toml|ya?ml|txt|md|html|css)$/i
+    const incoming: Record<string, string> = {}
+    for (const file of Array.from(selected)) {
+      if (!allowed.test(file.name)) {
+        window.alert(`Unsupported workspace file: ${file.name}`)
+        return
+      }
+      if (file.size > 256_000) {
+        window.alert(`Workspace file is larger than 256 KB: ${file.name}`)
+        return
+      }
+      incoming[file.name] = await file.text()
+    }
+
+    const updated = { ...workspaceFiles, ...incoming }
+    if (Object.keys(updated).length > MAX_WORKSPACE_FILES) {
+      window.alert(`You can upload at most ${MAX_WORKSPACE_FILES} code files.`)
+      return
+    }
+    const totalBytes = new TextEncoder().encode(JSON.stringify(updated)).length
+    if (totalBytes > 1_000_000) {
+      window.alert("The code workspace supports at most 1 MB of text.")
+      return
+    }
+    setWorkspaceFiles(updated)
+  }
+
   useEffect(() => {
     if (selectedDocuments.length > 0) {
       setDocSearch(true)
@@ -84,12 +108,6 @@ function ChatTextbox({message, setMessage, models, selectedModel, setSelectedMod
 
   return (
   <div className="flex flex-col items-center absolute bottom-0 pb-4 w-full bg-gradient-to-t from-90% from-background">
-    {checkpoint !== undefined && (
-      <div className="w-full max-w-[58rem] mb-2 px-4 flex items-center rounded-md shadow-xl bg-card border border-border ">
-        <TypographyMuted><Trans>You are editing a message, any following messages from the selected will be deleted.</Trans></TypographyMuted>
-        <Button variant="link" size="sm" onClick={() => setCheckpoint(undefined)}><Trans>Cancel</Trans></Button>
-      </div>
-    )}
     <div className="w-full max-w-[58rem] mb-4 p-4 flex flex-col gap-4 rounded-md shadow-xl bg-card border border-border ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
       <Textarea
         disabled={disabled}
@@ -102,18 +120,6 @@ function ChatTextbox({message, setMessage, models, selectedModel, setSelectedMod
       />
       <div className="flex flex-row justify-between">
         <div className="flex flex-row flex-wrap gap-3 items-center">
-          <Select disabled={disabled} value={(selectedModel?.provider ?? "") + (selectedModel?.model ?? "")} onValueChange={(value) => setSelectedModel(models.find(model => (model.provider + model.model) === value)!)}>
-            <SelectTrigger className="w-36 bg-transparent [&_[data-desc]]:hidden">
-              <SelectValue placeholder={t`Select your model`}/>
-            </SelectTrigger>
-            <SelectContent>
-              {models.map(model => (
-                <SelectItem disabled={model.tot_tokens_timeframe >= model.tokens_limit} key={model.provider + model.model} value={model.provider + model.model}>
-                  <Trans>{model.model} <span className="mt-1 block text-xs text-muted-foreground" data-desc>{model.provider}, usage {Math.min(Math.ceil((model.tot_tokens_timeframe / model.tokens_limit) * 100), 100)}%</span></Trans>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           {/* Phase 59.G — workflow dropdown retired. The General
               orchestrator (Phase 59.C) auto-builds its tool/MCP/
               sub-agent fleet from the caller's visibility groups +
@@ -141,6 +147,41 @@ function ChatTextbox({message, setMessage, models, selectedModel, setSelectedMod
               </Await>
             </Suspense>
           )}
+          <input
+            ref={filesInput}
+            className="hidden"
+            type="file"
+            multiple
+            accept=".py,.js,.ts,.tsx,.jsx,.json,.toml,.yaml,.yml,.txt,.md,.html,.css"
+            onChange={(event) => {
+              void addWorkspaceFiles(event.currentTarget.files)
+              event.currentTarget.value = ""
+            }}
+          />
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => filesInput.current?.click()}
+            >
+              <Code2 />
+              <Trans>Code files ({Object.keys(workspaceFiles).length}/{MAX_WORKSPACE_FILES})</Trans>
+            </Button>
+            {Object.keys(workspaceFiles).length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Clear code workspace"
+                title="Clear code workspace"
+                disabled={disabled}
+                onClick={() => setWorkspaceFiles({})}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
           {(message.length >= 100 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
               {maximize ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
@@ -152,38 +193,29 @@ function ChatTextbox({message, setMessage, models, selectedModel, setSelectedMod
           {overMaxDocuments && (
             <p className="text-destructive "><Trans>Selected documents are over the maximum allowed length</Trans></p>
           )}
-          <div className="flex gap-3 border rounded-md h-10 items-center px-3">
-            <div className="flex items-center gap-2">
-              <Switch checked={internalKnowledge} onCheckedChange={setInternalKnowledge}/>
-              <Label>
-                <Trans>Model</Trans>
-              </Label>
-            </div>
-            {/* Safely check permissions using optional chaining */}
-            {user?.permissions?.doc_search && (
-              <>
-                <Separator orientation="vertical" className="h-6" />
+          {(user?.permissions?.doc_search || user?.permissions?.web_search) && (
+            <div className="flex gap-3 border rounded-md h-10 items-center px-3">
+              {user?.permissions?.doc_search && (
                 <div className="flex items-center gap-2">
                   <Switch checked={docSearch} onCheckedChange={setDocSearch} />
                   <Label>
                     <Trans>Docs</Trans>
                   </Label>
                 </div>
-              </>
-            )}
-            {/* Safely check permissions using optional chaining */}
-            {user?.permissions?.web_search && (
-              <>
+              )}
+              {user?.permissions?.doc_search && user?.permissions?.web_search && (
                 <Separator orientation="vertical" className="h-6" />
+              )}
+              {user?.permissions?.web_search && (
                 <div className="flex items-center gap-2">
                   <Switch checked={webSearch} onCheckedChange={setWebSearch} />
                   <Label>
                     <Trans>Web</Trans>
                   </Label>
                 </div>
-              </>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
         <Button size="icon" onClick={handleClick} disabled={disableSend}>
           <Send className="h-4 w-4"/>

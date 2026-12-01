@@ -8,7 +8,6 @@ from copy import deepcopy
 from llama_index.core.schema import BaseNode
 from pathlib import Path
 from llama_index.core.node_parser import SentenceSplitter
-import tiktoken
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
 from llama_index.llms.ollama import Ollama
@@ -348,7 +347,7 @@ class FileChunker:
                  chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Splits the content of chunks into sentences using SentenceSplitter."""
         sentence_splitter = SentenceSplitter(chunk_size=self.chunk_size,
-                                             tokenizer=tiktoken.encoding_for_model(self.main_llm.model).encode,
+                                             tokenizer=self.tokenizer.get_encoding(),
                                              chunk_overlap=self.chunk_overlap,
                                              include_prev_next_rel=False,
                                              include_metadata=False)

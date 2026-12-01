@@ -1,24 +1,19 @@
 import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Route } from "@/lib/types/Route"
-import { Settings } from "lucide-react"
 import { Trans } from "@lingui/react/macro"
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Workflow, WORKFLOWS } from "@/lib/types/Message"
 import { toast } from "sonner"
 import { t } from "@lingui/core/macro"
 import { useLingui } from "@lingui/react/macro"
 import { dynamicActivate } from "@/i18n"
-import { invalidatePreferencesCache } from "@/lib/hooks/usePreferences"
 
 type Preferences = {
-  default_workflow?: Workflow
   ui_language?: "en" | "it" | "zh"
-  preferred_model?: string
 }
 
 async function fetchPreferences(): Promise<Preferences> {
@@ -33,11 +28,7 @@ async function fetchPreferences(): Promise<Preferences> {
 async function savePreferences(prefs: Preferences): Promise<Preferences> {
   // Strip empty strings so the body matches the backend's exclude_none semantics.
   const body: Preferences = {}
-  if (prefs.default_workflow) body.default_workflow = prefs.default_workflow
   if (prefs.ui_language) body.ui_language = prefs.ui_language
-  if (prefs.preferred_model && prefs.preferred_model.trim()) {
-    body.preferred_model = prefs.preferred_model.trim()
-  }
   const res = await fetch("/api/general/v0/settings/preferences", {
     method: "PUT",
     credentials: "same-origin",
@@ -49,21 +40,6 @@ async function savePreferences(prefs: Preferences): Promise<Preferences> {
     throw new Error(err?.error?.message ?? `${res.status} ${res.statusText}`)
   }
   return res.json()
-}
-
-const WORKFLOW_LABELS: Record<Workflow, string> = {
-  QA: "QA",
-  FocusMode: "Focus on docs",
-  Report: "Report",
-  UserSupport: "User support",
-  // Phase 51.B — canonical name + legacy alias both render the new
-  // user-facing label so an old persisted message still shows the
-  // right text in the settings UI.
-  DeepResearch: "Deep research",
-  AllForOne: "Deep research",
-  ExampleQuestions: "Example questions",
-  AdminAssistant: "Admin assistant",
-  General: "General assistant",
 }
 
 const LANGUAGES = [
@@ -110,9 +86,6 @@ function SettingsPage() {
         localStorage.setItem("vite-ui-locale", saved.ui_language)
         await dynamicActivate(saved.ui_language)
       }
-      // Phase 28.B: drop the module-level prefs cache so ChatPage /
-      // AskPage instances mounted next pick up the new defaults.
-      invalidatePreferencesCache()
       toast.success(t`Settings saved`)
     } catch (err) {
       toast.error(t`Failed to save: ${(err as Error).message}`)
@@ -149,35 +122,6 @@ function SettingsPage() {
                     <>
                       <div className="grid gap-2">
                         <Label>
-                          <Trans>Default workflow</Trans>
-                        </Label>
-                        <Select
-                          value={prefs.default_workflow ?? ""}
-                          onValueChange={(value) =>
-                            setPrefs({ ...prefs, default_workflow: value as Workflow })
-                          }
-                        >
-                          <SelectTrigger className="w-64">
-                            <SelectValue placeholder={t`Select workflow`} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {WORKFLOWS.map((w) => (
-                              <SelectItem key={w} value={w}>
-                                {WORKFLOW_LABELS[w]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <p className="text-xs text-muted-foreground">
-                          <Trans>
-                            New chats start with this workflow selected. You can switch per-chat
-                            from the dropdown next to the model selector.
-                          </Trans>
-                        </p>
-                      </div>
-
-                      <div className="grid gap-2">
-                        <Label>
                           <Trans>UI language</Trans>
                         </Label>
                         <Select
@@ -197,26 +141,6 @@ function SettingsPage() {
                             ))}
                           </SelectContent>
                         </Select>
-                      </div>
-
-                      <div className="grid gap-2">
-                        <Label>
-                          <Trans>Preferred model (provider/model)</Trans>
-                        </Label>
-                        <input
-                          type="text"
-                          value={prefs.preferred_model ?? ""}
-                          onChange={(e) => setPrefs({ ...prefs, preferred_model: e.target.value })}
-                          placeholder="openai/gpt-4o-mini"
-                          maxLength={128}
-                          className="w-64 rounded-md border bg-transparent px-3 py-2 text-sm"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          <Trans>
-                            New chats default to this model when it's available within your token
-                            budget. Per-chat overrides still work.
-                          </Trans>
-                        </p>
                       </div>
 
                       <div className="flex gap-2">
@@ -241,10 +165,6 @@ const SettingsRoute: Route = {
   element: <SettingsPage />,
   handle: {
     getPageName: () => <Trans>Settings</Trans>,
-    getPageSidebar: () => ({
-      group: "information",
-      icon: <Settings className="h-4 w-4" />,
-    }),
   },
 }
 

@@ -53,15 +53,26 @@ function LoginPage() {
   }
 
   return (
-    <div className="flex w-full h-screen justify-center items-center">
-      <Card className="w-96 m-4">
-        <CardHeader>
-          <CardTitle><Trans>Log in to your account</Trans></CardTitle>
-          <CardDescription><Trans>Enter your company credentials to log in to ASK.</Trans></CardDescription>
+    <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-background px-4 py-10">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.12),transparent_58%)]"
+      />
+      <Card className="relative w-full max-w-md rounded-2xl border-border/70 bg-card/95 shadow-xl shadow-black/10 backdrop-blur">
+        <CardHeader className="space-y-5 pb-5">
+          <img src="/icon.svg" alt="" className="h-12 w-12 rounded-xl" />
+          <div className="space-y-2">
+            <CardTitle className="text-2xl font-semibold tracking-tight">
+              <Trans>Welcome back</Trans>
+            </CardTitle>
+            <CardDescription>
+              <Trans>Sign in to continue to your workspace.</Trans>
+            </CardDescription>
+          </div>
         </CardHeader>
         <CardContent>
           <Form {...form}>
-            <form id="login" onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4">
+            <form id="login" onSubmit={form.handleSubmit(onSubmit)} className="grid gap-5">
               <FormField
                 control={form.control}
                 name="email"
@@ -69,7 +80,13 @@ function LoginPage() {
                   <FormItem>
                     <FormLabel><Trans>E-mail</Trans></FormLabel>
                     <FormControl>
-                      <Input type="email" placeholder="email@example.com" className="ring-offset-card bg-card" {...field} />
+                      <Input
+                        type="email"
+                        autoComplete="username"
+                        placeholder="email@example.com"
+                        className="h-11 rounded-lg bg-background/80 ring-offset-card"
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -82,7 +99,13 @@ function LoginPage() {
                   <FormItem>
                     <FormLabel><Trans>Password</Trans></FormLabel>
                     <FormControl>
-                      <Input type="password" placeholder="password" className="ring-offset-card bg-card" {...field} />
+                      <Input
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="Password"
+                        className="h-11 rounded-lg bg-background/80 ring-offset-card"
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -92,11 +115,18 @@ function LoginPage() {
           </Form>
           <ErrorAlert className="mt-4" error={error} />
         </CardContent>
-        <CardFooter>
-          <LoadingButton loading={loading} className="w-full" form="login" type="submit"><Trans>Login</Trans></LoadingButton>
+        <CardFooter className="pt-2">
+          <LoadingButton
+            loading={loading}
+            className="h-11 w-full rounded-lg font-medium shadow-sm"
+            form="login"
+            type="submit"
+          >
+            <Trans>Sign in</Trans>
+          </LoadingButton>
         </CardFooter>
       </Card>
-    </div>
+    </main>
   )
 }
 

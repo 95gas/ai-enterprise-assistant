@@ -1,5 +1,5 @@
 import os, logging, warnings
-from flask import Flask, json, render_template, request
+from flask import Flask, json, request
 from flask_cors import CORS
 from flask_socketio import SocketIO
 from werkzeug.exceptions import HTTPException
@@ -101,7 +101,7 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     )
     
     # Set CORS
-    CORS(app, origins=ORIGINS, methods=["GET", "POST", "OPTIONS", "DELETE"])
+    CORS(app, origins=ORIGINS, methods=["GET", "POST", "OPTIONS", "PATCH", "DELETE"])
     socketio.init_app(app, cors_allowed_origins=ORIGINS, message_queue=_redis_url())
     configure_telemetry(app)
 
@@ -120,11 +120,7 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
 
     @app.errorhandler(500)
     async def internal_server_error(e):
-        return render_template("500.html"), 500
-
-    @app.errorhandler(404)
-    async def page_not_found(e):
-        return render_template("404.html"), 404
+        return {"error": {"code": 500, "message": "Internal server error."}}, 500
 
     @login_manager.unauthorized_handler
     def unauthorized_handler():

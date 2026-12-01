@@ -62,7 +62,37 @@ def test_chat_repository_enforces_owner_on_read_and_delete(db_manager):
     ]
     assert repository.delete("other@example.com", created["_id"]) == {"deleted": 0}
     with pytest.raises(ValueError):
+        repository.save(
+            "other@example.com",
+            created["_id"],
+            {"chat_name": "Unauthorized"},
+        )
+    with pytest.raises(ValueError):
         repository.get("other@example.com", created["_id"])
+    assert repository.delete("owner@example.com", created["_id"]) == {"deleted": 1}
+    with pytest.raises(ValueError):
+        repository.get("owner@example.com", created["_id"])
+
+
+def test_chat_repository_renames_without_replacing_conversation(db_manager):
+    repository = ChatRepo(db_manager)
+    created = repository.add({
+        "user": "owner@example.com",
+        "chat_name": "Before",
+        "conversation": [{"role": "user", "content": "keep this"}],
+        "creation_date": "2026/01/01 00:00:00",
+        "last_edit": "2026/01/01 00:00:00",
+    })
+
+    repository.save(
+        "owner@example.com",
+        created["_id"],
+        {"chat_name": "After", "last_edit": "2026/01/02 00:00:00"},
+    )
+
+    saved = repository.get("owner@example.com", created["_id"])
+    assert saved["name"] == "After"
+    assert saved["messages"] == [{"role": "user", "content": "keep this"}]
 
 
 def test_token_usage_and_model_limits_are_persisted(db_manager):
@@ -87,3 +117,10 @@ def test_token_usage_and_model_limits_are_persisted(db_manager):
     assert limits["model-a"]["openai"]["tokens_limit"] == 100
     assert usage["model-a"]["openai"]["tot_tokens"] == 8
     assert usage["model-a"]["openai"]["tot_tokens_timeframe"] == 8
+
+
+def test_model_limit_defaults_to_user_token_quota_when_not_configured():
+    limit = TokenRepo._new_limit({"actual_model_name": "model-a"})
+
+    assert limit["tokens_limit"] == 10000
+    assert limit["limit_reset_period"] == "day"

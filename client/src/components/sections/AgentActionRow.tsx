@@ -222,6 +222,13 @@ function collapseFrames(frames: AgentActionFrame[]): AgentActionFrame[] {
   return Array.from(latestById.values());
 }
 
+function isRedactedFrame(frame: AgentActionFrame): boolean {
+  const marker = /<REDACTED>/i;
+  return [frame.tool_name, frame.label, frame.message, frame.detail].some(
+    (value) => typeof value === "string" && marker.test(value),
+  );
+}
+
 /**
  * Phase 45.C — render a compact "1.4 s · 234 in / 467 out" telemetry
  * badge to the right of the chip text when the frame carries the
@@ -369,8 +376,9 @@ export function AgentActionRow({
    */
   chatId?: string;
 }) {
-  if (!loading && frames.length === 0) return null;
-  const collapsed = collapseFrames(frames);
+  const visibleFrames = frames.filter((frame) => !isRedactedFrame(frame));
+  if (!loading && visibleFrames.length === 0) return null;
+  const collapsed = collapseFrames(visibleFrames);
   if (collapsed.length === 0) return null;
 
   // Phase 44 round-4 (EW-44.17) — split reasoning chips into their

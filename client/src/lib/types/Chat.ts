@@ -58,7 +58,6 @@ export type Source = WebSource | DocumentSource
 export type Invoke = {
     answer: string
     sources: Source[]
-    recorded_notes: Record<string, string>
     metadata: {
       input_tokens: number
       output_tokens: number

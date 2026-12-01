@@ -71,7 +71,7 @@ flowchart LR
 1. **`ask-microservices.json` — Microservices Health & Latency**:
    - Request throughput (RPS), HTTP status distributions, p50/p95/p99 latencies across Gateway, Auth, Chat, RAG, MD Maker, and MD Ingestor.
 2. **`ask-runtime.json` — Runtime & Agent Execution**:
-   - Distributed trace waterfalls from Tempo showing time spent in Guardrails, VectorRAG, GraphRAG, Reranker, MCP tools, and individual agents.
+   - Distributed trace waterfalls from Tempo showing time spent in Guardrails, VectorRAG, GraphRAG, reranking, and the chat agent/code runner.
 3. **`ask-token-usage.json` — LLM Token & Cost Analytics**:
    - Prompt vs. completion token rates by model, agent, and user/tenant, supporting capacity planning and cost attribution.
 

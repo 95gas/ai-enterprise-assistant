@@ -5,11 +5,11 @@ import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
-import { AssistantMessage, DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message";
+import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Repeat from "@/components/ui/custom/repeat";
 import AgentActionRow from "@/components/sections/AgentActionRow";
-import ChatDocuments from "@/components/sections/ChatDocuments";
+import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments";
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages";
 import ChatHeader from "@/components/sections/ChatHeader";
 import ChatTextbox from "@/components/sections/ChatTextbox";
@@ -21,13 +21,15 @@ import { Model } from "@/lib/types/Model";
 import { getModels } from "@/api/model";
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth";
-import { usePreferences } from "@/lib/hooks/usePreferences";
 import { Trans } from "@lingui/react/macro";
 
 function ChatPage() {
   const { user } = useAuth()
-  const { prefs, loaded: prefsLoaded } = usePreferences()
-  const { openDocuments, setOpenDocuments } = useOutletContext() as { openDocuments: boolean, setOpenDocuments: (value: boolean) => void }
+  const { openDocuments, setOpenDocuments, setHasCitedDocuments } = useOutletContext() as {
+    openDocuments: boolean
+    setOpenDocuments: (value: boolean) => void
+    setHasCitedDocuments: (value: boolean) => void
+  }
   const [models, setModels] = useState<Model[]>([])
   const socket = useSocket()
   // Phase 44 round-4 (EW-44.16) — drive the sidebar refresh
@@ -36,26 +38,12 @@ function ChatPage() {
 
   const [message, setMessage] = useState("")
   const [selectedModel, setSelectedModel] = useState<Model>()
-  const [workflow, setWorkflow] = useState<Workflow>(DEFAULT_WORKFLOW)
-  const prefsAppliedRef = useRef(false)
-
-  // Phase 28.B: once preferences load, swap the initial workflow if
-  // the user has a saved default. We only do this once per page
-  // mount — subsequent dropdown changes are user input and must not
-  // be overwritten by a late-arriving prefs fetch.
-  useEffect(() => {
-    if (!prefsLoaded || prefsAppliedRef.current) return
-    prefsAppliedRef.current = true
-    if (prefs.default_workflow) {
-      setWorkflow(prefs.default_workflow)
-    }
-  }, [prefsLoaded, prefs.default_workflow])
+  const workflow: Workflow = DEFAULT_WORKFLOW
   const mode = workflowToMode(workflow)
   const [selectedDocuments, setSelectedDocuments] = useState<Document[]>([])
-  const [internalKnowledge, setInternalKnowledge] = useState(true)
+  const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [docSearch, setDocSearch] = useState(false)
   const [webSearch, setWebSearch] = useState(false)
-  const [checkpoint, setCheckpoint] = useState<number>()
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -69,7 +57,7 @@ function ChatPage() {
   const [latestUserMessage, setLatestUserMessage] = useState<string | undefined>()
   // Phase 44 — per-turn agent-action chip frames (UC-23). Append-only;
   // the AgentActionRow collapses correlated start/complete pairs by id.
-  // Cleared at the top of `onSend` / `onRegen` / `onExpand` so a new
+  // Cleared at the top of `onSend` so a new
   // turn starts with an empty row.
   const [agentActions, setAgentActions] = useState<AgentActionFrame[]>([])
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -80,6 +68,12 @@ function ChatPage() {
   const [chatName, setChatName] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string>("")
   const [loading, setLoading] = useState<boolean>(false)
+
+  useEffect(() => {
+    const hasSources = hasDocumentSources(messages)
+    setHasCitedDocuments(hasSources)
+    if (!hasSources) setOpenDocuments(false)
+  }, [messages, setHasCitedDocuments, setOpenDocuments])
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
@@ -101,26 +95,15 @@ function ChatPage() {
   useEffect(() => {
     data.models.then((models) => {
       setModels(models)
-      // Phase 28.B: prefer the user's saved `preferred_model` if it
-      // exists, has budget remaining, and matches a registered model.
-      // The wire shape is `<provider>/<model>`. Falls back to the
-      // first model with budget when no preference is set or the
-      // preferred model is over its limit.
-      const preferred = prefs.preferred_model
-      const candidate = preferred
-        ? models.find((m) =>
-            `${m.provider}/${m.model}` === preferred &&
-            m.tot_tokens_timeframe < m.tokens_limit,
-          )
-        : undefined
-      setSelectedModel(candidate ?? models.find(model => model.tot_tokens_timeframe < model.tokens_limit))
+      const defaultModel = models[0]
+      setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
 
-      if (models.every(model => model.tot_tokens_timeframe >= model.tokens_limit) || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
+      if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
         setTokensBlock(true)
       }
     })
 
-  }, [user, data.models, prefs.preferred_model])
+  }, [user, data.models])
 
   useEffect(() => {
     if (chatId !== "") {
@@ -151,26 +134,25 @@ function ChatPage() {
   const callChatCompletion = (
     oldMessages: Message[],
     userMessage: UserMessage,
-    assistantAnswer: AssistantMessage | null,
-    action: "regenerate" | "expand" | "chat",
     workflow: Workflow,
   ) => {
     pageChanged.current = false
     setLoading(true)
     chatCompletion(
       chatId,
-      action,
+      "chat",
       userMessage,
       workflow,
       docSearch,
       webSearch,
-      internalKnowledge,
+      true,
       oldMessages.length,
       [],
       [],
-      assistantAnswer,
+      null,
       chatName,
-      socket.id
+      socket.id,
+      workspaceFiles
     ).then((res) => {
       if (!pageChanged.current) {
         const updatedMessages: Message[] = [
@@ -180,7 +162,6 @@ function ChatPage() {
             role: MessageRole.Assistant,
             content: res.answer,
             sources: res.sources,
-            recorded_notes: res.recorded_notes,
             metadata: res.metadata
           }
         ]
@@ -192,7 +173,7 @@ function ChatPage() {
         // when the closing envelope lands. The chip-row's job is to
         // narrate the agent's work DURING the stream; once the
         // persisted assistant message is on screen with its sources
-        // + recorded_notes, the row becomes stale and the user reads
+        // the row becomes stale and the user reads
         // it as "still in flight". `metadata.actions` on the
         // persisted message is the durable forensic-replay surface.
         setAgentActions([])
@@ -218,14 +199,13 @@ function ChatPage() {
         })
 
         setModels(updatedModels)
-        if (!(updatedSelectedModel && updatedSelectedModel.tot_tokens_timeframe < updatedSelectedModel.tokens_limit)) {
-          setSelectedModel(updatedModels.find(model => model.tot_tokens_timeframe < model.tokens_limit))
-        }
-        if (updatedModels.every(model => model.tot_tokens_timeframe >= model.tokens_limit) || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
+        const defaultModel = updatedModels[0]
+        setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
+        if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || updatedModels.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
           setTokensBlock(true)
         }
 
-        saveChatWithMessages(chatName, chatId, updatedMessages)
+        saveChatWithMessages(chatId, updatedMessages)
       }
     }).catch((error) => {
       setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
@@ -235,37 +215,6 @@ function ChatPage() {
     })
   }
 
-  const onExpand = async () => {
-    const toExpand = messages[messages.length - 1] as AssistantMessage
-    const userQuestion = messages[messages.length - 2] as UserMessage
-    setLatestUserMessage(userQuestion.content)
-    setLatestAssistantMessage("")
-    setAgentActions([])
-
-    const oldMessages = messages.slice(0, -2)
-    setMessages(oldMessages)
-    callChatCompletion(oldMessages, userQuestion, toExpand, "expand", "QA")
-  }
-
-  const onRegen = async () => {
-    const toRegen = messages[messages.length - 1] as AssistantMessage
-    const userQuestion = messages[messages.length - 2] as UserMessage
-    setLatestUserMessage(userQuestion.content)
-    setLatestAssistantMessage("")
-    setAgentActions([])
-
-    const oldMessages = messages.slice(0, -2)
-    setMessages(oldMessages)
-    callChatCompletion(oldMessages, userQuestion, toRegen, "regenerate", "QA")
-  }
-
-  const onEdit = (messageIndex: number) => {
-    const toEdit = messages[messageIndex] as UserMessage
-    setMessage(toEdit.content)
-
-    setCheckpoint(messageIndex)
-  }
-
   const onSend = async () => {
     const userQuestion = message
     setLatestUserMessage(userQuestion)
@@ -273,11 +222,9 @@ function ChatPage() {
     setAgentActions([])
     setMessage("")
 
-    const oldMessages = checkpoint !== undefined ? messages.slice(0, checkpoint) : messages
-    setMessages(oldMessages)
-    setCheckpoint(undefined)
+    const oldMessages = messages
 
-    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion, documents: selectedDocuments}, null, "chat", workflow)
+    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion, documents: selectedDocuments}, workflow)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -309,11 +256,11 @@ function ChatPage() {
               )}
             >
               <Await resolve={data.chatWithMessages}>
-                {() => <ChatMessages messages={messages} chatId={chatId} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} checkpoint={checkpoint} onEdit={onEdit} onExpand={onExpand} onRegen={onRegen} onSourceClick={onSourceClick}/>}
+                {() => <ChatMessages messages={messages} chatId={chatId} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && <UserMessageComponent messageIndex={messages.length} onEdit={onEdit} message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage, documents: selectedDocuments}} />}
+            {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage, documents: selectedDocuments}} />}
             {/* Phase 44 / UC-23 — in-flight agent-action chips above the streaming bubble. */}
             {(loading || agentActions.length > 0) && (
               <AgentActionRow
@@ -331,14 +278,13 @@ function ChatPage() {
           disabled={tokensBlock || dateBlock}
           message={message}
           setMessage={setMessage}
-          models={models} selectedModel={selectedModel} setSelectedModel={setSelectedModel}
-          workflow={workflow} setWorkflow={setWorkflow}
+          selectedModel={selectedModel}
+          workflow={workflow}
           selectedDocuments={selectedDocuments} setSelectedDocuments={setSelectedDocuments}
-          internalKnowledge={internalKnowledge} setInternalKnowledge={setInternalKnowledge}
+          workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
           docSearch={docSearch} setDocSearch={setDocSearch}
           webSearch={webSearch} setWebSearch={setWebSearch}
           loading={loading}
-          checkpoint={checkpoint} setCheckpoint={setCheckpoint}
           onSend={onSend}
         />
       </ScrollArea>

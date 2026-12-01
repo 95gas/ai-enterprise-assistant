@@ -1,4 +1,4 @@
-from typing import Dict, Optional, Literal, List
+from typing import Optional, Literal, List
 from pydantic import BaseModel, Field
 from dataclasses import dataclass
 
@@ -37,7 +37,6 @@ class Response(BaseModel):
     response: str
     sources: List[Source]
     metadata: Metadata
-    recorded_notes: Dict[str, str] | None
 
 
 @dataclass(frozen=True)
@@ -49,3 +48,4 @@ class AgentProgress:
     message: str
     language: Literal["en", "it", "zh"]
     duration_ms: Optional[int] = None
+    detail: Optional[str] = None

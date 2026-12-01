@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
 import { Link, NavLink, useMatches, useNavigate, useRevalidator } from "react-router-dom"
 import { AppSummary, getVisibleApps } from "@/api/apps"
-import { LayoutGrid } from "lucide-react"
+import { BookOpen, LayoutGrid, Settings, ShieldUser } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import useAuth from "@/lib/hooks/useAuth"
 import { ChevronsUpDown, Fuel, Languages, Laptop, LogOut, Moon, Sun, SunMoon, User } from "lucide-react"
@@ -202,7 +202,7 @@ function AppSidebar() {
                 sideOffset={4}
               >
                 <DropdownMenuLabel>
-                  <Trans>Settings</Trans>
+                  <Trans>User settings</Trans>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuSub>
@@ -246,6 +246,20 @@ function AppSidebar() {
                     </DropdownMenuSubContent>
                   </DropdownMenuPortal>
                 </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => navigate("/settings")}>
+                  <Settings className="mr-2 h-4 w-4" />
+                  <Trans>Settings</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate("/manual")}>
+                  <BookOpen className="mr-2 h-4 w-4" />
+                  <Trans>Manual</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate("/privacy")}>
+                  <ShieldUser className="mr-2 h-4 w-4" />
+                  <Trans>Privacy Policy</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <UserProfileDialog open={profileOpen} onOpenChange={setProfileOpen}>
                   <DropdownMenuItem onClick={(e) => { setProfileOpen(!profileOpen); e.preventDefault() }}>
                     <User className="mr-2 h-4 w-4" />

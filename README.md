@@ -92,7 +92,9 @@ cp server/config/secrets.env.example server/config/secrets.env
 ```
 
 The default model configuration uses OpenRouter's free tier (`openrouter/free`
-for chat and `nvidia/nemotron-3.5-embed-8b:free` for embeddings). Set a free
+for chat and `nvidia/nemotron-3.5-embed-8b:free` for embeddings). The backend
+selects the first entry under `chat_models` in `server/config/models.yaml`; it
+cannot be overridden in the client. Set a free
 `OPENROUTER_API_KEY` from https://openrouter.ai/settings/keys in
 `server/config/secrets.env` before starting the services. The gateway initializes
 its default model during startup and will exit if this key is missing.
@@ -183,15 +185,20 @@ These are recommended minimums for a local development deployment, not productio
 
    To also start the **Observability stack** (OpenTelemetry Collector, Prometheus, Loki, Tempo, and Grafana), enable the `observability` profile:
    ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml --profile observability up -d --build
    ```
    Set `OTEL_ENABLED=true` only when this profile is running; otherwise keep it false to avoid exporter retries to an unavailable collector. The low-memory override recommends leaving observability off.
 
-2. **Create an initial user account**:
-   The `server` container automatically runs `python DB_initialization.py` on startup. Confirm it is running with `docker compose ... ps`, then create a user with an email and name. The command prompts for the user's password, so use `-it`:
+2. **Create demo user accounts**:
+   The `server` container automatically runs `python DB_initialization.py` on startup. Confirm it is running with `docker compose ... ps`. Use the same Compose files you used to start the stack; the examples below include the low-memory override. Omit `-f docker/docker-compose.lowmem.yml` if you started the standard stack.
    ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec -it server python -m scripts.create_user --email demo@gmail.com --name demo
+   # Uploader: can upload to both common and private collections
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-uploader@gmail.com --name "Demo Uploader" --upload-common --upload-private
+
+   # Viewer: without these flags, both upload permissions are false
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-viewer@gmail.com --name "Demo Viewer"
    ```
+   Each command prompts for a password. Sign in with the corresponding email and password you entered. Re-running the uploader command for that email preserves its upload permissions while updating its password.
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*
 
 3. **Access the platform**:
@@ -244,6 +251,7 @@ For rapid iteration on backend services or the React UI:
    uv run python -m scripts.create_user --email demo@gmail.com --name demo
    cd ..
    ```
+   There are no default login credentials. Sign in with the email and password entered when creating the account. Run the command again with the same email to set or change that account's password.
 
 3. **Start the Application Services (Backend & Frontend)**:
    - **On Windows**, run the included multi-service launcher from the repository root (starts `server`, `chat-service`, `auth-service`, `rag-service`, `md-maker`, `md-ingestor`, `temporal-worker`, and `frontend` in separate windows):

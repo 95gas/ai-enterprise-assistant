@@ -1,13 +1,14 @@
 from functools import wraps
 from json import JSONEncoder
 import asyncio, traceback, jsonpickle
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, date, timezone
 from typing import List, Dict, Any, Optional, Literal
 
 import flask_login
 from flask_socketio import emit
-from flask import Blueprint, request, jsonify, current_app, g, has_app_context
+from flask import Blueprint, request, jsonify, current_app, g, has_app_context, send_from_directory
 
 from llama_index.core.base.llms.types import ChatMessage
 
@@ -15,11 +16,13 @@ from src.common.connectors.postgres.feedback import FeedbackRepo
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.connectors.postgres.chat import ChatRepo
 from src.common.connectors.postgres.user import UserRepo
-from src.common.models.manager import ModelManager
+from src.common.models.manager import ModelManager, get_default_chat_model_config
 from src.services.chat.schema import AgentProgress
 from src.common.logging.logger import DebugLogger
 from src.common.privacy.pii_redactor import redact_nested
 from src.common.privacy.nemo_guardrails import GuardrailViolation
+from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
+from src.services.chat.code_sandbox import validate_workspace_files
 from src.common.telemetry import trace_chat_turn
 from config.settings import settings
 from src.schema.user import User
@@ -38,8 +41,6 @@ class ChatInteractionRequest:
     """Represents the data for a chat interaction request."""
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"]
-    provider: Literal["azure", "openai", "openrouter", "google", "ollama", "huggingface"]
-    llm_model: str
     workflow: Literal[
         "ExampleQuestions",
         "FocusMode",
@@ -49,11 +50,15 @@ class ChatInteractionRequest:
         "AllForOne",
         "General",
         "DeepResearch",
+        "AdminAssistant",
     ]
     user_question: str
     doc_search: bool
     web_search: bool
     internal_knowledge: bool
+    # Accepted for compatibility with older clients; backend configuration wins.
+    provider: Optional[Literal["azure", "openai", "openrouter", "google", "ollama", "huggingface"]] = None
+    llm_model: Optional[str] = None
     checkpoint: Optional[int] = None
     selected_documents: List[Dict[str, Any]] = field(default_factory=list)
     selected_page_numbers: List[Dict[str, Any]] = field(default_factory=list)
@@ -61,6 +66,8 @@ class ChatInteractionRequest:
     assistant_answer: Optional[Dict] = None
     chat_name: Optional[str] = None
     socket_id: Optional[str] = None
+    approval_id: Optional[str] = None
+    workspace_files: Optional[Dict[str, str]] = None
 
 
 chat_router = Blueprint("chat_router", __name__)
@@ -294,26 +301,61 @@ def retrieve_conversation(user, chat_id):
         return create_error_response(f"Failed to retrieve conversation: {e}")
 
 
+@chat_router.route("/general/v0/chats/<chat_id>/files/<filename>", methods=["GET"])
+@setup_route
+def download_chat_file(current_user, chat_id, filename):
+    """Download a generated file only when the requester owns its chat."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:md|tex)", filename):
+        return create_error_response("File not found.", 404)
+    try:
+        conversation = g.chat_manager.get(
+            user_email=str(current_user.email),
+            chat_id=chat_id,
+        )
+    except ValueError:
+        return create_error_response("Chat not found.", 404)
+    if not conversation:
+        return create_error_response("Chat not found.", 404)
+    extension = filename.rsplit(".", 1)[-1]
+    mimetype = "text/markdown" if extension == "md" else "application/x-tex"
+    return send_from_directory(
+        settings.STORAGE_CHATS / chat_id,
+        filename,
+        as_attachment=request.args.get("download") == "1",
+        mimetype=mimetype,
+    )
+
+
 @chat_router.route("/general/v0/chats/<chat_id>", methods=["PATCH"])
 @setup_route
 def save_conversation(current_user, chat_id):
     """Endpoint to save/update a conversation."""
     try:
         json_full_chat = request.get_json()
-        if not json_full_chat or not json_full_chat.get("conversation"):
-            return create_error_response("Missing required fields: 'conversation'.", 400)
+        if not isinstance(json_full_chat, dict):
+            return create_error_response("Provide a conversation or chat_name to update.", 400)
+        has_conversation = "conversation" in json_full_chat
+        has_chat_name = "chat_name" in json_full_chat and json_full_chat["chat_name"] is not None
+        if not has_conversation and not has_chat_name:
+            return create_error_response("Provide a conversation or chat_name to update.", 400)
+        if has_conversation and not isinstance(json_full_chat["conversation"], list):
+            return create_error_response("'conversation' must be a list.", 400)
+        if "chat_name" in json_full_chat and json_full_chat["chat_name"] is not None:
+            if not isinstance(json_full_chat["chat_name"], str) or not json_full_chat["chat_name"].strip():
+                return create_error_response("Chat name cannot be empty.", 400)
 
-        payload = {
-            "conversation": json_full_chat["conversation"],
-            "last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT),
-        }
-        if json_full_chat.get("chat_name"):
-            payload["chat_name"] = json_full_chat["chat_name"]
+        payload = {"last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT)}
+        if "conversation" in json_full_chat:
+            payload["conversation"] = json_full_chat["conversation"]
+        if json_full_chat.get("chat_name") is not None:
+            payload["chat_name"] = json_full_chat["chat_name"].strip()
             logger.info("New chat_name has been submitted.")
 
-        resp = g.chat_manager.save(chat_id, payload)
+        resp = g.chat_manager.save(str(current_user.email), chat_id, payload)
         logger.success(f"Conversation {chat_id} saved successfully.")
         return jsonpickle.encode(resp)
+    except ValueError:
+        return create_error_response("Chat not found.", 404)
     except Exception as e:
         return create_error_response(f"Failed to save conversation: {e}")
 
@@ -325,8 +367,10 @@ def delete_chat(current_user, chat_id):
     try:
         logger.info(f"Attempting to delete chat {chat_id}.")
         resp = g.chat_manager.delete(current_user.email, chat_id)
+        if resp.get("deleted") != 1:
+            return create_error_response("Chat not found.", 404)
         logger.success(f"Chat {chat_id} deleted successfully.")
-        return response_encoder.encode(resp), 200
+        return jsonify(resp), 200
     except Exception as e:
         return create_error_response(f"Failed to delete chat {chat_id}: {e}")
 
@@ -399,21 +443,12 @@ def _prepare_chat_history(chat_manager,
     return chat_history
 
 
-def _get_recorded_notes(conversation):
-    messages = conversation.get("messages", [])
-    return {k: v
-            for m in messages
-            if m.get("recorded_notes")
-            for k, v in m["recorded_notes"].items()}
-
-
 @chat_router.route("/general/v0/chats/<chat_id>/invoke", methods=["POST"])
 @setup_route
 def get_answer(current_user, chat_id):
     """Endpoint to invoke the conversation chain."""
     try:
-        loop = asyncio.get_event_loop()
-        result = loop.run_until_complete(
+        result = asyncio.run(
             _handle_chat_interaction(chat_id, current_user, request.get_json())
         )
         return result
@@ -422,6 +457,38 @@ def get_answer(current_user, chat_id):
             logger.warning("Harmful content detected!")
             return create_error_response("Harmful content detected in your prompt. Please modify it and retry.", 403)
         return create_error_response(f"Failed to get answer: {e}")
+
+
+@chat_router.route(
+    "/general/v0/chats/<chat_id>/approvals/<approval_id>",
+    methods=["POST"],
+)
+@setup_route
+def resolve_chat_approval(current_user, chat_id, approval_id):
+    payload = request.get_json(silent=True) or {}
+    confirmed = payload.get("confirmed")
+    if not isinstance(confirmed, bool):
+        return create_error_response("'confirmed' must be a boolean.", 400)
+
+    approval = default_hitl_gate.get_request(approval_id)
+    if (
+        approval is None
+        or approval.user != current_user.email
+        or approval.chat_id != chat_id
+    ):
+        return create_error_response("Approval request not found.", 404)
+    if approval.status != "pending":
+        return create_error_response("Approval request has already been resolved.", 409)
+
+    if confirmed:
+        default_hitl_gate.approve(approval_id, decided_by=current_user.email)
+    else:
+        default_hitl_gate.reject(
+            approval_id,
+            decided_by=current_user.email,
+            reason=payload.get("justification"),
+        )
+    return response_encoder.encode({"resolved": True})
 
 
 @DebugLogger.profile_static(logger=logger)
@@ -438,8 +505,7 @@ async def _handle_chat_interaction(chat_id: str,
 
         if not req.user_question:
             return create_error_response("'user_question' is required.", 400)
-        if req.provider not in {"azure", "openai", "openrouter", "google", "ollama", "huggingface"}:
-            return create_error_response("Unsupported model provider.", 400)
+        validate_workspace_files(req.workspace_files)
         if req.workflow not in {
             "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
             "AllForOne", "General", "DeepResearch",
@@ -460,13 +526,16 @@ async def _handle_chat_interaction(chat_id: str,
         # Initialization and Validation
         model_manager = ModelManager()
         model_manager.config_log(current_user.email)
+        model_config = get_default_chat_model_config()
+        provider = model_config["provider"]
+        custom_name = model_config["custom_name"]
 
         _validate_user_access(current_user=current_user,
-                              selected_model_name=req.llm_model,
-                              selected_provider=req.provider)
+                              selected_model_name=custom_name,
+                              selected_provider=provider)
 
         # Get Language Model
-        llm = model_manager.get_model({"custom_name": req.llm_model, "provider": req.provider})
+        llm = model_manager.get_model(model_config)
 
         # Prepare Chat Context
         chat_manager = main_agent.get_new_chat_manager()
@@ -475,7 +544,6 @@ async def _handle_chat_interaction(chat_id: str,
         conversation = g.chat_manager.get(user_email=str(current_user.email), chat_id=chat_id)
         conversation = redact_nested(conversation, redactor)
 
-        recorded_notes = _get_recorded_notes(conversation=conversation)
         chat_history = _prepare_chat_history(chat_manager=chat_manager,
                                              user_message=user_message,
                                              interaction_type=req.invoke,
@@ -484,19 +552,13 @@ async def _handle_chat_interaction(chat_id: str,
 
         logger.info(f"Received {req.invoke} request for chat '{chat_id}'.")
 
-        # TODO Remove once FE implemented
-        if str(req.user_question).startswith("!"):
-            workflow = "AllForOne"
-        elif str(req.user_question).startswith("?"):
-            workflow = "ExampleQuestions"
-        else:
-            workflow = req.workflow  # QA
+        workflow = req.workflow
 
         req_info = {
             "chat_id": chat_id,
             "workflow": workflow,  # req.workflow,
             "chat_history": chat_history,
-            "provider": req.provider,
+            "provider": provider,
             "user_roles": current_user.groups,
             "doc_search": req.doc_search,
             "web_search": req.web_search,
@@ -510,8 +572,8 @@ async def _handle_chat_interaction(chat_id: str,
                                        additional_kwargs={"sources": req.assistant_answer["sources"]}) if req.assistant_answer else None,
             "generate_chat_name": not req.chat_name,
             "provided_sources": [],  # provided_sources,
-            "report_type": "free",  # req.report_type or "free" # default: "free"
-            "recorded_notes": recorded_notes,
+            "approval_id": req.approval_id,
+            "workspace_files": req.workspace_files or {},
         }
 
         # Generate Answer
@@ -527,6 +589,16 @@ async def _handle_chat_interaction(chat_id: str,
             req.user_question,
         )
 
+    except HITLApprovalRequired as e:
+        return jsonify({
+            "status": "approval_required",
+            "approval_id": e.approval_id,
+            "tool_name": e.request.tool_name,
+            "arguments": e.request.arguments,
+            "message": str(e),
+        }), 202
+    except HITLRejectedError as e:
+        return create_error_response(str(e), 403)
     except GuardrailViolation as e:
         logger.warning(f"Guardrail blocked chat {chat_id} at {e.stage}.")
         return create_error_response("The request was blocked by the content safety policy.", 403)

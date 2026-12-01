@@ -2,7 +2,7 @@ import pytest
 from llama_index.embeddings.openai import OpenAIEmbedding
 
 from config.settings import settings
-from src.common.models.manager import ModelManager
+from src.common.models.manager import ModelManager, get_default_chat_model_config
 from src.common.models.openrouter import OpenRouterLLM
 
 MODELS_INFO_CHAT = settings.models_info.chat_models[0].model_dump()
@@ -68,6 +68,15 @@ def test_get_model_builds_configured_free_models(manager, openrouter_credentials
     assert isinstance(embedder, OpenAIEmbedding)
     assert embedder.model_name == "nvidia/nemotron-3.5-embed-8b:free"
     assert embedder.dimensions == 4096
+
+
+def test_default_chat_model_is_selected_from_backend_configuration():
+    model_config = get_default_chat_model_config()
+
+    assert model_config["provider"] == "openrouter"
+    assert model_config["custom_name"] == "free_chat"
+    providers = settings.models_info.model_dump()["providers"]
+    assert providers["openrouter"]["free_chat"]["actual_model_name"] == "openrouter/free"
 
 
 def test_openrouter_models_require_an_api_key(manager, monkeypatch):

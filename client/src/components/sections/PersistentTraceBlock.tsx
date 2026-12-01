@@ -110,6 +110,13 @@ function collapseFrames(
   return Array.from(latestById.values());
 }
 
+function isRedactedFrame(frame: PersistedAgentActionFrame): boolean {
+  const marker = /<REDACTED>/i;
+  return [frame.tool_name, frame.label, frame.message, frame.detail].some(
+    (value) => typeof value === "string" && marker.test(value),
+  );
+}
+
 function compactDuration(ms: number): string {
   if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)} min`;
   if (ms >= 1000) return `${(ms / 1000).toFixed(1)} s`;
@@ -288,7 +295,9 @@ export function PersistentTraceBlock({
   const [open, setOpen] = useState(false);
   if (!frames || frames.length === 0) return null;
 
-  const collapsed = collapseFrames(frames);
+  const visibleFrames = frames.filter((frame) => !isRedactedFrame(frame));
+  if (visibleFrames.length === 0) return null;
+  const collapsed = collapseFrames(visibleFrames);
   const reasoningFrames = collapsed.filter((f) => f.tool_name === "reasoning");
   const actionFrames = collapsed.filter((f) => f.tool_name !== "reasoning");
   const summaryLine = buildSummaryLine(collapsed, tokensIn, tokensOut);

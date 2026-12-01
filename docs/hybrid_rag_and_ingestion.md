@@ -117,4 +117,4 @@ When a user or agent submits a query, `rag/app.py` delegates to `rag/orchestrato
 
 ### 4. Fusion & Neural/LLM Reranking (`orchestrator.py` & `reranker.py`)
 - Deduplicates and merges candidate chunks from `VectorRAG` and `GraphRAG` using Reciprocal Rank Fusion (RRF) or weighted score normalization.
-- Passes the merged top-$N$ candidates through `reranker.py` (Cross-Encoder or LLM relevance scorer) to select the highest-precision top-$k$ context passages returned to `ResearchAgent` and `AnswerAgent`.
+- Passes the merged top-$N$ candidates through `reranker.py` (Cross-Encoder or LLM relevance scorer) to select the highest-precision top-$k$ context passages returned to the chat agent's document-search tool.

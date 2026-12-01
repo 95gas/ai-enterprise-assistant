@@ -21,7 +21,7 @@ flowchart TB
 
     subgraph Microservices["Backend Microservices (server/src/services/)"]
         Auth["Authentication Service<br/>(JWT / LDAP / DB)"]
-        Chat["Chat & Multi-Agent Service<br/>(Agents / Workflows / MCP)"]
+        Chat["Chat Service<br/>(Single Tool-Using Agent)"]
         RAG["Hybrid RAG Service<br/>(Vector + Graph + Reranker)"]
         MDMaker["MD Maker Service<br/>(PDF / Office / VLM Parser)"]
         MDIngest["MD Ingestor Service<br/>(Chunker / Embedder / Indexer)"]
@@ -96,7 +96,7 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
   - `client.py`: Typed internal HTTP client used by the Gateway and sibling services to validate tokens.
 
 ### 3. Chat & Multi-Agent Service (`server/src/services/chat/`)
-- **Role**: Conversational state management, multi-agent routing, MCP tool invocation, and streaming response orchestration.
+- **Role**: Conversational state management, tool selection, scoped search, LaTeX report generation, and streaming response orchestration.
 - **Key Modules**:
   - `chat_manager.py` & `chat_history.py`: Conversation lifecycle, message persistence, and context window trimming.
   - `qa_manager.py`: Coordinates Q&A turns between user queries, guardrails, RAG retrieval, and specialized agents.
@@ -171,7 +171,6 @@ Runtime behavior is decoupled from code via declarative YAML files in `server/co
 | `chat.yaml` | History window sizes, streaming chunk intervals, default agent routing rules. |
 | `ingestion.yaml` | Chunk sizes, chunk overlap, supported MIME types, OCR/VLM enrichment flags. |
 | `storage.yaml` | S3 bucket names, PostgreSQL pool settings, Neo4j URI, SharePoint site mappings. |
-| `tickets.yaml` | External ticketing system integration settings for `TicketAgent`. |
 | `users.yaml` | Default roles, RBAC permissions, and LDAP attribute mappings. |
 | `prompts.yaml` | System prompts for agents, routers, summarizers, and query rewriters. |
 | `guardrails/config.yml` | NVIDIA NeMo Guardrails topical, safety, and jailbreak prevention rules. |

@@ -98,8 +98,8 @@ msgid "Are you sure you want to delete {objectName}?"
 msgstr "Are you sure you want to delete {objectName}?"
 
 #: src/components/ui/custom/confirm-dialog.tsx:33
-msgid "Are you sure you want to log out of ASK?"
-msgstr "Are you sure you want to log out of ASK?"
+msgid "Are you sure you want to log out of AskMe?"
+msgstr "Are you sure you want to log out of AskMe?"
 
 #: src/routes/NotFoundPage.tsx:14
 msgid "Back to Home"
@@ -258,8 +258,8 @@ msgid "Edit"
 msgstr "Edit"
 
 #: src/routes/login/LoginPage.tsx:60
-msgid "Enter your company credentials to log in to ASK."
-msgstr "Enter your company credentials to log in to ASK."
+msgid "Enter your company credentials to log in to AskMe."
+msgstr "Enter your company credentials to log in to AskMe."
 
 #: src/routes/NotFoundPage.tsx:10
 msgid "Error 404: Page not found"

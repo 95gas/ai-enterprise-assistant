@@ -36,7 +36,7 @@ export default defineConfig({
       '/api': {
         target: URL,
         changeOrigin: true,
-        // rewrite: (path) => path.replace(/^\/api/, '')
+        rewrite: (path) => path.replace(/^\/api/, '')
       },
       '/socket.io': {
         target: URL,

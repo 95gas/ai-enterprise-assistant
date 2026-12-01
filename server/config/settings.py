@@ -39,7 +39,6 @@ PIPELINE_CONFIGS = (
     "ingestion.yaml",
     "models.yaml",
     "users.yaml",
-    "tickets.yaml",
     "microservices.yaml",
     "prompts.yaml",
     "storage.yaml",
@@ -390,7 +389,6 @@ class Settings(BaseSettings):
     models_secrets: ModelsSettings = Field(default_factory=ModelsSettings)
 
     CHAT_HISTORY_BUFFER_SIZE: int = 8192
-    CHAT_NOTES_MAX_SIZE: int = 4096
     CHUNK_SIZE: int = 256
     CHUNK_OVERLAP: int = 0
     DATE_FORMAT: str = "%Y/%m/%d %H:%M:%S"
@@ -402,7 +400,6 @@ class Settings(BaseSettings):
     models_info: ModelsInfoSettings = Field(default_factory=ModelsInfoSettings)
     prompts_keys: Dict[str, str] = Field(default_factory=dict)
     step_streaming: Dict[str, Dict[str, str]] = Field(default_factory=dict)
-    ticket_structure: Dict[str, Any] = Field(default_factory=dict)
 
     @computed_field
     def STORAGE_PATH(self) -> Path:

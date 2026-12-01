@@ -24,6 +24,14 @@ DEVICE = settings.system.device
 THEME = settings.theme
 
 
+def get_default_chat_model_config() -> Dict[str, Any]:
+    """Return the backend-configured chat model; the first entry is authoritative."""
+    chat_models = MODELS_INFO_DICT.get("chat_models") or []
+    if not chat_models:
+        raise ValueError("No chat model is configured in models.yaml.")
+    return chat_models[0]
+
+
 ModelType = Union[
     "OpenAI", "AzureOpenAI", "Ollama", "GoogleGenAI", "HuggingFaceLLM",
     "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding", "OllamaEmbedding"

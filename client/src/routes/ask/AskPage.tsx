@@ -1,7 +1,7 @@
 import chatCompletion, { newChat, saveChatWithMessages } from "@/api/chat"
 import { getDocuments } from "@/api/document"
 import AgentActionRow from "@/components/sections/AgentActionRow"
-import ChatDocuments from "@/components/sections/ChatDocuments"
+import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
 import ChatTextbox from "@/components/sections/ChatTextbox"
@@ -11,29 +11,23 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Toggle } from "@/components/ui/toggle"
 import useSocket from "@/lib/hooks/useSocket"
 import { Document } from "@/lib/types/Document"
-import { AssistantMessage, DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message"
+import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
-import { Book, BotMessageSquare, MessagesSquare } from "lucide-react"
+import { Book, BotMessageSquare } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Await, defer, NavLink, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom"
+import { defer, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom"
 import { getChats } from "@/api/chat"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
-import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSkeleton } from "@/components/ui/sidebar"
-import { Suspense } from "react"
-import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
-import { Alert } from "@/components/ui/alert"
-import Repeat from "@/components/ui/custom/repeat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
 import { getModels } from "@/api/model"
 import { Model } from "@/lib/types/Model"
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth"
-import { usePreferences } from "@/lib/hooks/usePreferences"
+import RecentChatsGroup from "../chats/RecentChatsGroup"
 
 function AskPage() {
   const { user } = useAuth()
-  const { prefs, loaded: prefsLoaded } = usePreferences()
   const data = useLoaderData() as unknown as { models: Promise<Model[]> }
   // Phase 44 round-4 (EW-44.16) — drive the chats-list sidebar
   // refresh after a new chat lands a real auto-generated name.
@@ -50,16 +44,6 @@ function AskPage() {
   const [message, setMessage] = useState("")
   const [selectedModel, setSelectedModel] = useState<Model>()
   const [workflow, setWorkflow] = useState<Workflow>(DEFAULT_WORKFLOW)
-  const prefsAppliedRef = useRef(false)
-
-  // Phase 28.B: apply saved default_workflow once prefs load.
-  useEffect(() => {
-    if (!prefsLoaded || prefsAppliedRef.current) return
-    prefsAppliedRef.current = true
-    if (prefs.default_workflow) {
-      setWorkflow(prefs.default_workflow)
-    }
-  }, [prefsLoaded, prefs.default_workflow])
 
   // Phase 59.G — Apps sidebar tiles navigate here with `?app={workflow}`;
   // pick it up + set the workflow state once on mount. Cleared from the
@@ -78,10 +62,9 @@ function AskPage() {
   }, [searchParams, setSearchParams])
   const mode = workflowToMode(workflow)
   const [selectedDocuments, setSelectedDocuments] = useState<Document[]>([])
-  const [internalKnowledge, setInternalKnowledge] = useState(true)
+  const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [docSearch, setDocSearch] = useState(false)
   const [webSearch, setWebSearch] = useState(false)
-  const [checkpoint, setCheckpoint] = useState<number>()
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -107,25 +90,21 @@ function AskPage() {
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
 
   useEffect(() => {
+    if (!hasDocumentSources(messages)) setOpenDocuments(false)
+  }, [messages])
+
+  useEffect(() => {
     data.models.then((models) => {
       setModels(models)
-      // Phase 28.B: prefer the user's saved `preferred_model` if it
-      // exists, has budget remaining, and matches a registered model.
-      const preferred = prefs.preferred_model
-      const candidate = preferred
-        ? models.find((m) =>
-            `${m.provider}/${m.model}` === preferred &&
-            m.tot_tokens_timeframe < m.tokens_limit,
-          )
-        : undefined
-      setSelectedModel(candidate ?? models.find(model => model.tot_tokens_timeframe < model.tokens_limit))
+      const defaultModel = models[0]
+      setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
 
-      if (models.every(model => model.tot_tokens_timeframe >= model.tokens_limit) || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
+      if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
         setTokensBlock(true)
       }
     })
 
-  }, [user, data.models, prefs.preferred_model])
+  }, [user, data.models])
 
   useEffect(() => {
     if (chat?.id) {
@@ -152,8 +131,6 @@ function AskPage() {
   const callChatCompletion = async (
     oldMessages: Message[],
     userMessage: UserMessage,
-    assistantAnswer: AssistantMessage | null,
-    action: "regenerate" | "expand" | "chat",
     workflow: Workflow,
   ) => {
     let tmpChat = chat
@@ -170,18 +147,19 @@ function AskPage() {
     if (tmpChat) {
       chatCompletion(
         tmpChat.id,
-        action,
+        "chat",
         userMessage,
         workflow,
         docSearch,
         webSearch,
-        internalKnowledge,
+        true,
         oldMessages.length,
         [],
         [],
-        assistantAnswer,
+        null,
         tmpChat.name,
         socket.id,
+        workspaceFiles,
       ).then((res) => {
         const updatedMessages: Message[] = [
           ...oldMessages,
@@ -190,7 +168,6 @@ function AskPage() {
             role: MessageRole.Assistant,
             content: res.answer,
             sources: res.sources,
-            recorded_notes: res.recorded_notes,
             metadata: res.metadata
           }
         ]
@@ -227,18 +204,17 @@ function AskPage() {
         })
 
         setModels(updatedModels)
-        if (!(updatedSelectedModel && updatedSelectedModel.tot_tokens_timeframe < updatedSelectedModel.tokens_limit)) {
-          setSelectedModel(updatedModels.find(model => model.tot_tokens_timeframe < model.tokens_limit))
-        }
-        if (updatedModels.every(model => model.tot_tokens_timeframe >= model.tokens_limit) || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
+        const defaultModel = updatedModels[0]
+        setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
+        if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || updatedModels.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
           setTokensBlock(true)
         }
 
         if (tmpChat.name === null && res.metadata.chat_name) {
-          saveChatWithMessages(res.metadata.chat_name, tmpChat.id, updatedMessages)
+          saveChatWithMessages(tmpChat.id, updatedMessages)
           setChat({...tmpChat, name: res.metadata.chat_name})
         } else {
-          saveChatWithMessages(tmpChat.name, tmpChat.id, updatedMessages)
+          saveChatWithMessages(tmpChat.id, updatedMessages)
         }
       }).catch((error) => {
         setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
@@ -249,37 +225,6 @@ function AskPage() {
     }
   }
 
-  const onExpand = async () => {
-    const toExpand = messages[messages.length - 1] as AssistantMessage
-    const userQuestion = messages[messages.length - 2] as UserMessage
-    setLatestUserMessage(userQuestion.content)
-    setLatestAssistantMessage(toExpand.content)
-    setAgentActions([])
-
-    const oldMessages = messages.slice(0, -2)
-    setMessages(oldMessages)
-    callChatCompletion(oldMessages, userQuestion, toExpand, "expand", "QA")
-  }
-
-  const onRegen = async () => {
-    const toRegen = messages[messages.length - 1] as AssistantMessage
-    const userQuestion = messages[messages.length - 2] as UserMessage
-    setLatestUserMessage(userQuestion.content)
-    setLatestAssistantMessage(toRegen.content)
-    setAgentActions([])
-
-    const oldMessages = messages.slice(0, -2)
-    setMessages(oldMessages)
-    callChatCompletion(oldMessages, userQuestion, toRegen, "regenerate", "QA")
-  }
-
-  const onEdit = (messageIndex: number) => {
-    const toEdit = messages[messageIndex] as UserMessage
-    setMessage(toEdit.content)
-
-    setCheckpoint(messageIndex)
-  }
-
   const onSend = async () => {
     const userQuestion = message
     setLatestUserMessage(userQuestion)
@@ -287,11 +232,9 @@ function AskPage() {
     setAgentActions([])
     setMessage("")
 
-    const oldMessages = checkpoint !== undefined ? messages.slice(0, checkpoint) : messages
-    setMessages(oldMessages)
-    setCheckpoint(undefined)
+    const oldMessages = messages
 
-    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion, documents: selectedDocuments}, null, "chat", workflow)
+    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion, documents: selectedDocuments}, workflow)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -305,9 +248,11 @@ function AskPage() {
   return (
     <div className="w-full flex flex-col h-screen">
       <Navigation>
-        <Toggle onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
-          <Book className="h-4 w-4 mr-0 md:mr-2" /> <span className="hidden md:block"><Trans>Documents list</Trans></span>
-        </Toggle>
+        {hasDocumentSources(messages) && (
+          <Toggle onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
+            <Book className="h-4 w-4 mr-0 md:mr-2" /> <span className="hidden md:block"><Trans>Documents list</Trans></span>
+          </Toggle>
+        )}
       </Navigation>
       <main className="h-full overflow-hidden">
         <div className="flex h-full relative">
@@ -315,8 +260,8 @@ function AskPage() {
             <div className="flex justify-center pt-4">
               <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
                 <ChatHeader/>
-                {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} checkpoint={checkpoint} onEdit={onEdit} onExpand={onExpand} onRegen={onRegen} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && <UserMessageComponent messageIndex={messages.length} onEdit={onEdit} message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage, documents: selectedDocuments}} />}
+                {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
+                {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage, documents: selectedDocuments}} />}
                 {/* Phase 44 / UC-23 — in-flight agent-action chips above the streaming assistant bubble. */}
                 {(loading || agentActions.length > 0) && (
                   <AgentActionRow
@@ -326,7 +271,7 @@ function AskPage() {
                     chatId={chat?.id}
                   />
                 )}
-                {latestAssistantMessage !== undefined && <AssistantMessageComponent text={latestAssistantMessage} loading={loading} onRegen={onRegen}/>}
+                {latestAssistantMessage !== undefined && <AssistantMessageComponent text={latestAssistantMessage} loading={loading} />}
                 <div className="pt-[18.5rem]" ref={bottomRef} />
               </div>
             </div>
@@ -334,14 +279,13 @@ function AskPage() {
               disabled={tokensBlock || dateBlock}
               message={message}
               setMessage={setMessage}
-              models={models} selectedModel={selectedModel} setSelectedModel={setSelectedModel}
-              workflow={workflow} setWorkflow={setWorkflow}
+              selectedModel={selectedModel}
+              workflow={workflow}
               selectedDocuments={selectedDocuments} setSelectedDocuments={setSelectedDocuments}
-              internalKnowledge={internalKnowledge} setInternalKnowledge={setInternalKnowledge}
+              workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
               docSearch={docSearch} setDocSearch={setDocSearch}
               webSearch={webSearch} setWebSearch={setWebSearch}
               loading={loading}
-              checkpoint={checkpoint} setCheckpoint={setCheckpoint}
               onSend={onSend}
             />
           </ScrollArea>
@@ -396,15 +340,6 @@ function AskPage() {
   )
 }
 
-function AskSidebarError({ open }: { open: boolean }) {
-  if (open) {
-    return (<AsyncErrorAlert />)
-  } else {
-    return (<Alert variant="destructive">.</Alert>)
-  }
-}
-
-
 const AskRoute: Route = {
   path: "ask",
   element: <AskPage />,
@@ -422,49 +357,9 @@ const AskRoute: Route = {
       group: "workarea",
       icon: <BotMessageSquare className='h-4 w-4'/>
     }),
-    getPageActions: (data, open, revalidatorState) => {
+    getPageActions: (data, open) => {
       const chats = (data as { chats: Chat[] }).chats
-
-      return (
-        <SidebarGroup>
-          <SidebarGroupLabel><Trans>Recent chats</Trans></SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <Suspense
-                fallback={(
-                  <Repeat times={5}>
-                    <SidebarMenuSkeleton showIcon />
-                  </Repeat>
-                )}
-              >
-                <Await resolve={chats} errorElement={<AskSidebarError open={open} />}>
-                  {(chats: Chat[]) => {
-                    if (revalidatorState === "loading") {
-                      return (
-                        <Repeat times={5}>
-                          <SidebarMenuSkeleton showIcon />
-                        </Repeat>
-                      )
-                    } else {
-                      return (chats.slice(0,5).map((chat, index) => (
-                        <SidebarMenuItem key={"quick" + index}>
-                          <NavLink to={"/chats/" + chat.id}>
-                            {({ isActive }) => (
-                              <SidebarMenuButton isActive={isActive}>
-                                <MessagesSquare /> <span>{chat.name}</span>
-                              </SidebarMenuButton>
-                            )}
-                          </NavLink>
-                        </SidebarMenuItem>
-                      )))
-                    }
-                  }}
-                </Await>
-              </Suspense>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      )
+      return <RecentChatsGroup chats={chats} open={open} />
     }
   }
 }

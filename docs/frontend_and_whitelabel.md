@@ -1,6 +1,6 @@
 # Frontend Architecture, i18n & White-Label Theming
 
-The **`client/`** application is a modern Single-Page Application (SPA) built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Shadcn/Radix UI**, engineered to support real-time multi-agent trace visualization, multi-language localization, and multi-tenant white-label deployments.
+The **`client/`** application is a modern Single-Page Application (SPA) built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Shadcn/Radix UI**, engineered to support real-time tool progress, multi-language localization, and multi-tenant white-label deployments.
 
 ---
 
@@ -46,7 +46,7 @@ flowchart TB
 
 ### 2. Multi-Agent & Chat Experience (`client/src/components/sections/`)
 - **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations.
-- **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing which agents (`ResearchAgent`, `AnswerAgent`, `TicketAgent`, etc.) and MCP tools were invoked, their execution durations, and intermediate reasoning steps.
+- **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing concise tool/progress summaries and execution durations without exposing private chain-of-thought.
 - **`ChatDocuments.tsx` & `DocumentSelectorDialog.tsx`**: Enables users to attach documents to a conversation or activate **Focus Mode** to restrict RAG retrieval to chosen files.
 - **`document-viewer.tsx` & `pdf-viewer.tsx`**: Built-in document and PDF previewer powered by `pdf.worker.min`, allowing users to inspect cited pages directly inside the app.
 - **`TokenUsageDialog.tsx` & `lib/tokens/forecast.ts`**: Visualizes per-message and historical token consumption alongside predictive usage forecasting.
