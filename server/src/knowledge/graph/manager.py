@@ -1,4 +1,4 @@
-import re, asyncio, nest_asyncio
+import re
 from typing import Any, List, Callable, Optional, Union
 
 from llama_index.core.llms.llm import LLM
@@ -23,9 +23,6 @@ from src.common.logging.logger import DebugLogger
 from config.settings import settings
 
 MODELS_INFO_DICT = settings.models_info.model_dump()
-
-
-nest_asyncio.apply()
 
 
 class GraphRAGExtractor(TransformComponent):

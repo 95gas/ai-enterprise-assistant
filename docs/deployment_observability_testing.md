@@ -29,7 +29,7 @@ The `docker/docker-compose.yml` file orchestrates the complete production/stagin
    ```
 4. Provision an initial administrator user:
    ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python scripts/create_user.py
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec -it server python -m scripts.create_user --email you@example.com --name "Your Name"
    ```
 
 ---

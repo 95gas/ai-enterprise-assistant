@@ -94,7 +94,8 @@ cp server/config/secrets.env.example server/config/secrets.env
 The default model configuration uses OpenRouter's free tier (`openrouter/free`
 for chat and `nvidia/nemotron-3.5-embed-8b:free` for embeddings). Set a free
 `OPENROUTER_API_KEY` from https://openrouter.ai/settings/keys in
-`server/config/secrets.env` before starting the services.
+`server/config/secrets.env` before starting the services. The gateway initializes
+its default model during startup and will exit if this key is missing.
 
 ### 3. Install Local Dependencies *(Optional — for Local Development)*
 If you plan to run the backend or frontend outside Docker:
@@ -121,7 +122,7 @@ All runtime behavior, model providers, storage connectors, safety policies, and 
 ### 1. Secrets & Environment Variables (`server/config/secrets.env`)
 Use this single file for local application runs and Docker Compose:
 - **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the free `openrouter/free` LLM and `nvidia/nemotron-3.5-embed-8b:free` embedder), OpenAI, Azure OpenAI, or self-hosted vLLM/Ollama endpoints (`OLLAMA_BASE_URL`).
-- **Relational & Graph Databases**: PostgreSQL connection credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and Neo4j credentials (`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`).
+- **Relational & Graph Databases**: PostgreSQL connection credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and Neo4j credentials (`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`). For the local Neo4j Community container, use the default database name `neo4j`, the required admin username `neo4j`, and a password of at least 8 characters. If the Neo4j data volume has already been initialized, configure the credentials already stored in that database; changing `NEO4J_AUTH` does not reset them.
 - **Object Storage & SharePoint**: SeaweedFS / S3 credentials (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) and optional Microsoft SharePoint / Graph API credentials (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`, `SHAREPOINT_SITE_URL`).
 - **Authentication & LDAP**: `JWT_SECRET`, token expiration TTL, and optional enterprise LDAP bind settings (`LDAP_SERVER_URI`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN`).
 - **Temporal & Observability**: Temporal server address/namespace (`TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`) and OpenTelemetry toggles (`OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
@@ -159,18 +160,22 @@ The React client supports multi-tenant white-labeling via profile folders under 
    ```bash
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
    ```
-   To also start the **Observability stack** (OpenTelemetry Collector, Prometheus, Loki, Tempo, and Grafana), enable the `observability` profile:
-   ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
-   ```
+   The backend microservices share one image, which Compose builds once. The first build can take a while while Python dependencies and language data are installed; later source-only changes can reuse those dependency layers. Docker build contexts exclude local virtual environments and generated frontend files.
+
+   On memory-limited machines, use the low-memory override instead of the command above:
    ```bash
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml up -d --build
    ```
 
-2. **Create an initial user account**:
-   The `server` container automatically runs `python DB_initialization.py` on startup. Once the containers are healthy, create a user:
+   To also start the **Observability stack** (OpenTelemetry Collector, Prometheus, Loki, Tempo, and Grafana), enable the `observability` profile:
    ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python scripts/create_user.py
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
+   ```
+
+2. **Create an initial user account**:
+   The `server` container automatically runs `python DB_initialization.py` on startup. Confirm it is running with `docker compose ... ps`, then create a user with an email and name. The command prompts for the user's password, so use `-it`:
+   ```bash
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec -it server python -m scripts.create_user --email demo@gmail.com --name demo
    ```
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*
 
@@ -178,11 +183,33 @@ The React client supports multi-tenant white-labeling via profile folders under 
    | Service | Default Endpoint | Description |
    | :--- | :--- | :--- |
    | **Web Application** | `http://localhost:5173` | Main React user interface |
-   | **API Gateway & Docs** | `http://localhost:8080/docs` | Interactive FastAPI Swagger UI (microservices on `8001`–`8006`) |
+   | **API Gateway** | `http://localhost:8080` | Application API and health check at `/healthcheck` |
+   | **Microservice API Docs** | `http://localhost:8001/docs` | Interactive API documentation (also available on the other FastAPI service ports) |
    | **Temporal Web UI** | `http://localhost:8233` | Durable workflow & ingestion job monitor (gRPC on `7233`) |
    | **Neo4j Browser** | `http://localhost:7474` | Knowledge Graph exploration UI (Bolt on `7687`) |
    | **SeaweedFS S3 API** | `http://localhost:8333` | S3-compatible document object storage |
    | **Grafana Dashboards** | `http://localhost:3000` | Microservices, Runtime & Token Usage telemetry *(requires `--profile observability`)* |
+
+4. **Smoke-test the running application**:
+   - Check that the `server` and `chat-service` containers are `Up`, and that databases with health checks show `healthy`:
+     ```bash
+     docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml ps
+     ```
+     If you added `OPENROUTER_API_KEY` after starting the stack, restart the application services so they receive it:
+     ```bash
+     docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d server chat-service rag-service
+     ```
+   - Check the API Gateway health endpoint. A successful response is HTTP 200 with `HEALTHCHECK STATUS: EVERYTHING OK!`:
+     ```powershell
+     Invoke-RestMethod http://localhost:8080/healthcheck
+     ```
+   - Open `http://localhost:5173`, sign in with the account created above, start a conversation, and send a prompt. Chat responses require a working model-provider API key in `server/config/secrets.env`.
+   - Optionally upload a small document in the UI and wait for ingestion to finish before asking a question about it.
+
+   If a container is not running or a request fails, inspect its logs:
+   ```bash
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml logs --tail 100 server chat-service auth-service rag-service
+   ```
 
 ---
 

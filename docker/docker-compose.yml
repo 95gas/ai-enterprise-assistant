@@ -23,9 +23,9 @@ x-backend-common-env: &backend-common-env
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo}
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@postgres:5432/${POSTGRES_DB:-demo}
     NEO4J_URL: bolt://neo4j:7687
-    NEO4J_USERNAME: ${NEO4J_USERNAME:-demo}
-    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-demo}
-    NEO4J_DATABASE: ${NEO4J_DATABASE:-demo}
+    NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-local-demo-password}
+    NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
     S3_URL: http://seaweedfs:8333
     S3_USERNAME: ${S3_USERNAME:-demo}
     S3_PASSWORD: ${S3_PASSWORD:-demo}
@@ -72,14 +72,17 @@ services:
         image: neo4j:5.26-community
         container_name: neo4j
         environment:
-            NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-demo}
+            NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-local-demo-password}
+            NEO4J_PLUGINS: '["apoc"]'
+            NEO4J_dbms_security_procedures_allowlist: "apoc.*"
+            NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
         ports:
             - "${NEO4J_HTTP_PORT:-7474}:7474"
             - "${NEO4J_BOLT_PORT:-7687}:7687"
         volumes:
             - neo4jdata:/data
         healthcheck:
-            test: [ "CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-demo} 'RETURN 1' || exit 1" ]
+            test: [ "CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-local-demo-password} 'RETURN 1' || exit 1" ]
             interval: 10s
             timeout: 10s
             retries: 20
@@ -143,9 +146,7 @@ services:
         <<: *common-env-file
         container_name: chat-service
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.chat.app"]
         environment:
             <<: *backend-common-env
@@ -171,9 +172,7 @@ services:
         <<: *common-env-file
         container_name: auth-service
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.authentication.app"]
         environment:
             <<: *backend-common-env
@@ -190,9 +189,7 @@ services:
         <<: *common-env-file
         container_name: rag-service
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.rag.app"]
         environment:
             <<: *backend-common-env
@@ -225,9 +222,7 @@ services:
         <<: *common-env-file
         container_name: md-maker
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "uvicorn", "src.services.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
@@ -249,9 +244,7 @@ services:
         <<: *common-env-file
         container_name: md-ingestor
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "uvicorn", "src.services.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
@@ -277,9 +270,7 @@ services:
         <<: *common-env-file
         container_name: temporal-worker
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.temporal.worker"]
         environment:
             <<: *backend-common-env
@@ -302,9 +293,8 @@ services:
     server:
         <<: *common-env-file
         container_name: server
-        build:
-            context: ../
-            dockerfile: docker/server/Dockerfile
+        image: demo-backend-services:latest
+        pull_policy: never
         command: >
             bash -c '
             export ENV_FLAG="docker";
@@ -346,10 +336,14 @@ services:
     evaluation:
         <<: *common-env-file
         image: demo-backend-services:latest
+        # Build the shared backend image once; the other backend services reuse it.
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile
         container_name: evaluation
         command: >
             uvicorn src.services.evaluation.app:app
-            --host 0.0.0.0 --port 8012 --log-level info
+            --host 0.0.0.0 --port 8012 --log-level info --loop asyncio
         environment:
             # NeMo Evaluator endpoint (set to running NeMo instance or leave default)
             NEMO_EVALUATOR_URL: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"

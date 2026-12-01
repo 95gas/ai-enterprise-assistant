@@ -80,6 +80,6 @@ ai-enterprise-assistant/
    - On Windows environments, use `start-dev.ps1` to bootstrap local development services, or start individual FastAPI services using `uv run`.
 3. **Initialize Database & Admin User**:
    - Run `docker/server/DB_initialization.py` to create relational tables.
-   - Run `python server/scripts/create_user.py` to provision initial user accounts.
+   - From `server/`, run `uv run python -m scripts.create_user --email you@example.com --name "Your Name"` to provision an initial user. The command prompts for the user's password.
 4. **Launch Frontend**:
    - Navigate to `client/`, install dependencies (`yarn install`), and run the dev server (`yarn dev`).

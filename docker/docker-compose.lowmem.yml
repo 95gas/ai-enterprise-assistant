@@ -10,7 +10,7 @@
 # - If a container is OOM-killed (check `docker stats` / `docker inspect`),
 #   raise that service's mem_limit.
 # - To run only part of the stack, list services explicitly, e.g.:
-#   ... up -d postgres neo4j redis temporal seaweedfs auth-service chat-service rag-service server client
+#   ... up -d postgres neo4j redis temporal seaweedfs evaluation auth-service chat-service rag-service server client
 # =============================================================================
 
 services:

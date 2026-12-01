@@ -35,3 +35,14 @@ def test_telemetry_is_disabled_by_default(monkeypatch):
 
     assert configure_telemetry(app) is None
     assert app.extensions["telemetry"] is None
+
+
+def test_enabled_telemetry_exposes_metrics(monkeypatch):
+    from flask import Flask
+
+    monkeypatch.setenv("OTEL_ENABLED", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+    app = Flask(__name__)
+
+    assert configure_telemetry(app) is not None
+    assert app.test_client().get("/metrics").status_code == 200

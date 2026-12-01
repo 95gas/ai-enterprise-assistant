@@ -81,7 +81,7 @@ def configure_telemetry(app):
     from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
     from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
     from opentelemetry.exporter.prometheus import PrometheusMetricReader
-    from prometheus_client import CollectorRegistry, CONTENT_TYPE_LATEST, generate_latest
+    from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, generate_latest
     from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
     from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
     from opentelemetry.sdk.metrics import MeterProvider
@@ -104,10 +104,10 @@ def configure_telemetry(app):
     )
     trace.set_tracer_provider(tracer_provider)
 
-    prometheus_registry = CollectorRegistry()
+    prometheus_registry = REGISTRY
     meter_provider = MeterProvider(
         resource=resource,
-        metric_readers=[PrometheusMetricReader(registry=prometheus_registry)],
+        metric_readers=[PrometheusMetricReader()],
     )
     metrics.set_meter_provider(meter_provider)
 
