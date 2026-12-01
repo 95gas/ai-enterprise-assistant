@@ -65,7 +65,7 @@ PORT = int(os.getenv("CHAT_SERVICE_PORT", "8001"))
 MODELS_INFO_DICT = settings.models_info.model_dump()
 DATE_FORMAT = settings.DATE_FORMAT
 
-logger = DebugLogger(user="undefined", class_name="chat-service", main_feature="SYSTEM")
+logger = DebugLogger(user="system", class_name="chat-service", main_feature="SYSTEM")
 
 # ---------------------------------------------------------------------------
 # Shared singletons (populated during lifespan)

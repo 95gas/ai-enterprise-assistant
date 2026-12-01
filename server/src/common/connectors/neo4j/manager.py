@@ -75,9 +75,7 @@ class Neo4jDBManager:
         self.logger.info("Establishing new Neo4J connection...")
         self._validate_password()
 
-        self.logger.success(
-            f"Neo4jDBManager connected with URL: '{self.url}', Database: '{self.database}'."
-        )
+        self.logger.success("Neo4j connection established.")
 
         # Set flag to indicate initialization is complete
         self._initialized = True

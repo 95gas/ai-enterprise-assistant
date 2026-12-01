@@ -29,7 +29,7 @@ class MdIngestor(Microservice[InputData, OutputData]):
         # Config Llama Index
         self.logger = DebugLogger(class_name=self.__class__.__name__,
                                   main_feature="DOC",
-                                  user="undefined")
+                                  user="system")
         self.logger.info("Configuring LlamaIndex...")
         LIConfig()
 

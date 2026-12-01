@@ -47,7 +47,7 @@ class MdMaker(Microservice[InputData, OutputData]):
 
         self.logger = DebugLogger(class_name=self.__class__.__name__,
                                   main_feature="DOC",
-                                  user="undefined")
+                                  user="system")
 
         self.logger.info("Initializing Text Extraction Engine...")
         self.db_manager = PostgresManager()

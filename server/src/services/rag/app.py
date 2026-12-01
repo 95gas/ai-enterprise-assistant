@@ -66,7 +66,7 @@ FAST_SUPPORTED_MIMES = {
     "application/vnd.ms-excel",
 }
 
-logger = DebugLogger(user="undefined", class_name="rag-service", main_feature="SYSTEM")
+logger = DebugLogger(user="system", class_name="rag-service", main_feature="SYSTEM")
 file_manager = FileManager()
 
 # ---------------------------------------------------------------------------

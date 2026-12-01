@@ -21,7 +21,7 @@ class VectorManager(KnowledgeManager):
         :param storage_context: Context or configuration for managing vector storage.
         """
         super().__init__(store, storage_context)
-        self.logger.info("VectorManager initialized with vector storage backend.")
+        self.logger.info("Vector index backend initialized.")
 
 
     def load_index(self) -> bool:

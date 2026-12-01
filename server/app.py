@@ -56,7 +56,7 @@ logging.getLogger("gunicorn.access").addFilter(MetricsCheckFilter())
 socketio = SocketIO()
 
 # Initialize DebugLogger
-logger = DebugLogger(user="undefined", class_name="app", main_feature="SYSTEM")
+logger = DebugLogger(user="system", class_name="app", main_feature="SYSTEM")
 disable_external_loggers()
 
 # --- Application Factory Function ---

@@ -33,7 +33,7 @@ class Microservice(abc.ABC, Generic[InputT, OutputT]):
     def __init__(self, input_model: Type[InputT], output_model: Type[OutputT]):
         self.logger = DebugLogger(class_name=self.__class__.__name__, 
                                   main_feature="MAIN", 
-                                  user="undefined")
+                                  user="system")
         self.app = FastAPI(title=self.__class__.__name__)
 
         @self.app.exception_handler(RequestValidationError)

@@ -155,7 +155,7 @@ class GraphManager(KnowledgeManager):
         :param storage_context: Context or configuration settings for storage management.
         """
         super().__init__(store, storage_context, logger)
-        self.logger.info("GraphManager initialized with a graph store.")
+        self.logger.info("Graph storage backend initialized.")
 
     def load_index(self) -> bool:
         """

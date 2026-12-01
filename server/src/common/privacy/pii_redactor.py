@@ -52,7 +52,7 @@ class PresidioRedactor:
             if self._operator_config is None:
                 self._operator_config = OperatorConfig(
                     "replace",
-                    {"new_value": os.getenv("PRESIDIO_REDACTION_TEXT", "<REDACTED>")},
+                    {"new_value": os.getenv("PRESIDIO_REDACTION_TEXT", "[PII REDACTED]")},
                 )
 
         self._analyzer = analyzer

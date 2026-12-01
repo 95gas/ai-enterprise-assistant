@@ -50,7 +50,7 @@ class S3DBManager:
         # Initialize buckets and folders defined in YAML
         self._init_structure()
 
-        self.logger.success(f"S3DBManager connected with URL: '{self.url}'.")
+        self.logger.success("Object storage connection established.")
 
     def _load_config(self) -> list[str]:
         """Loads folder structure from YAML file."""

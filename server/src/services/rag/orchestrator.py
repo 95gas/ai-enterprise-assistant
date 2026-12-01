@@ -133,7 +133,7 @@ def get_main_agent(logger: DebugLogger = None,
                    db_manager: PostgresManager = None,
                    db_manager_neo4j: Neo4jDBManager = None,
                    db_manager_s3: S3DBManager = None,
-                   user: Optional[str] = "undefined"):
+                   user: Optional[str] = "system"):
     """
     Get or create the singleton MainAgent instance. Allows for dependency injection during testing.
     :param logger: Optional DebugLogger instance.
