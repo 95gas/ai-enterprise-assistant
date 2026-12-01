@@ -154,6 +154,20 @@ The React client supports multi-tenant white-labeling via profile folders under 
 
 ## How to Run
 
+### Minimum Hardware
+
+For the full Docker Compose stack using hosted model APIs:
+
+| Resource | Practical minimum |
+| :--- | :--- |
+| CPU | 4 64-bit CPU cores |
+| RAM | 16 GB system RAM; allocate about 12 GB to Docker and use `docker-compose.lowmem.yml` |
+| Free disk | 50 GB for Docker images, build cache, and application data; allow more for uploaded documents |
+| GPU | Not required when using hosted model APIs |
+| Software | 64-bit Windows, macOS, or Linux with Docker Engine/Desktop and Docker Compose v2 |
+
+These are recommended minimums for a local development deployment, not production sizing guarantees. Keep the optional observability profile disabled on a 16 GB machine. Running models locally through Ollama or vLLM requires additional memory and, depending on the model, a compatible GPU; size that hardware for the selected model.
+
 ### Option A: Full Stack with Docker Compose (Recommended)
 
 1. **Build and launch all core services** (Frontend, API Gateway, Microservices, PostgreSQL, Neo4j, SeaweedFS S3, Redis, and Temporal):
