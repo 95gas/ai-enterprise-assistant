@@ -171,6 +171,7 @@ The React client supports multi-tenant white-labeling via profile folders under 
    ```bash
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
    ```
+   Set `OTEL_ENABLED=true` only when this profile is running; otherwise keep it false to avoid exporter retries to an unavailable collector. The low-memory override recommends leaving observability off.
 
 2. **Create an initial user account**:
    The `server` container automatically runs `python DB_initialization.py` on startup. Confirm it is running with `docker compose ... ps`, then create a user with an email and name. The command prompts for the user's password, so use `-it`:

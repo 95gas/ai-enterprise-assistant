@@ -56,6 +56,8 @@ Temporal decouples long-running ingestion and multi-agent research workflows fro
 
 Every FastAPI service and worker is instrumented via `server/src/common/telemetry.py` using OpenTelemetry (`OTLP`), exporting metrics, structured logs, and distributed traces to the observability stack:
 
+Enable the Compose `observability` profile when `OTEL_ENABLED=true`. If the profile is off (as recommended with the low-memory override), set `OTEL_ENABLED=false` to avoid retry messages from exporters targeting an unavailable collector.
+
 ```mermaid
 flowchart LR
     Services["FastAPI Gateway &<br/>Microservices<br/>(common/telemetry.py)"] -->|OTLP gRPC/HTTP| OTel["OpenTelemetry Collector<br/>(otel-collector.yml)"]
