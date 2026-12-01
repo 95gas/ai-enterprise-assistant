@@ -4,6 +4,7 @@ import asyncio, traceback, jsonpickle
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, date, timezone
+from threading import Event, Lock
 from typing import List, Dict, Any, Optional, Literal
 
 import flask_login
@@ -23,6 +24,8 @@ from src.common.privacy.pii_redactor import redact_nested
 from src.common.privacy.nemo_guardrails import GuardrailViolation
 from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
 from src.services.chat.code_sandbox import validate_workspace_files
+from src.services.chat.attachments import decode_chat_attachments
+from src.services.authentication.opa import default_opa_enforcer
 from src.common.telemetry import trace_chat_turn
 from config.settings import settings
 from src.schema.user import User
@@ -53,21 +56,17 @@ class ChatInteractionRequest:
         "AdminAssistant",
     ]
     user_question: str
-    doc_search: bool
-    web_search: bool
     internal_knowledge: bool
     # Accepted for compatibility with older clients; backend configuration wins.
     provider: Optional[Literal["azure", "openai", "openrouter", "google", "ollama", "huggingface"]] = None
     llm_model: Optional[str] = None
     checkpoint: Optional[int] = None
-    selected_documents: List[Dict[str, Any]] = field(default_factory=list)
-    selected_page_numbers: List[Dict[str, Any]] = field(default_factory=list)
-    selected_chunk_numbers: List[Dict[str, Any]] = field(default_factory=list)
     assistant_answer: Optional[Dict] = None
     chat_name: Optional[str] = None
     socket_id: Optional[str] = None
     approval_id: Optional[str] = None
     workspace_files: Optional[Dict[str, str]] = None
+    uploaded_files: List[Dict[str, str]] = field(default_factory=list)
 
 
 chat_router = Blueprint("chat_router", __name__)
@@ -76,6 +75,35 @@ chat_router = Blueprint("chat_router", __name__)
 # These do not depend on `current_app` and can be initialized on import.
 response_encoder = ResponseEncoder()
 logger = DebugLogger()
+_active_chat_cancellations: Dict[tuple[str, str], Event] = {}
+_active_chat_cancellations_lock = Lock()
+
+
+class ChatExecutionCancelled(Exception):
+    pass
+
+
+async def _next_response_or_cancel(iterator, cancel_event: Optional[Event]):
+    next_response = asyncio.create_task(iterator.__anext__())
+    try:
+        while not next_response.done():
+            if cancel_event is not None and cancel_event.is_set():
+                next_response.cancel()
+                try:
+                    await next_response
+                except asyncio.CancelledError:
+                    pass
+                raise ChatExecutionCancelled()
+            await asyncio.wait({next_response}, timeout=0.1)
+        return next_response.result()
+    except BaseException:
+        if not next_response.done():
+            next_response.cancel()
+            try:
+                await next_response
+            except asyncio.CancelledError:
+                pass
+        raise
 
 
 # --- Service Loader ---
@@ -142,11 +170,19 @@ async def handle_streaming_response(
     guardrails,
     workflow: str,
     user_input: str,
+    cancel_event: Optional[Event] = None,
 ):
     """Guard the completed response before emitting any generated text."""
     action_frames = []
     streamed_prefix = ""
-    async for response in response_generator:
+    iterator = response_generator.__aiter__()
+    while True:
+        try:
+            response = await _next_response_or_cancel(iterator, cancel_event)
+        except StopAsyncIteration:
+            break
+        if cancel_event is not None and cancel_event.is_set():
+            raise ChatExecutionCancelled()
         if isinstance(response, str):
             if response == streamed_prefix:
                 continue
@@ -154,6 +190,8 @@ async def handle_streaming_response(
                 moderated_prefix = await guardrails.check_output(user_input, response)
             except GuardrailViolation:
                 continue
+            if cancel_event is not None and cancel_event.is_set():
+                raise ChatExecutionCancelled()
             streamed_prefix = response
             if socket_id:
                 emit(
@@ -192,6 +230,8 @@ async def handle_streaming_response(
                     user_input,
                     final_resp["answer"],
                 )
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ChatExecutionCancelled()
                 final_resp = redact_nested(
                     {key: value for key, value in final_resp.items() if key != "answer"},
                     redactor,
@@ -454,16 +494,45 @@ def _prepare_chat_history(chat_manager,
 @setup_route
 def get_answer(current_user, chat_id):
     """Endpoint to invoke the conversation chain."""
+    key = (str(current_user.email), chat_id)
+    cancel_event = Event()
+    with _active_chat_cancellations_lock:
+        if key in _active_chat_cancellations:
+            return create_error_response("A response is already running for this chat.", 409)
+        _active_chat_cancellations[key] = cancel_event
+
     try:
         result = asyncio.run(
-            _handle_chat_interaction(chat_id, current_user, request.get_json())
+            _handle_chat_interaction(
+                chat_id,
+                current_user,
+                request.get_json(),
+                cancel_event,
+            )
         )
         return result
+    except ChatExecutionCancelled:
+        return jsonify({"cancelled": True}), 200
     except Exception as e:
         if "ResponsibleAIPolicyViolation" in str(e):
             logger.warning("Harmful content detected!")
             return create_error_response("Harmful content detected in your prompt. Please modify it and retry.", 403)
         return create_error_response(f"Failed to get answer: {e}")
+    finally:
+        with _active_chat_cancellations_lock:
+            if _active_chat_cancellations.get(key) is cancel_event:
+                del _active_chat_cancellations[key]
+
+
+@chat_router.route("/general/v0/chats/<chat_id>/cancel", methods=["POST"])
+@setup_route
+def cancel_chat_answer(current_user, chat_id):
+    key = (str(current_user.email), chat_id)
+    with _active_chat_cancellations_lock:
+        cancel_event = _active_chat_cancellations.get(key)
+        if cancel_event is not None:
+            cancel_event.set()
+    return response_encoder.encode({"cancelled": cancel_event is not None})
 
 
 @chat_router.route(
@@ -502,17 +571,22 @@ def resolve_chat_approval(current_user, chat_id, approval_id):
 @trace_chat_turn
 async def _handle_chat_interaction(chat_id: str,
                                    current_user: User,
-                                   request_data: Dict[str, Any]):
+                                   request_data: Dict[str, Any],
+                                   cancel_event: Optional[Event] = None):
     """
     Main handler for chat interactions. Orchestrates validation, setup, and response generation.
     Uses services from the request global `g`.
     """
     try:
+        request_data = dict(request_data or {})
+        request_data.pop("doc_search", None)
+        request_data.pop("web_search", None)
         req = ChatInteractionRequest(**request_data)
 
         if not req.user_question:
             return create_error_response("'user_question' is required.", 400)
         validate_workspace_files(req.workspace_files)
+        decode_chat_attachments(req.uploaded_files)
         if req.workflow not in {
             "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
             "AllForOne", "General", "DeepResearch",
@@ -541,13 +615,22 @@ async def _handle_chat_interaction(chat_id: str,
                               selected_model_name=custom_name,
                               selected_provider=provider)
 
+        doc_search_allowed = (
+            await default_opa_enforcer.check_permission(current_user, "tool:doc_search")
+        ).allowed
+        web_search_allowed = (
+            await default_opa_enforcer.check_permission(current_user, "tool:web_search")
+        ).allowed
+
         # Get Language Model
         llm = model_manager.get_model(model_config)
+        vision_llm = model_manager.get_agent_vision_model()
 
         # Prepare Chat Context
         chat_manager = main_agent.get_new_chat_manager()
-        user_message = chat_manager.chat_history_manager._create_user_message(user_query=req.user_question,
-                                                                              selected_docs=req.selected_documents)
+        user_message = chat_manager.chat_history_manager._create_user_message(
+            user_query=req.user_question
+        )
         conversation = g.chat_manager.get(user_email=str(current_user.email), chat_id=chat_id)
         conversation = redact_nested(conversation, redactor)
 
@@ -567,13 +650,10 @@ async def _handle_chat_interaction(chat_id: str,
             "chat_history": chat_history,
             "provider": provider,
             "user_roles": current_user.groups,
-            "doc_search": req.doc_search,
-            "web_search": req.web_search,
+            "doc_search": doc_search_allowed,
+            "web_search": web_search_allowed,
             "internal_knowledge": req.internal_knowledge,
             "selected_language": req.selected_language,
-            "selected_documents": req.selected_documents,
-            "selected_page_numbers": req.selected_page_numbers,
-            "selected_chunk_numbers": req.selected_chunk_numbers,
             "prev_answer": ChatMessage(role="assistant",
                                        content=req.assistant_answer["content"],
                                        additional_kwargs={"sources": req.assistant_answer["sources"]}) if req.assistant_answer else None,
@@ -581,6 +661,8 @@ async def _handle_chat_interaction(chat_id: str,
             "provided_sources": [],  # provided_sources,
             "approval_id": req.approval_id,
             "workspace_files": req.workspace_files or {},
+            "uploaded_files": req.uploaded_files,
+            "vision_llm": vision_llm,
         }
 
         # Generate Answer
@@ -594,6 +676,7 @@ async def _handle_chat_interaction(chat_id: str,
             guardrails,
             req.workflow,
             req.user_question,
+            cancel_event,
         )
 
     except HITLApprovalRequired as e:
@@ -609,6 +692,8 @@ async def _handle_chat_interaction(chat_id: str,
     except GuardrailViolation as e:
         logger.warning(f"Guardrail blocked chat {chat_id} at {e.stage}.")
         return create_error_response("The request was blocked by the content safety policy.", 403)
+    except ChatExecutionCancelled:
+        raise
     except (PermissionError, ValueError) as e:
         logger.warning(f"Access denied for user {current_user.email}: {e}")
         return create_error_response(str(e), 400)

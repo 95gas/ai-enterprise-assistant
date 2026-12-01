@@ -96,13 +96,12 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
   - `client.py`: Typed internal HTTP client used by the Gateway and sibling services to validate tokens.
 
 ### 3. Chat & Multi-Agent Service (`server/src/services/chat/`)
-- **Role**: Conversational state management, tool selection, scoped search, LaTeX report generation, and streaming response orchestration.
+- **Role**: Conversational state management, intent routing to focused specialists, scoped search, file reading, Markdown/code generation, and final-answer streaming.
 - **Key Modules**:
   - `chat_manager.py` & `chat_history.py`: Conversation lifecycle, message persistence, and context window trimming.
   - `qa_manager.py`: Coordinates Q&A turns between user queries, guardrails, RAG retrieval, and specialized agents.
-  - `agents/`: Specialized autonomous/semi-autonomous agents (`chat`, `research`, `answer`, `notes`, `report`, `ticket`, `usersupport`).
-  - `workflows/`: Structured multi-step reasoning flows (`base.py`, `focus.py`, `example_questions.py`).
-  - `mcp_tools.py`: Model Context Protocol tool registry and execution sandbox.
+  - `agents/orchestrator.py`: Intent router, web/document/file/Markdown/code specialists, and mandatory final answer synthesis.
+  - `workflows/base.py`: Shared retrieval, model, and streaming primitives used by the orchestrator.
   - `temporal.py`: Dispatches long-running or asynchronous chat workflows to Temporal.
 
 ### 4. Hybrid RAG Service (`server/src/services/rag/`)

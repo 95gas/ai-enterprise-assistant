@@ -1,5 +1,4 @@
-import chatCompletion, { newChat, saveChatWithMessages } from "@/api/chat"
-import { getDocuments } from "@/api/document"
+import chatCompletion, { cancelChatAnswer, newChat, saveChatWithMessages } from "@/api/chat"
 import AgentActionRow from "@/components/sections/AgentActionRow"
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
@@ -10,7 +9,6 @@ import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Toggle } from "@/components/ui/toggle"
 import useSocket from "@/lib/hooks/useSocket"
-import { Document } from "@/lib/types/Document"
 import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
@@ -61,14 +59,8 @@ function AskPage() {
     }
   }, [searchParams, setSearchParams])
   const mode = workflowToMode(workflow)
-  const [selectedDocuments, setSelectedDocuments] = useState<Document[]>([])
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
-  const [docSearch, setDocSearch] = useState(false)
-  const [webSearch, setWebSearch] = useState(user?.permissions.web_search ?? false)
-
-  useEffect(() => {
-    setWebSearch(user?.permissions.web_search ?? false)
-  }, [user?.permissions.web_search])
+  const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -89,6 +81,8 @@ function AskPage() {
   const [messages, setMessages] = useState<Message[]>([])
   const [chat, setChat] = useState<Chat | undefined>(undefined)
   const [loading, setLoading] = useState<boolean>(false)
+  const [stopping, setStopping] = useState<boolean>(false)
+  const activeRequest = useRef<AbortController | null>(null)
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
@@ -139,93 +133,120 @@ function AskPage() {
   ) => {
     let tmpChat = chat
     setLoading(true)
+    const controller = new AbortController()
+    activeRequest.current = controller
 
-    if (tmpChat === undefined) {
-      const req = await newChat(null)
-      if (req.ok) {
-        tmpChat = await req.json()
-        setChat(tmpChat)
+    try {
+      if (tmpChat === undefined) {
+        const req = await newChat(null)
+        if (controller.signal.aborted) {
+          if (activeRequest.current === controller) activeRequest.current = null
+          setLoading(false)
+          return
+        }
+        if (req.ok) {
+          tmpChat = await req.json() as Chat
+          setChat(tmpChat)
+        }
       }
-    }
 
-    if (tmpChat) {
-      chatCompletion(
-        tmpChat.id,
-        "chat",
-        userMessage,
-        workflow,
-        docSearch,
-        webSearch,
-        true,
-        oldMessages.length,
-        [],
-        [],
-        null,
-        tmpChat.name,
-        socket.id,
-        workspaceFiles,
-      ).then((res) => {
-        const updatedMessages: Message[] = [
-          ...oldMessages,
+      if (tmpChat && !controller.signal.aborted) {
+        const chatForRequest = tmpChat
+        chatCompletion(
+          chatForRequest.id,
+          "chat",
           userMessage,
-          {
-            role: MessageRole.Assistant,
-            content: res.answer,
-            sources: res.sources,
-            metadata: res.metadata
-          }
-        ]
-      
-        setMessages(updatedMessages)
-        setLatestAssistantMessage(undefined)
-        setLatestUserMessage(undefined)
-        // Phase 44 round-3 (EW-44.6) — clear the in-flight chip-row
-        // when the closing envelope lands (same logic as
-        // `ChatPage.tsx`). `metadata.actions` on the persisted
-        // message is the durable forensic-replay surface.
-        setAgentActions([])
-        // Phase 44 round-4 (EW-44.16) — refresh the sidebar's
-        // "Recent chats" list so a freshly-created chat's
-        // backend-assigned name (from the chat-name BG task)
-        // replaces the placeholder "New chat" in the React
-        // sidebar. 3 s gives the BG task time to write; the
-        // revalidator skips if it's already in flight.
-        setTimeout(() => revalidator.revalidate(), 3000)
+          workflow,
+          true,
+          oldMessages.length,
+          null,
+          chatForRequest.name,
+          socket.id,
+          workspaceFiles,
+          uploadedFiles,
+          controller.signal,
+        ).then((res) => {
+          if (controller.signal.aborted) return
+          const updatedMessages: Message[] = [
+            ...oldMessages,
+            userMessage,
+            {
+              role: MessageRole.Assistant,
+              content: res.answer,
+              sources: res.sources,
+              metadata: res.metadata
+            }
+          ]
 
-        let updatedSelectedModel = selectedModel
-        const updatedModels = models.map(model => {
-          if (model.model === selectedModel?.model && model.provider === selectedModel.provider) {
-            updatedSelectedModel = {
-              ...model,
-              tot_tokens: model.tot_tokens + res.metadata.input_tokens + res.metadata.output_tokens,
-              tot_tokens_timeframe: model.tot_tokens_timeframe + res.metadata.input_tokens + res.metadata.output_tokens
+          setMessages(updatedMessages)
+          setLatestAssistantMessage(undefined)
+          setLatestUserMessage(undefined)
+          setAgentActions([])
+          setTimeout(() => revalidator.revalidate(), 3000)
+
+          let updatedSelectedModel = selectedModel
+          const updatedModels = models.map(model => {
+            if (model.model === selectedModel?.model && model.provider === selectedModel.provider) {
+              updatedSelectedModel = {
+                ...model,
+                tot_tokens: model.tot_tokens + res.metadata.input_tokens + res.metadata.output_tokens,
+                tot_tokens_timeframe: model.tot_tokens_timeframe + res.metadata.input_tokens + res.metadata.output_tokens
+              }
+
+              return updatedSelectedModel
             }
 
-            return updatedSelectedModel
+            return model
+          })
+
+          setModels(updatedModels)
+          const defaultModel = updatedModels[0]
+          setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
+          if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || updatedModels.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
+            setTokensBlock(true)
           }
 
-          return model
+          saveChatWithMessages(chatForRequest.id, updatedMessages)
+          if (chatForRequest.name === null && res.metadata.chat_name) {
+            setChat({...chatForRequest, name: res.metadata.chat_name})
+          }
+        }).catch((error) => {
+          if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
+            return
+          }
+          setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
+          console.log("Something went wrong: ", error)
+        }).finally(() => {
+          if (activeRequest.current === controller) activeRequest.current = null
+          setLoading(false)
         })
-
-        setModels(updatedModels)
-        const defaultModel = updatedModels[0]
-        setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
-        if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || updatedModels.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
-          setTokensBlock(true)
-        }
-
-        if (tmpChat.name === null && res.metadata.chat_name) {
-          saveChatWithMessages(tmpChat.id, updatedMessages)
-          setChat({...tmpChat, name: res.metadata.chat_name})
-        } else {
-          saveChatWithMessages(tmpChat.id, updatedMessages)
-        }
-      }).catch((error) => {
-        setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
-        console.log("Something went wrong: ", error)
-      }).finally(() => {
+      } else {
+        if (activeRequest.current === controller) activeRequest.current = null
         setLoading(false)
-      })
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
+        console.error("Something went wrong:", error)
+      }
+      if (activeRequest.current === controller) activeRequest.current = null
+      setLoading(false)
+    }
+  }
+
+  const onStop = async () => {
+    const controller = activeRequest.current
+    if (!controller || stopping) return
+    setStopping(true)
+    const cancellation = chat?.id ? cancelChatAnswer(chat.id) : Promise.resolve()
+    controller.abort()
+    try {
+      await cancellation
+    } catch (error) {
+      console.error("Unable to stop the response:", error)
+      window.alert(t`Unable to stop the response on the server. It may continue running.`)
+    } finally {
+      setStopping(false)
     }
   }
 
@@ -238,7 +259,7 @@ function AskPage() {
 
     const oldMessages = messages
 
-    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion, documents: selectedDocuments}, workflow)
+    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion}, workflow)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -265,12 +286,12 @@ function AskPage() {
               <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage, documents: selectedDocuments}} />}
+                {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage}} />}
                 {/* Phase 44 / UC-23 — in-flight agent-action chips above the streaming assistant bubble. */}
                 {(loading || agentActions.length > 0) && (
                   <AgentActionRow
                     frames={agentActions}
-                    loading={loading}
+                    loading={loading || stopping}
                     streamingText={latestAssistantMessage}
                     chatId={chat?.id}
                   />
@@ -284,13 +305,11 @@ function AskPage() {
               message={message}
               setMessage={setMessage}
               selectedModel={selectedModel}
-              workflow={workflow}
-              selectedDocuments={selectedDocuments} setSelectedDocuments={setSelectedDocuments}
               workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
-              docSearch={docSearch} setDocSearch={setDocSearch}
-              webSearch={webSearch} setWebSearch={setWebSearch}
+              uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
               loading={loading}
               onSend={onSend}
+              onStop={onStop}
             />
           </ScrollArea>
           {openDocuments && <ChatDocuments messages={messages} openDocument={openDocument} setOpenDocument={setOpenDocument} initialReferenceId={initialReferenceId}/>}
@@ -349,11 +368,10 @@ const AskRoute: Route = {
   element: <AskPage />,
   loader: async () => {
     const chatWithMessages = new Promise((res) => res({messages: []}))
-    const documents = getDocuments()
     const chats = getChats()
     const models = getModels()
 
-    return defer({ chats, chatWithMessages, documents, models })
+    return defer({ chats, chatWithMessages, models })
   },
   handle: {
     getPageName: () => import.meta.env.VITE_NAME,

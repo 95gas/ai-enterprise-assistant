@@ -9,7 +9,7 @@ from llama_index.llms.ollama import Ollama
 from src.services.chat.workflows.base import BaseWorkflow, StreamingEvent
 from src.services.chat.schema import AgentProgress, Metadata, Response
 from src.common.connectors.neo4j.manager import Neo4jDBManager
-from src.services.chat.agents.tool_agent import ToolAgent
+from src.services.chat.agents.orchestrator import OrchestratorAgent
 from src.common.connectors.postgres.base import PostgresManager
 from src.services.rag.retriever import CustomRetriever
 from src.common.logging.logger import DebugLogger
@@ -40,11 +40,8 @@ class QAManager:
     def get_retriever(self,
                       llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
                       groups: Optional[list[str]] = None,
-                      selected_documents: Optional[List[Dict[str, int]]] = None,
-                      selected_chunk_numbers: Optional[list[int]] = None,
-                      selected_page_numbers: Optional[list[int]] = None
                       ) -> CustomRetriever:
-        """ Set up the retriever limiting its scope by groups and selected documents. """
+        """Set up the retriever, restricting results to the user's groups."""
         retriever = CustomRetriever(
             database_manager=self.db_manager_neo4j,
             graph_store=self.graph_rag.get_graph_store(),
@@ -53,13 +50,6 @@ class QAManager:
             user=self.user
         )
         retriever.set_groups(groups)
-        if selected_documents:
-            selected_documents = [file["filename"] for file in selected_documents]
-            retriever.set_selected_documents(selected_documents)
-        if selected_chunk_numbers:
-            retriever.set_selected_chunk_numbers(selected_chunk_numbers)
-        if selected_page_numbers:
-            retriever.set_selected_page_numbers(selected_page_numbers)
         return retriever
     
 
@@ -79,16 +69,14 @@ class QAManager:
         :param helper_llm: backup llm
         :param chat_history: the chat history
         :param groups: list of user's groups (groups)
-        :param selected_documents: the selected documents within which to search
         :param generate_chat_name: if a chat name should be generated.
         :return: the response to the query by the agent
         """
         try:
-            retriever = self.get_retriever(llm=llm,
-                                           groups=req_info.get("user_roles", []),
-                                           selected_documents=req_info.get("selected_documents", []),
-                                           selected_page_numbers=req_info.get("selected_page_numbers", []),
-                                           selected_chunk_numbers=req_info.get("selected_chunk_numbers", []))
+            retriever = self.get_retriever(
+                llm=llm,
+                groups=req_info.get("user_roles", []),
+            )
 
             workflow_name = req_info["workflow"]
             self.logger.info("Selecting the workflow...")
@@ -102,6 +90,7 @@ class QAManager:
                 "db_manager": self.db_manager,
                 "provider": req_info["provider"],
                 "user": self.user,
+                "vision_llm": req_info.get("vision_llm"),
             }
             supported_workflows = {
                 "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
@@ -110,7 +99,7 @@ class QAManager:
             if workflow_name not in supported_workflows:
                 self.logger.error(f"Unknown workflow type: {req_info['workflow']}")
                 raise NotImplementedError(f"Unknown workflow type: {workflow_name}")
-            w = ToolAgent(**workflow_options)
+            w = OrchestratorAgent(**workflow_options)
 
             async for result in self.run_workflow(workflow=w,
                                                   req_info=req_info,
@@ -129,7 +118,7 @@ class QAManager:
 
         handler = workflow.run(chat_history=req_info.get("chat_history"),
                                doc_search=req_info.get("doc_search"),
-                               web_search=req_info.get("web_search"), # TODO Passed by FE
+                               web_search=req_info.get("web_search"),
                                internal_knowledge=req_info.get("internal_knowledge"), # TODO Passed by FE
                                prev_answer=req_info.get("prev_answer"),
                                generate_chat_name=req_info.get("generate_chat_name"),
@@ -137,6 +126,7 @@ class QAManager:
                                provided_sources=req_info.get("provided_sources", []),
                                approval_id=req_info.get("approval_id"),
                                workspace_files=req_info.get("workspace_files", {}),
+                               uploaded_files=req_info.get("uploaded_files", []),
                                )
         async for ev in handler.stream_events():
             if isinstance(ev, StreamingEvent):

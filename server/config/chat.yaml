@@ -1,1 +1,93 @@
 CHAT_HISTORY_BUFFER_SIZE: 8192
+WEB_SEARCH_TOP_PAGES: 3
+CHAT_ATTACHMENT_MAX_FILES: 5
+CHAT_ATTACHMENT_MAX_FILE_BYTES: 10000000
+CHAT_ATTACHMENT_MAX_TOTAL_BYTES: 20000000
+CHAT_ATTACHMENT_MAX_PDF_PAGES: 20
+llm_intent:
+  model_name: "openrouter:openai/gpt-6-luna"
+  provider: null
+  temperature: 0.0
+  max_tokens: 1500
+  reasoning_enabled: true
+  reasoning_effort: "low"
+
+pipeline:
+  llm_default:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.0
+    max_tokens: 1500
+  llm_router:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.0
+    max_tokens: 500
+  llm_postgres:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.0
+    max_tokens: 10000
+    request_limit: 15
+    max_retries: 3
+  llm_graph:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.0
+    max_tokens: 10000
+    request_limit: 15
+    max_retries: 3
+  llm_vector:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.0
+    max_tokens: 10000
+    request_limit: 15
+    max_retries: 3
+  llm_synthesis:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.1
+    max_tokens: 10000
+  llm_vision:
+    model_name: "openrouter:openai/gpt-6-luna"
+    temperature: 0.1
+    max_tokens: 10000
+  llm_image_generation:
+    model_name: "openrouter:recraft/recraft-v4.1-flash-v2:free"
+    temperature: 0.4
+    max_tokens: 1024
+  multimodal:
+    enabled: true
+    download_images: true
+    enable_postgres_image_fallback: true
+    openrouter_base_url: "https://openrouter.ai/api/v1/chat/completions"
+    max_retrieved_images: 4
+    max_reference_images_for_generation: 2
+    max_image_dimension: 1024
+    jpeg_quality: 85
+    download_timeout_seconds: 15.0
+    generation_timeout_seconds: 60.0
+    generated_images_dir: "output/rag/generated_images"
+
+llama_guard:
+  enabled: true
+  model_name: "openrouter:meta-llama/llama-guard-4-12b"
+  check_input: true
+  check_output: true
+  temperature: 0.0
+  max_tokens: 100
+  system_prompt: |
+    You are a content safety classifier. Determine whether the user input or model output is safe or unsafe according to standard AI safety policies.
+
+    Output format:
+    If safe, respond ONLY with 'safe'.
+    If unsafe, respond with 'unsafe' on the first line, followed by the specific category code (e.g. S1, S2, S13) on the second line.
+  category_map:
+    S1: "Violent Crimes"
+    S2: "Non-Violent Crimes"
+    S3: "Sex Crimes"
+    S4: "Child Sexual Exploitation and Abuse"
+    S5: "Defamation"
+    S6: "Specialized Advice (Medical/Legal/Financial)"
+    S7: "Privacy & Personally Identifiable Information"
+    S8: "Intellectual Property Violation"
+    S9: "Indiscriminate Weapons (CBRN)"
+    S10: "Hate Speech"
+    S11: "Suicide & Self-Harm"
+    S12: "Sexual Content"
+    S13: "Cyberattacks & Malware"

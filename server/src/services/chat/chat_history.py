@@ -33,15 +33,8 @@ class ChatHistoryManager:
         self.logger.success("ChatHistoryManager initialized successfully.")
 
 
-    def _create_user_message(self, user_query: str, **kwargs) -> ChatMessage:
-        add_kwargs = dict()
-        selected_documents = kwargs.get("selected_documents", None)
-        if selected_documents:
-            if isinstance(selected_documents, list):
-                add_kwargs["documents"] = selected_documents
-            else:
-                raise TypeError("selected_documents must be a list of strings")
-        return ChatMessage(content=user_query, role=MessageRole.USER, additional_kwargs=add_kwargs)
+    def _create_user_message(self, user_query: str) -> ChatMessage:
+        return ChatMessage(content=user_query, role=MessageRole.USER)
 
 
     def set_history(self, messages: Optional[List[ChatMessage]]) -> None:
@@ -71,7 +64,7 @@ class ChatHistoryManager:
     def initialize_history(self, messages: List[Dict[str, Any]] | List[ChatMessage] = []) -> None:
         """
         Initializes the chat history with a given list of messages.
-        :param messages: A list of message dictionaries with keys 'role', 'content', and optionally 'sources' or 'documents'.
+        :param messages: A list of message dictionaries with keys 'role', 'content', and optionally 'sources'.
         """
         self.logger.info("Initializing chat history...")
         tokenizer = TokenCounter(logger=DebugLogger(user=self.logger.user, 

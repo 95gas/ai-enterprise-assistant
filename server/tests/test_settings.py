@@ -29,6 +29,15 @@ def test_pipeline_yaml_files_populate_typed_settings():
     # The local Hugging Face demo models remain available as an alternative.
     assert models.providers["huggingface"]["demo_embedder"]["embedding_dimensions"] == 384
     assert settings.s3.url == "http://localhost:8333"
+    assert settings.pipeline.llm_for("postgres").request_limit == 15
+    assert settings.pipeline.llm_for("postgres").max_retries == 3
+    assert settings.pipeline.llm_for("synthesis").temperature == 0.1
+    assert settings.pipeline.llm_for("router").max_tokens == 500
+    assert settings.pipeline.multimodal.max_retrieved_images == 4
+    assert settings.llama_guard.enabled is True
+    assert settings.llama_guard.check_input is True
+    assert settings.llama_guard.check_output is True
+    assert settings.llama_guard.model_name == "openrouter:meta-llama/llama-guard-4-12b"
 
 
 def test_environment_values_override_pipeline_yaml(monkeypatch):

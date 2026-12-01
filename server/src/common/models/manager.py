@@ -219,6 +219,8 @@ class ModelManager:
             model_name: str,
             context_window: Optional[int] = None,
             temperature: Optional[float] = None,
+            max_tokens: Optional[int] = None,
+            additional_kwargs: Optional[Dict[str, Any]] = None,
             max_retries: Optional[int] = None,
             timeout: Optional[int] = None,
     ) -> OpenRouterLLM:
@@ -231,10 +233,44 @@ class ModelManager:
             api_key=api_key,
             api_base=config.api_base,
             temperature=temperature if temperature is not None else 0.0,
+            max_tokens=max_tokens,
+            additional_kwargs=additional_kwargs or {},
             context_window=context_window or 4096,
             max_retries=max_retries if max_retries is not None else 0,
             timeout=timeout if timeout is not None else 360,
             default_headers=self._openrouter_headers() or None,
+        )
+
+    def get_agent_vision_model(self) -> OpenRouterLLM:
+        """Create the image-reading model using the configured agent LLM settings."""
+        config = settings.llm_intent
+        model_name = config.model_name
+        provider = config.provider
+        if ":" in model_name:
+            model_provider, model_name = model_name.split(":", 1)
+            provider = provider or model_provider
+        if (provider or "").lower() != "openrouter":
+            raise ValueError("The configured image-reading model must use OpenRouter.")
+
+        model_config = next(
+            (
+                item
+                for item in self.models_configs.get("openrouter", {}).values()
+                if item.get("actual_model_name") == model_name
+            ),
+            {},
+        )
+        reasoning = (
+            {"effort": config.reasoning_effort}
+            if config.reasoning_enabled and config.reasoning_effort
+            else {"enabled": config.reasoning_enabled}
+        )
+        return self.openrouter_llm(
+            model_name=model_name,
+            context_window=model_config.get("context_window"),
+            temperature=config.temperature,
+            max_tokens=config.max_tokens,
+            additional_kwargs={"reasoning": reasoning},
         )
 
     def huggingface_llm(

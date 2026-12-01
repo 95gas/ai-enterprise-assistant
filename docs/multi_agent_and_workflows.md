@@ -1,22 +1,31 @@
 # Chat Agent and Tools
 
-The chat service uses one PydanticAI agent (`server/src/services/chat/agents/tool_agent.py`) for every chat turn. The model chooses among the capabilities enabled for that request rather than routing work through specialist agents.
+Each chat turn runs through an orchestrator in `server/src/services/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
 
-## Available capabilities
+## Orchestrator and specialists
 
-- **Document retrieval** calls the existing retriever with the signed-in user's groups and selected document, page, and chunk filters. It is available only when document search is enabled for the request.
-- **Web search** retrieves public web results and excerpts. It is available only when web search is enabled.
-- **Markdown and LaTeX files** writes `.md` documents and complete `.tex` reports into the current chat's storage directory. The chat UI previews Markdown, shows LaTeX source, and provides authenticated downloads for the chat owner.
-- **Code writing and testing** accepts Python, JavaScript, or TypeScript source and optional project files. Every run requires explicit user approval, regardless of automatic-approval settings, and executes in the separate `code-runner` container, with no network, host/repository mounts, or application credentials. Workspaces are temporary; Python uses pytest, JavaScript uses Node's test runner, and TypeScript uses `tsx`.
+- **Intent router** selects web search, authorized document retrieval, uploaded-file reading, Markdown creation, and/or code generation. Search actions are filtered against the server's OPA decision for the current user.
+- **Web researcher** searches the web, summarizes up to `WEB_SEARCH_TOP_PAGES` results, and retains citations to the returned pages.
+- **Document researcher** searches the existing group-scoped retriever, then summarizes relevant passages. The chat UI does not offer per-turn document selection; access remains policy- and group-enforced.
+- **File reader** extracts text from PDF, TXT, CSV, XLS, and XLSX files, and uses the configured vision-capable chat model to describe uploaded raster images. It summarizes the extracted content and cites the uploaded files.
+- **Markdown writer** creates a `.md` file in the current chat's storage directory and adds a preview link to the response.
+- **Code specialist** generates or reviews Python, JavaScript, or TypeScript. When the request asks to run or test code, the user must explicitly approve that exact workspace before it runs.
+- **Answer synthesizer** returns a direct answer, incorporating specialist findings and their citations. If the model returns no text, the orchestrator falls back to the specialist summaries instead of silently returning only sources.
 
-The workspace tool accepts only supplied text files (up to 100 files and 1 MB total). It does not read or modify the user's local repository. Code execution is bounded by a 20-second process timeout, CPU/memory/file limits, and a 64-process container limit.
+## Configuration and uploads
+
+`server/config/chat.yaml` sets `llm_intent`, used by every agent for its model, provider, temperature, token limit, and reasoning configuration. It also sets `WEB_SEARCH_TOP_PAGES` (default `3`) and upload bounds: up to five files, 10 MB per file, 20 MB total, and 20 pages per PDF. Independent retrieval, file-reading, and code-generation specialists run concurrently; code waits for uploaded-file findings when those are needed, and execution requests wait for approval. Markdown creation waits for specialist findings, and answer synthesis runs last. The supported uploaded formats are PDF, TXT, CSV, XLS, XLSX, PNG, JPG/JPEG, WEBP, and BMP. Uploaded content is treated as untrusted data, extracted content is bounded before summarization, and code execution only receives validated text workspace files.
+
+The web and document actions are granted by `server/config/opa/rbac.rego`: `web-search-enabled` grants web search, `document-search-enabled` grants document search, and `demo-full-access` grants both. The local fallback policy mirrors these rules. Document visibility remains enforced by the retriever and the user's groups.
 
 ## Progress and approvals
 
-The UI receives concise tool lifecycle and progress summaries. These are not private chain-of-thought. A code tool call pauses for approval; after approval, the app retries the turn and the backend verifies the approved code/workspace hash before execution.
+The UI receives concise status updates for intent routing, specialist work, and final answer generation. These updates describe observable work and do not expose private chain-of-thought. The final answer itself streams as cumulative text from the tool-free synthesizer.
+
+Every code run requires explicit user approval, regardless of automatic-approval settings. Approved code executes in the separate `code-runner` container, with no network, host/repository mounts, or application credentials. Workspaces are temporary; Python uses pytest, JavaScript uses Node's test runner, and TypeScript uses `tsx`.
 
 ## Running the sandbox
 
 The Docker Compose stack builds and starts `code-runner` automatically. It uses a private shared job volume for requests/results and runs with `network_mode: none`, a read-only root filesystem, dropped Linux capabilities except those required for the worker to drop privileges for child processes, and explicit resource limits. Do not mount host files or credentials into the runner.
 
-Old workflow names are accepted as compatibility aliases but now use the same tool-enabled agent. Notes, ticketing, specialist-agent routing, MCP tool registration, and the separate follow-up-question workflow have been removed.
+Legacy workflow names remain accepted at the API boundary for compatibility, but all chat turns use the same orchestrator and specialist set. The former one-agent tool-selection implementation and LaTeX report capability have been removed.

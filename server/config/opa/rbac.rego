@@ -15,6 +15,19 @@ allow if {
     input.user.email != ""
 }
 
+# Tool access is granted by policy groups, not by client-supplied flags.
+allow if {
+    input.action == "tool:web_search"
+    some group in input.user.groups
+    group in {"web-search-enabled", "demo-full-access"}
+}
+
+allow if {
+    input.action == "tool:doc_search"
+    some group in input.user.groups
+    group in {"document-search-enabled", "demo-full-access"}
+}
+
 # Document upload actions
 allow if {
     input.action == "document:upload_common"

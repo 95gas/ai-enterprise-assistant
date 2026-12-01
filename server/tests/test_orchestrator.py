@@ -1,0 +1,608 @@
+import asyncio
+import base64
+import io
+import json
+from types import SimpleNamespace
+
+import openpyxl
+import pytest
+from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.models.test import TestModel
+
+from src.common.models.pydantic_ai_adapter import (
+    OpenRouterPydanticAIModel,
+    build_pydantic_ai_model,
+    to_pydantic_ai_messages,
+)
+from src.common.models.manager import ModelManager
+from src.services.chat import code_sandbox
+from src.services.chat.agents.orchestrator import OrchestratorAgent
+import src.services.chat.agents.orchestrator as orchestrator
+import src.services.chat.attachments as attachments
+from src.services.chat.hitl import HITLApprovalRequired, HITLGate
+from src.services.chat.schema import Source
+
+
+class DummyDBManager:
+    pass
+
+
+def create_agent(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "src.services.chat.workflows.base.STORAGE_CHATS",
+        tmp_path,
+    )
+    return OrchestratorAgent(
+        llm=TestModel(),
+        helper_llm=TestModel(),
+        provider="openai",
+        db_manager=DummyDBManager(),
+        chat_id="chat-test",
+        user="alice@example.test",
+    )
+
+
+def test_pydantic_ai_adapter_preserves_model_and_converts_messages():
+    model = TestModel()
+    assert build_pydantic_ai_model(model) is model
+
+    messages = to_pydantic_ai_messages([
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello"},
+    ])
+    assert len(messages) == 2
+
+
+def test_openrouter_adapter_forwards_reasoning_body(monkeypatch):
+    model = OpenRouterPydanticAIModel(
+        "openrouter/free",
+        base_url="https://openrouter.ai/api/v1",
+        api_key="test-key",
+    )
+    captured = {}
+    response = object()
+
+    async def fake_create(**kwargs):
+        captured.update(kwargs)
+        return response
+
+    monkeypatch.setattr(model.client.chat.completions, "create", fake_create)
+    result = asyncio.run(model._completions_create(
+        [ModelRequest(parts=[UserPromptPart("hello")])],
+        False,
+        {
+            "temperature": 0.0,
+            "max_tokens": 1500,
+            "extra_body": {"reasoning": {"effort": "low"}},
+        },
+        ModelRequestParameters(function_tools=[], allow_text_result=True, result_tools=[]),
+    ))
+
+    assert result is response
+    assert captured["extra_body"] == {"reasoning": {"effort": "low"}}
+    assert captured["max_tokens"] == 1500
+
+
+def test_subagents_use_the_configured_intent_model_and_settings(
+    tmp_path, monkeypatch
+):
+    workflow = create_agent(tmp_path, monkeypatch)
+    captured = {}
+
+    class FakeAgent:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(
+        orchestrator,
+        "build_pydantic_ai_model",
+        lambda llm, provider, model_name: (llm, provider, model_name),
+    )
+
+    workflow._build_agent(name="ConfiguredAgent")
+
+    config = orchestrator.settings.llm_intent
+    assert captured["model"] == (
+        workflow._llm,
+        "openrouter",
+        "openrouter/free",
+    )
+    assert captured["model_settings"] == {
+        "temperature": config.temperature,
+        "max_tokens": config.max_tokens,
+        "extra_body": {
+            "usage": {"include": True},
+            "reasoning": {"effort": "low"},
+        },
+    }
+
+
+def test_image_reader_uses_the_configured_intent_model(monkeypatch):
+    manager = object.__new__(ModelManager)
+    manager.models_configs = {
+        "openrouter": {
+            "free_chat": {
+                "actual_model_name": "openrouter/free",
+                "context_window": 200000,
+            }
+        }
+    }
+    captured = {}
+    monkeypatch.setattr(
+        manager,
+        "openrouter_llm",
+        lambda **kwargs: captured.update(kwargs) or object(),
+    )
+
+    manager.get_agent_vision_model()
+
+    assert captured == {
+        "model_name": "openrouter/free",
+        "context_window": 200000,
+        "temperature": 0.0,
+        "max_tokens": 1500,
+        "additional_kwargs": {"reasoning": {"effort": "low"}},
+    }
+
+
+def test_workspace_validation_rejects_traversal_and_bounds_code():
+    assert code_sandbox.validate_workspace("python", "print('ok')") == {
+        "main.py": "print('ok')"
+    }
+
+    with pytest.raises(ValueError, match="Invalid workspace path"):
+        code_sandbox.validate_workspace("python", "", {"../outside.py": "print(1)"})
+    with pytest.raises(ValueError, match="Unsupported language"):
+        code_sandbox.validate_workspace("bash", "echo unsafe")
+    with pytest.raises(ValueError, match="size limit"):
+        code_sandbox.validate_workspace(
+            "python", "x" * (code_sandbox.MAX_FILE_BYTES + 1)
+        )
+    with pytest.raises(ValueError, match="provided as a map"):
+        code_sandbox.validate_workspace_files(["main.py"])
+    with pytest.raises(ValueError, match="at most 2 files"):
+        code_sandbox.validate_workspace_files({
+            "one.py": "",
+            "two.py": "",
+            "three.py": "",
+        })
+
+
+def test_run_code_waits_for_runner_result_and_cleans_job_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODE_SANDBOX_JOBS_DIR", str(tmp_path))
+
+    async def fake_sleep(_):
+        requests = list((tmp_path / "requests").glob("*.json"))
+        assert len(requests) == 1
+        job = json.loads(requests[0].read_text(encoding="utf-8"))
+        result_path = tmp_path / "results" / f"{job['job_id']}.json"
+        result_path.write_text(json.dumps({
+            "exit_code": 0,
+            "timed_out": False,
+            "command": "python main.py",
+            "output": "ok",
+        }), encoding="utf-8")
+
+    monkeypatch.setattr(code_sandbox.asyncio, "sleep", fake_sleep)
+    result = asyncio.run(code_sandbox.run_code(language="python", code="print('ok')"))
+
+    assert "passed" in result
+    assert "ok" in result
+    assert not list((tmp_path / "requests").glob("*.json"))
+    assert not list((tmp_path / "results").glob("*.json"))
+
+
+def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+    gate = HITLGate(auto_approve=False)
+    monkeypatch.setattr(orchestrator, "default_hitl_gate", gate)
+    calls = []
+
+    class FakeAgent:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def run(self, *_args, **_kwargs):
+            return SimpleNamespace(data="```python\nprint('safe')\n```")
+
+    async def fake_run_code(**kwargs):
+        calls.append(kwargs)
+        return "Sandbox run passed."
+
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(orchestrator, "build_pydantic_ai_model", lambda *a, **k: None)
+    monkeypatch.setattr(orchestrator, "run_code", fake_run_code)
+    ctx = SimpleNamespace(write_event_to_stream=lambda _event: None)
+
+    async def invoke():
+        with pytest.raises(HITLApprovalRequired) as exc_info:
+            await workflow._generate_code(
+                ctx, "Run this Python code", [], {}, approval_id=None
+            )
+        assert calls == []
+        gate.approve(exc_info.value.approval_id)
+        return await workflow._generate_code(
+            ctx,
+            "Run this Python code",
+            [],
+            {},
+            approval_id=exc_info.value.approval_id,
+        )
+
+    result = asyncio.run(invoke())
+    assert "Sandbox run passed." in result
+    assert calls == [{
+        "language": "python",
+        "code": "",
+        "files": {"main.py": "print('safe')"},
+        "run_tests": False,
+    }]
+
+
+def test_markdown_writer_saves_a_bounded_plain_markdown_filename(
+    tmp_path, monkeypatch
+):
+    workflow = create_agent(tmp_path, monkeypatch)
+    generated_files = []
+    workflow._save_generated_file(
+        "summary.md", "# Summary\n\nGenerated content.", generated_files
+    )
+
+    assert (tmp_path / "chat-test" / "summary.md").read_text() == (
+        "# Summary\n\nGenerated content."
+    )
+    assert generated_files == ["summary.md"]
+    with pytest.raises(ValueError, match="plain .md filename"):
+        workflow._save_generated_file("../summary.md", "text", generated_files)
+
+
+def test_synthesizer_streams_the_final_cumulative_answer(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+    streamed_text = ["The answer", "The answer is 42."]
+
+    class FakeStreamResult:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def stream_text(self):
+            for text in streamed_text:
+                yield text
+
+    class FakeAgent:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_stream(self, *_args, **_kwargs):
+            return FakeStreamResult()
+
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(
+        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+    )
+    events = []
+    ctx = SimpleNamespace(write_event_to_stream=events.append)
+
+    answer = asyncio.run(workflow._synthesize(
+        ctx, "What is the answer?", [], [], []
+    ))
+
+    assert answer == streamed_text[-1]
+    assert [event.msg for event in events if event.is_answer] == streamed_text
+
+
+def test_orchestrator_returns_synthesized_answer_for_a_direct_request(
+    tmp_path, monkeypatch
+):
+    workflow = create_agent(tmp_path, monkeypatch)
+
+    class FakeStreamResult:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def stream_text(self):
+            yield "The answer is ready."
+
+    class FakeAgent:
+        def __init__(self, *, name, **_kwargs):
+            self.name = name
+
+        async def run(self, *_args, **_kwargs):
+            return SimpleNamespace(data=orchestrator.IntentPlan())
+
+        def run_stream(self, *_args, **_kwargs):
+            return FakeStreamResult()
+
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(
+        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(workflow.tokenizer, "count", lambda _text: 1)
+    monkeypatch.setattr(workflow, "save_tokens", lambda *_args, **_kwargs: None)
+    events = []
+    ctx = SimpleNamespace(write_event_to_stream=events.append)
+    ev = SimpleNamespace(
+        chat_history=[SimpleNamespace(role="user", content="Say hello")],
+    )
+
+    response = asyncio.run(workflow.run_agent(ctx, ev))
+
+    assert response.response == "The answer is ready."
+    assert any(event.msg == response.response for event in events if event.is_answer)
+
+
+def test_synthesizer_has_a_user_facing_fallback_when_model_is_blank(
+    tmp_path, monkeypatch
+):
+    workflow = create_agent(tmp_path, monkeypatch)
+
+    class FakeStreamResult:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def stream_text(self):
+            if False:
+                yield ""
+
+    class FakeAgent:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_stream(self, *_args, **_kwargs):
+            return FakeStreamResult()
+
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(
+        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+    )
+    answer = asyncio.run(workflow._synthesize(
+        SimpleNamespace(write_event_to_stream=lambda _event: None),
+        "Summarize this",
+        [],
+        [("File reader", "The document is about testing.")],
+        [],
+    ))
+
+    assert "The document is about testing." in answer
+
+
+def test_router_selects_requested_specialists_and_respects_policy(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+
+    class FakeAgent:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def run(self, *_args, **_kwargs):
+            return SimpleNamespace(data=orchestrator.IntentPlan(
+                actions=["write_markdown", "code", "document_search", "web_search"]
+            ))
+
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(
+        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+    )
+    events = []
+    ctx = SimpleNamespace(write_event_to_stream=events.append)
+    ev = SimpleNamespace(
+        web_search=False,
+        doc_search=True,
+    )
+
+    plan = asyncio.run(workflow._plan(
+        ctx, "Generate a Python script, write a markdown summary, and search the web",
+        [], [], ev,
+    ))
+
+    assert plan.actions == ["write_markdown", "code", "document_search"]
+    assert all("web_search" not in event.progress_message for event in events)
+
+
+def test_independent_specialists_run_concurrently(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+    started = set()
+    both_started = asyncio.Event()
+    captured_summaries = []
+
+    async def fake_plan(*_args):
+        return orchestrator.IntentPlan(
+            actions=["web_search", "document_search"],
+            search_query="shared query",
+        )
+
+    async def fake_specialist(name, *_args):
+        started.add(name)
+        if len(started) == 2:
+            both_started.set()
+        await asyncio.wait_for(both_started.wait(), timeout=1)
+        return f"{name} summary"
+
+    async def fake_synthesize(_ctx, _query, _history, summaries, _sources):
+        captured_summaries.extend(summaries)
+        return "Combined answer"
+
+    monkeypatch.setattr(workflow, "_plan", fake_plan)
+    monkeypatch.setattr(
+        workflow,
+        "_web_research",
+        lambda *args: fake_specialist("web", *args),
+    )
+    monkeypatch.setattr(
+        workflow,
+        "_document_research",
+        lambda *args: fake_specialist("documents", *args),
+    )
+    monkeypatch.setattr(workflow, "_synthesize", fake_synthesize)
+    monkeypatch.setattr(workflow.tokenizer, "count", lambda _text: 1)
+    monkeypatch.setattr(workflow, "save_tokens", lambda *_args, **_kwargs: None)
+
+    response = asyncio.run(asyncio.wait_for(
+        workflow.run_agent(
+            SimpleNamespace(write_event_to_stream=lambda _event: None),
+            SimpleNamespace(
+                chat_history=[SimpleNamespace(role="user", content="Find this")],
+                web_search=True,
+                doc_search=True,
+            ),
+        ),
+        timeout=1.5,
+    ))
+
+    assert response.response == "Combined answer"
+    assert started == {"web", "documents"}
+    assert captured_summaries == [
+        ("Web research", "web summary"),
+        ("Document search", "documents summary"),
+    ]
+
+
+def test_code_uses_uploaded_file_findings_before_generation(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+    calls = []
+    received_context = []
+
+    async def fake_plan(*_args):
+        return orchestrator.IntentPlan(actions=["read_files", "code"])
+
+    async def fake_read_files(*_args):
+        calls.append("files")
+        return "The CSV has columns name and score."
+
+    async def fake_generate_code(
+        _ctx, _query, _history, _workspace, _approval_id, context
+    ):
+        calls.append("code")
+        received_context.append(context)
+        return "Generated code."
+
+    async def fake_synthesize(*_args):
+        return "Answer."
+
+    monkeypatch.setattr(workflow, "_plan", fake_plan)
+    monkeypatch.setattr(workflow, "_read_files", fake_read_files)
+    monkeypatch.setattr(workflow, "_generate_code", fake_generate_code)
+    monkeypatch.setattr(workflow, "_synthesize", fake_synthesize)
+    monkeypatch.setattr(workflow.tokenizer, "count", lambda _text: 1)
+    monkeypatch.setattr(workflow, "save_tokens", lambda *_args, **_kwargs: None)
+    upload = {
+        "filename": "scores.csv",
+        "media_type": "text/csv",
+        "content_base64": base64.b64encode(b"name,score\nAda,99").decode("ascii"),
+    }
+
+    response = asyncio.run(workflow.run_agent(
+        SimpleNamespace(write_event_to_stream=lambda _event: None),
+        SimpleNamespace(
+            chat_history=[SimpleNamespace(role="user", content="Generate code")],
+            uploaded_files=[upload],
+        ),
+    ))
+
+    assert response.response == "Answer."
+    assert calls == ["files", "code"]
+    assert received_context == [
+        "Uploaded files:\nThe CSV has columns name and score."
+    ]
+
+
+def test_web_research_obeys_configured_top_page_limit(tmp_path, monkeypatch):
+    workflow = create_agent(tmp_path, monkeypatch)
+    monkeypatch.setattr(orchestrator.settings, "WEB_SEARCH_TOP_PAGES", 2)
+    search_args = []
+
+    class FakeDDGS:
+        def text(self, query, max_results):
+            search_args.append((query, max_results))
+            return [
+                {"href": f"https://example.test/{n}", "title": f"Page {n}", "body": "Evidence"}
+                for n in range(5)
+            ]
+
+    class FakeAgent:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def run(self, *_args, **_kwargs):
+            return SimpleNamespace(data="The results describe the topic. [1]")
+
+    monkeypatch.setattr(orchestrator, "DDGS", FakeDDGS)
+    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(
+        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+    )
+    state = {"sources": [], "next_reference_id": 1}
+    ctx = SimpleNamespace(write_event_to_stream=lambda _event: None)
+
+    summary = asyncio.run(workflow._web_research(ctx, "topic", state))
+
+    assert search_args == [("topic", 2)]
+    assert len(state["sources"]) == 2
+    assert summary == "The results describe the topic. [1]"
+
+
+def test_attachment_extraction_reads_csv_and_workbook():
+    csv_file = attachments.ChatAttachment(
+        "table.csv", b"name,value\nalpha,1\nbeta,2"
+    )
+    csv_result = attachments.extract_chat_attachment(csv_file)
+    assert "alpha | 1" in csv_result.text
+
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Sales"
+    sheet.append(["region", "total"])
+    sheet.append(["North", 5])
+    output = io.BytesIO()
+    workbook.save(output)
+    xlsx_file = attachments.ChatAttachment("report.xlsx", output.getvalue())
+
+    xlsx_result = attachments.extract_chat_attachment(xlsx_file)
+    assert "Sheet: Sales" in xlsx_result.text
+    assert "North | 5" in xlsx_result.text
+
+
+def test_attachment_payload_is_validated_and_decoded():
+    payload = [{
+        "filename": "notes.txt",
+        "media_type": "text/plain",
+        "content_base64": base64.b64encode(b"hello").decode("ascii"),
+    }]
+    decoded = attachments.decode_chat_attachments(payload)
+    assert decoded == [attachments.ChatAttachment("notes.txt", b"hello")]
+
+    with pytest.raises(ValueError, match="Unsupported uploaded file type"):
+        attachments.decode_chat_attachments([{
+            "filename": "payload.exe",
+            "content_base64": base64.b64encode(b"no").decode("ascii"),
+        }])
+
+    text_attachments = [
+        attachments.ChatAttachment(f"notes-{index}.txt", b"text")
+        for index in range(3)
+    ]
+    assert attachments.code_workspace_from_attachments(text_attachments) == {}
+
+
+def test_appending_sources_assigns_stable_reference_numbers():
+    state = {"sources": [], "next_reference_id": 1}
+    source = Source(
+        type="web",
+        filename="Example",
+        text="Evidence",
+        id="source-id",
+    )
+    OrchestratorAgent._append_sources(state, [source])
+    OrchestratorAgent._append_sources(state, [source])
+
+    assert source.reference_id == 1
+    assert len(state["sources"]) == 1

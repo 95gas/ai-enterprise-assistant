@@ -10,20 +10,30 @@ async function chatCompletion(
   // The alias stays in the union for one phase of soft-deprecation.
   // Phase 59.C — `General` is the new default (user-scoped orchestrator).
   workflow: "ExampleQuestions" | "FocusMode" | "UserSupport" | "QA" | "Report" | "DeepResearch" | "AllForOne" | "AdminAssistant" | "General",
-  doc_search: boolean,
-  web_search: boolean,
   internal_knowledge: boolean,
   checkpoint: number | null,
-  pageNumbers: string[],
-  chunkNumbers: number[],
   assistantAnswer: AssistantMessage | null,
   chatName: string | null,
   socketId: string | undefined,
   workspaceFiles: Record<string, string> = {},
+  uploadedFiles: File[] = [],
+  signal?: AbortSignal,
   approvalId: string | null = null,
   approvalAttempts = 0,
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
+  const uploadedFilePayload = await Promise.all(uploadedFiles.map(async (file) => {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    let binary = ""
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+    }
+    return {
+      filename: file.name,
+      media_type: file.type || "application/octet-stream",
+      content_base64: btoa(binary),
+    }
+  }))
 
   const response = await fetch(`/api/general/v0/chats/${chatId}/invoke` , {
     method: "POST",
@@ -33,19 +43,16 @@ async function chatCompletion(
       selected_language: locale,
       workflow: workflow,
       user_question: userMessage.content,
-      doc_search: doc_search,
-      web_search: web_search,
       internal_knowledge: internal_knowledge,
       checkpoint: checkpoint,
-      selected_documents: userMessage.documents,
-      selected_page_numbers: pageNumbers,
-      selected_chunk_numbers: chunkNumbers,
       assistant_answer: assistantAnswer,
       chat_name: chatName,
       socket_id: socketId,
       workspace_files: workspaceFiles,
+      uploaded_files: uploadedFilePayload,
       approval_id: approvalId,
     }),
+    signal,
     headers: {
       'Content-Type': "application/json; charset=UTF-8",
     },
@@ -95,16 +102,14 @@ async function chatCompletion(
       action,
       userMessage,
       workflow,
-      doc_search,
-      web_search,
       internal_knowledge,
       checkpoint,
-      pageNumbers,
-      chunkNumbers,
       assistantAnswer,
       chatName,
       socketId,
       workspaceFiles,
+      uploadedFiles,
+      signal,
       valueResponse.approval_id,
       approvalAttempts + 1,
     )
@@ -316,6 +321,19 @@ async function resolveApproval(
   return { resolved: ok, status: response.status }
 }
 
+async function cancelChatAnswer(chatId: string): Promise<void> {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/cancel`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+    },
+  )
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+}
+
 export default chatCompletion
 export {
   newChat,
@@ -328,4 +346,5 @@ export {
   renameChat,
   chatFeedback,
   resolveApproval,
+  cancelChatAnswer,
 }

@@ -1,57 +1,52 @@
-import { Folder, Maximize2, Minimize2, Plus, Send, Trash2 } from "lucide-react";
+import { FileCode2, FileImage, FileJson2, FileSpreadsheet, FileText, Maximize2, Minimize2, Plus, Send, Square, Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
-import { useEffect, useRef, useState, Suspense } from "react";
-import DocumentSelectorDialog from "./DocumentSelectorDialog";
-import { Document } from "@/lib/types/Document";
+import { useRef, useState } from "react";
 import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
 import { Model } from "@/lib/types/Model";
-import { Workflow } from "@/lib/types/Message";
-import { Switch } from "../ui/switch";
-import { Label } from "../ui/label";
-import { Separator } from "../ui/separator";
-import { Await, useLoaderData } from "react-router-dom";
-import { Skeleton } from "../ui/skeleton";
-import useAuth from "@/lib/hooks/useAuth";
-import useFeatureFlags from "@/lib/hooks/useFeatureFlags";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
+const MAX_UPLOAD_FILES = 5
+const MAX_UPLOAD_FILE_BYTES = 10_000_000
+const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
+
+function WorkspaceFileIcon({ filename }: { filename: string }) {
+  const extension = filename.split(".").pop()?.toLowerCase()
+  if (["png", "jpg", "jpeg", "webp", "bmp"].includes(extension ?? "")) {
+    return <FileImage className="h-7 w-7" aria-hidden="true" />
+  }
+  if (["xlsx", "xls", "csv"].includes(extension ?? "")) {
+    return <FileSpreadsheet className="h-7 w-7" aria-hidden="true" />
+  }
+  if (["py", "js", "ts", "tsx", "jsx", "html", "css"].includes(extension ?? "")) {
+    return <FileCode2 className="h-7 w-7" aria-hidden="true" />
+  }
+  if (["json", "toml", "yaml", "yml"].includes(extension ?? "")) {
+    return <FileJson2 className="h-7 w-7" aria-hidden="true" />
+  }
+  return <FileText className="h-7 w-7" aria-hidden="true" />
+}
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, selectedModel, workflow, loading, selectedDocuments, setSelectedDocuments, docSearch, setDocSearch, webSearch, setWebSearch, workspaceFiles, setWorkspaceFiles, onSend, disabled}: {
+function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled}: {
   message: string
   setMessage: (message: string) => void
   selectedModel: Model | undefined,
-  workflow: Workflow,
-  selectedDocuments: Document[],
-  setSelectedDocuments: (document: Document[]) => void,
-  docSearch: boolean,
-  setDocSearch: (value: boolean) => void,
-  webSearch: boolean,
-  setWebSearch: (value: boolean) => void,
   workspaceFiles: Record<string, string>,
   setWorkspaceFiles: (files: Record<string, string>) => void,
+  uploadedFiles: File[],
+  setUploadedFiles: (files: File[]) => void,
   loading: boolean
   onSend: () => Promise<void>
   disabled?: boolean
+  onStop: () => void
 }) {
-  const { user } = useAuth()
-  // Phase 50.A — server-authoritative feature-flag snapshot. Phase
-  // 59.G retired the workflow dropdown so the `admin_agent_enabled`
-  // flag is no longer read inline; the AdminAssistant app is
-  // reachable via the Apps sidebar (Phase 59.D /apps endpoint) when
-  // the user is in the admin group. The hook stays imported for
-  // future per-feature gates that might need the snapshot.
-  useFeatureFlags()
-  const data = useLoaderData() as unknown as { documents: Document[] }
   const [maximize, setMaximize] = useState(false)
   const filesInput = useRef<HTMLInputElement>(null)
-  const focusMode = workflow === "FocusMode"
   const overMaxLength = (message.length / 4) > Math.floor((selectedModel?.context_window ?? 0) / 4)
-  const overMaxDocuments = focusMode && selectedDocuments.reduce((p, c) => p + c.totalTokens, 0) > Math.floor((selectedModel?.context_window ?? 0) / 4)
-  const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || selectedModel === undefined || (focusMode && selectedDocuments.length === 0)
+  const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || selectedModel === undefined
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const key = e.key
@@ -71,44 +66,89 @@ function ChatTextbox({message, setMessage, selectedModel, workflow, loading, sel
     onSend()
   }
 
-  const addWorkspaceFiles = async (selected: FileList | null) => {
+  const addUploadedFiles = async (selected: FileList | null) => {
     if (!selected?.length) return
-    const allowed = /\.(py|js|ts|tsx|jsx|json|toml|ya?ml|txt|md|html|css)$/i
+    const allowed = /\.(py|js|ts|tsx|jsx|json|toml|ya?ml|txt|md|html|css|pdf|csv|xlsx|xls|png|jpe?g|webp|bmp)$/i
+    const selectedFiles = Array.from(selected)
+    const incomingFiles = [...uploadedFiles]
+    const codeFiles = { ...workspaceFiles }
     const incoming: Record<string, string> = {}
-    for (const file of Array.from(selected)) {
+    for (const file of selectedFiles) {
       if (!allowed.test(file.name)) {
-        window.alert(`Unsupported workspace file: ${file.name}`)
+        window.alert(`Unsupported file type: ${file.name}`)
         return
       }
-      if (file.size > 256_000) {
-        window.alert(`Workspace file is larger than 256 KB: ${file.name}`)
+      if (file.size > MAX_UPLOAD_FILE_BYTES) {
+        window.alert(`File is larger than 10 MB: ${file.name}`)
         return
       }
-      incoming[file.name] = await file.text()
+      if (incomingFiles.some((existing) => existing.name === file.name)) {
+        window.alert(`A file named ${file.name} is already attached.`)
+        return
+      }
+      incomingFiles.push(file)
+      if (/\.(py|js|ts|tsx|jsx|json|toml|ya?ml|html|css)$/i.test(file.name)) {
+        incoming[file.name] = await file.text()
+      }
     }
 
-    const updated = { ...workspaceFiles, ...incoming }
-    if (Object.keys(updated).length > MAX_WORKSPACE_FILES) {
-      window.alert(`You can upload at most ${MAX_WORKSPACE_FILES} code files.`)
+    if (incomingFiles.length > MAX_UPLOAD_FILES) {
+      window.alert(`You can attach at most ${MAX_UPLOAD_FILES} files.`)
       return
     }
-    const totalBytes = new TextEncoder().encode(JSON.stringify(updated)).length
-    if (totalBytes > 1_000_000) {
-      window.alert("The code workspace supports at most 1 MB of text.")
+    if (incomingFiles.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_TOTAL_BYTES) {
+      window.alert("The combined file size cannot exceed 20 MB.")
       return
     }
-    setWorkspaceFiles(updated)
+    Object.assign(codeFiles, incoming)
+    if (Object.keys(codeFiles).length > MAX_WORKSPACE_FILES) {
+      window.alert(`You can use at most ${MAX_WORKSPACE_FILES} code or text files in the sandbox.`)
+      return
+    }
+    setUploadedFiles(incomingFiles)
+    setWorkspaceFiles(codeFiles)
   }
-
-  useEffect(() => {
-    if (selectedDocuments.length > 0) {
-      setDocSearch(true)
-    }
-  }, [selectedDocuments, setDocSearch])
 
   return (
   <div className="flex flex-col items-center absolute bottom-0 pb-4 w-full bg-gradient-to-t from-90% from-background">
     <div className="w-full max-w-[58rem] mb-4 p-4 flex flex-col gap-4 rounded-md shadow-xl bg-card border border-border ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
+      {uploadedFiles.length > 0 && (
+        <div className="flex flex-wrap gap-3" aria-label="Attached files">
+          {uploadedFiles.map((file) => (
+            <div
+              key={file.name}
+              className="relative flex w-20 flex-col items-center gap-1 rounded-md border border-border bg-muted/40 p-2 text-center"
+              title={file.name}
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute -right-2 -top-2 h-6 w-6 rounded-full bg-card text-muted-foreground hover:text-destructive"
+                aria-label={`Remove ${file.name}`}
+                title={`Remove ${file.name}`}
+                disabled={disabled}
+                onClick={() => {
+                  setUploadedFiles(uploadedFiles.filter((existing) => existing.name !== file.name))
+                  const remainingFiles = Object.fromEntries(
+                    Object.entries(workspaceFiles).filter(([name]) => name !== file.name)
+                  )
+                  setWorkspaceFiles(remainingFiles)
+                }}
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
+              <div className="flex items-center gap-1">
+                <WorkspaceFileIcon filename={file.name} />
+                <span className="text-[10px] font-medium uppercase text-muted-foreground">
+                  {file.name.split(".").pop()}
+                </span>
+              </div>
+              <span className="w-full truncate text-xs" title={file.name}>{file.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <Textarea
         disabled={disabled}
         className="border-none resize-none p-0 ring-offset-card bg-card focus-visible:ring-card focus-visible:ring-0"
@@ -120,41 +160,14 @@ function ChatTextbox({message, setMessage, selectedModel, workflow, loading, sel
       />
       <div className="flex flex-row justify-between">
         <div className="flex flex-row flex-wrap gap-3 items-center">
-          {/* Phase 59.G — workflow dropdown retired. The General
-              orchestrator (Phase 59.C) auto-builds its tool/MCP/
-              sub-agent fleet from the caller's visibility groups +
-              consults corporate policy on every turn, so the user
-              no longer needs to pick a workflow. FocusMode is the
-              only remaining client-side toggle (selected documents
-              → forced doc_search) and is set automatically when
-              the user picks documents below; no UI surface needed
-              here. AdminAssistant is reachable through the Apps
-              sidebar (Phase 59.D /apps endpoint) when the user is
-              in the admin group. */}
-          {/* Safely check permissions using optional chaining */}
-          {user?.permissions?.doc_search && (
-            <Suspense
-              fallback={<Skeleton className="h-10 w-44" />}
-            >
-              <Await resolve={data.documents} errorElement={"error"}>
-                {(documents: Document[]) => (
-                  <DocumentSelectorDialog documents={documents} showTokens={focusMode} overMaxDocuments={overMaxDocuments} selectedModel={selectedModel} selectedDocuments={selectedDocuments} setSelectedDocuments={setSelectedDocuments}>
-                    <Button variant={"outline"} disabled={disabled}>
-                      <Folder/> <Trans>Documents {selectedDocuments.length > 0 && `(${selectedDocuments.length})`}</Trans>
-                    </Button>
-                  </DocumentSelectorDialog>
-                )}
-              </Await>
-            </Suspense>
-          )}
           <input
             ref={filesInput}
             className="hidden"
             type="file"
             multiple
-            accept=".py,.js,.ts,.tsx,.jsx,.json,.toml,.yaml,.yml,.txt,.md,.html,.css"
+            accept=".py,.js,.ts,.tsx,.jsx,.json,.toml,.yaml,.yml,.txt,.md,.html,.css,.pdf,.csv,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.bmp"
             onChange={(event) => {
-              void addWorkspaceFiles(event.currentTarget.files)
+              void addUploadedFiles(event.currentTarget.files)
               event.currentTarget.value = ""
             }}
           />
@@ -164,25 +177,12 @@ function ChatTextbox({message, setMessage, selectedModel, workflow, loading, sel
               type="button"
               variant="outline"
               disabled={disabled}
-              aria-label="Add code files"
-              title={`Add code files (${Object.keys(workspaceFiles).length}/${MAX_WORKSPACE_FILES})`}
+              aria-label="Add files"
+              title={`Add files (${uploadedFiles.length}/${MAX_UPLOAD_FILES})`}
               onClick={() => filesInput.current?.click()}
             >
               <Plus className="h-4 w-4" />
             </Button>
-            {Object.keys(workspaceFiles).length > 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Clear code workspace"
-                title="Clear code workspace"
-                disabled={disabled}
-                onClick={() => setWorkspaceFiles({})}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
           </div>
           {(message.length >= 100 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
@@ -192,36 +192,17 @@ function ChatTextbox({message, setMessage, selectedModel, workflow, loading, sel
           {overMaxLength && (
             <p className="text-destructive "><Trans>Message is over the maximum allowed length</Trans></p>
           )}
-          {overMaxDocuments && (
-            <p className="text-destructive "><Trans>Selected documents are over the maximum allowed length</Trans></p>
-          )}
-          {(user?.permissions?.doc_search || user?.permissions?.web_search) && (
-            <div className="flex gap-3 border rounded-md h-10 items-center px-3">
-              {user?.permissions?.doc_search && (
-                <div className="flex items-center gap-2">
-                  <Switch checked={docSearch} onCheckedChange={setDocSearch} />
-                  <Label>
-                    <Trans>Docs</Trans>
-                  </Label>
-                </div>
-              )}
-              {user?.permissions?.doc_search && user?.permissions?.web_search && (
-                <Separator orientation="vertical" className="h-6" />
-              )}
-              {user?.permissions?.web_search && (
-                <div className="flex items-center gap-2">
-                  <Switch checked={webSearch} onCheckedChange={setWebSearch} />
-                  <Label>
-                    <Trans>Web</Trans>
-                  </Label>
-                </div>
-              )}
-            </div>
-          )}
         </div>
-        <Button size="icon" onClick={handleClick} disabled={disableSend}>
-          <Send className="h-4 w-4"/>
-        </Button>
+        {loading ? (
+          <Button size="sm" type="button" variant="destructive" onClick={onStop}>
+            <Square className="h-4 w-4 fill-current" />
+            <Trans>Stop</Trans>
+          </Button>
+        ) : (
+          <Button size="icon" onClick={handleClick} disabled={disableSend}>
+            <Send className="h-4 w-4"/>
+          </Button>
+        )}
       </div>
     </div>
     <TypographyMuted>

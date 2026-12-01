@@ -1,4 +1,4 @@
-import chatCompletion, { getChatWithMessages, saveChatWithMessages } from "@/api/chat";
+import chatCompletion, { cancelChatAnswer, getChatWithMessages, saveChatWithMessages } from "@/api/chat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
@@ -14,8 +14,6 @@ import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@
 import ChatHeader from "@/components/sections/ChatHeader";
 import ChatTextbox from "@/components/sections/ChatTextbox";
 import useSocket from "@/lib/hooks/useSocket";
-import { Document } from "@/lib/types/Document";
-import { getDocuments } from "@/api/document";
 import { t } from "@lingui/core/macro";
 import { Model } from "@/lib/types/Model";
 import { getModels } from "@/api/model";
@@ -40,14 +38,8 @@ function ChatPage() {
   const [selectedModel, setSelectedModel] = useState<Model>()
   const workflow: Workflow = DEFAULT_WORKFLOW
   const mode = workflowToMode(workflow)
-  const [selectedDocuments, setSelectedDocuments] = useState<Document[]>([])
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
-  const [docSearch, setDocSearch] = useState(false)
-  const [webSearch, setWebSearch] = useState(user?.permissions.web_search ?? false)
-
-  useEffect(() => {
-    setWebSearch(user?.permissions.web_search ?? false)
-  }, [user?.permissions.web_search])
+  const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -72,6 +64,8 @@ function ChatPage() {
   const [chatName, setChatName] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string>("")
   const [loading, setLoading] = useState<boolean>(false)
+  const [stopping, setStopping] = useState<boolean>(false)
+  const activeRequest = useRef<AbortController | null>(null)
 
   useEffect(() => {
     const hasSources = hasDocumentSources(messages)
@@ -142,23 +136,23 @@ function ChatPage() {
   ) => {
     pageChanged.current = false
     setLoading(true)
+    const controller = new AbortController()
+    activeRequest.current = controller
     chatCompletion(
       chatId,
       "chat",
       userMessage,
       workflow,
-      docSearch,
-      webSearch,
       true,
       oldMessages.length,
-      [],
-      [],
       null,
       chatName,
       socket.id,
-      workspaceFiles
+      workspaceFiles,
+      uploadedFiles,
+      controller.signal,
     ).then((res) => {
-      if (!pageChanged.current) {
+      if (!controller.signal.aborted && !pageChanged.current) {
         const updatedMessages: Message[] = [
           ...oldMessages,
           userMessage,
@@ -212,11 +206,31 @@ function ChatPage() {
         saveChatWithMessages(chatId, updatedMessages)
       }
     }).catch((error) => {
+      if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
+        return
+      }
       setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
       console.log("Something went wrong: ", error)
     }).finally(() => {
+      if (activeRequest.current === controller) activeRequest.current = null
       setLoading(false)
     })
+  }
+
+  const onStop = async () => {
+    const controller = activeRequest.current
+    if (!controller || stopping) return
+    setStopping(true)
+    const cancellation = chatId ? cancelChatAnswer(chatId) : Promise.resolve()
+    controller.abort()
+    try {
+      await cancellation
+    } catch (error) {
+      console.error("Unable to stop the response:", error)
+      window.alert(t`Unable to stop the response on the server. It may continue running.`)
+    } finally {
+      setStopping(false)
+    }
   }
 
   const onSend = async () => {
@@ -228,7 +242,7 @@ function ChatPage() {
 
     const oldMessages = messages
 
-    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion, documents: selectedDocuments}, workflow)
+    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion}, workflow)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -264,12 +278,12 @@ function ChatPage() {
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage, documents: selectedDocuments}} />}
+            {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage}} />}
             {/* Phase 44 / UC-23 — in-flight agent-action chips above the streaming bubble. */}
             {(loading || agentActions.length > 0) && (
               <AgentActionRow
                 frames={agentActions}
-                loading={loading}
+                loading={loading || stopping}
                 streamingText={latestAssistantMessage}
                 chatId={chatId}
               />
@@ -283,13 +297,11 @@ function ChatPage() {
           message={message}
           setMessage={setMessage}
           selectedModel={selectedModel}
-          workflow={workflow}
-          selectedDocuments={selectedDocuments} setSelectedDocuments={setSelectedDocuments}
           workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
-          docSearch={docSearch} setDocSearch={setDocSearch}
-          webSearch={webSearch} setWebSearch={setWebSearch}
+          uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
           loading={loading}
           onSend={onSend}
+          onStop={onStop}
         />
       </ScrollArea>
       {openDocuments && <ChatDocuments messages={messages} openDocument={openDocument} setOpenDocument={setOpenDocument} initialReferenceId={initialReferenceId}/>}
@@ -360,10 +372,9 @@ const ChatRoute: Route = {
 
     const chatId = params.chatId
     const chatWithMessages = getChatWithMessages(chatId)
-    const documents = getDocuments()
     const models = getModels()
 
-    return defer({ id: params.chatId, chatWithMessages, documents, models })
+    return defer({ id: params.chatId, chatWithMessages, models })
   },
   handle: {
     getPageName: (data) => {

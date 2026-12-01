@@ -34,5 +34,5 @@ samples:
     ground_truth: >
       Code execution requires explicit approval before it runs. The approval is
       bound to the exact code and workspace contents, so changing the requested
-      code requires a new approval. LaTeX reports are saved as .tex files in the
-      current chat and can be downloaded by that chat's owner.
+      code requires a new approval. Markdown reports are saved in the current
+      chat and can be previewed by that chat's owner.

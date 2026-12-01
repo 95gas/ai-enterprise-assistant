@@ -13,7 +13,6 @@ def _make_user(email="alice@askme.local", groups=None, upload_common=False, uplo
         groups=groups or ["engineering"],
         domain="local",
         permissions=UserPermissions(
-            chat=True,
             upload_common=upload_common,
             upload_private=upload_private,
         ),
@@ -38,6 +37,20 @@ def test_opa_rbac_enforces_upload_and_visibility_groups():
     assert asyncio.run(
         enforcer.check_permission(user, "document:read", resource={"visibility_groups": ["finance"]})
     ).allowed is False
+
+
+def test_opa_rbac_grants_search_tools_only_to_policy_groups():
+    enforcer = OPARBACEnforcer(opa_url="", enabled=True)
+    demo = _make_user(email="demo-full@gmail.com", groups=["demo-full-access"])
+    web_only = _make_user(groups=["web-search-enabled"])
+    ordinary = _make_user(groups=["engineering"])
+
+    assert asyncio.run(enforcer.check_permission(demo, "tool:web_search")).allowed is True
+    assert asyncio.run(enforcer.check_permission(demo, "tool:doc_search")).allowed is True
+    assert asyncio.run(enforcer.check_permission(web_only, "tool:web_search")).allowed is True
+    assert asyncio.run(enforcer.check_permission(web_only, "tool:doc_search")).allowed is False
+    assert asyncio.run(enforcer.check_permission(ordinary, "tool:web_search")).allowed is False
+    assert asyncio.run(enforcer.check_permission(ordinary, "tool:doc_search")).allowed is False
 
 
 def test_opa_rbac_admin_and_hitl_approver_rules():

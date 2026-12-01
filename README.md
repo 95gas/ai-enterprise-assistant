@@ -2,13 +2,14 @@
 
 **Enterprise Multi-Agent Hybrid RAG & Conversational AI Platform**
 
-`ai-enterprise-assistant` is a full-stack, microservices-based Retrieval-Augmented Generation (RAG) and agentic AI system built for regulated enterprise environments. It combines **Hybrid Retrieval** (dense vector search + Neo4j Knowledge Graph traversal + reranking), **multi-agent orchestration** with Model Context Protocol (MCP) tools, **multimodal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, **durable Temporal workflows**, and a **white-label React/TypeScript web application**.
+`ai-enterprise-assistant` is a full-stack, microservices-based Retrieval-Augmented Generation (RAG) and agentic AI system built for regulated enterprise environments. It combines **Hybrid Retrieval** (dense vector search + Neo4j Knowledge Graph traversal + reranking), an orchestrator with focused chat specialists, **multimodal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, **durable Temporal workflows**, and a **white-label React/TypeScript web application**.
 
 ---
 
 ## Key Features
 
-- **Multi-Agent Orchestration & MCP Tools**: Decomposes complex queries across specialized domain agents (`ChatAgent`, `ResearchAgent`, `AnswerAgent`, `NotesAgent`, `ReportAgent`, `TicketAgent`, and `UserSupportAgent`) with real-time execution trace streaming and sandboxed MCP tool calling.
+- **Multi-Agent Chat Orchestration**: Routes requests to web research, authorized document retrieval, uploaded-file reading, Markdown creation, and code-generation specialists, followed by a dedicated answer synthesizer that streams the user-facing response.
+- **Chat File Analysis**: Attach up to five PDF, TXT, CSV, XLS/XLSX, PNG, JPG/JPEG, WEBP, or BMP files for extraction and summarization (10 MB each, 20 MB total, up to 20 PDF pages).
 - **Hybrid Vector + Graph RAG**: Fuses semantic vector similarity (`VectorRAG`) with multi-hop Neo4j Knowledge Graph traversal (`GraphRAG`), pre-retrieval RBAC/metadata filtering, and cross-encoder/LLM reranking.
 - **Two-Stage Multimodal Ingestion (`md_maker` + `md_ingestor`)**: Parses PDFs, Office suites (`.docx`, `.pptx`, `.xlsx`), and SharePoint repositories into structured Markdown enriched with VLM/LLM image, slide, and table descriptions before indexing into Vector and Graph stores.
 - **Durable Workflow Execution**: Powered by **Temporal** to handle long-running ingestion pipelines, SharePoint syncs, and deep multi-agent research without HTTP timeouts or state loss.
@@ -137,11 +138,11 @@ Each subsystem is tuned through declarative YAML files in `server/config/` (vali
 | **`server/config/system.yaml`** | Runtime environment (`dev`/`prod`), API Gateway host/port, allowed CORS origins, log levels, and global feature flags. |
 | **`server/config/microservices.yaml`** | Internal URLs, ports, HTTP timeouts, retry policies, and service-to-service headers for `authentication`, `chat`, `rag`, `md_maker`, `md_ingestor`, and `temporal`. |
 | **`server/config/models.yaml`** | Model providers, model names, temperatures, max tokens, and context limits for **chat LLMs**, **Vision-Language Models (VLMs)**, **dense embedding models**, and **rerankers**. Defaults to the free OpenRouter models; local Hugging Face demo models are also registered. |
-| **`server/config/chat.yaml`** | Conversation memory window length, WebSocket streaming intervals, default agent routing rules, and workflow defaults (`default`, `focus`, `example_questions`). |
+| **`server/config/chat.yaml`** | Conversation memory, maximum web results (`WEB_SEARCH_TOP_PAGES`, default `3`), and upload file, size, and PDF page limits. |
 | **`server/config/ingestion.yaml`** | Semantic chunk size, chunk overlap, allowed MIME types/file extensions, VLM image/slide/table description toggles, and ingestion batch sizes. |
 | **`server/config/storage.yaml`** | PostgreSQL pool sizes, Neo4j graph database names, S3 raw/markdown bucket prefixes, and SharePoint document library mappings. |
 | **`server/config/users.yaml`** | Default user roles, document RBAC permission rules, and LDAP security group-to-role mappings. |
-| **`server/config/tickets.yaml`** | External ticketing system URL, project/queue identifiers, and field mappings used by `TicketAgent`. |
+| **`server/config/tickets.yaml`** | External ticketing system URL, project/queue identifiers, and field mappings. |
 | **`server/config/prompts.yaml`** | System prompts, agent personas, query rewriting instructions, and citation formatting templates. |
 | **`server/config/guardrails/config.yml`** | **NVIDIA NeMo Guardrails** topical boundaries, jailbreak/prompt-injection filters, and output grounding rules. |
 
@@ -192,13 +193,16 @@ These are recommended minimums for a local development deployment, not productio
 2. **Create demo user accounts**:
    The `server` container automatically runs `python DB_initialization.py` on startup. Confirm it is running with `docker compose ... ps`. Use the same Compose files you used to start the stack; the examples below include the low-memory override. Omit `-f docker/docker-compose.lowmem.yml` if you started the standard stack.
    ```bash
-   # Uploader: can upload to both common and private collections
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-uploader@gmail.com --name "Demo Uploader" --upload-common --upload-private
+   # Demo account: server/config/users.yaml assigns demo-full-access by email;
+   # Rego grants that group web and document search. This command grants uploads.
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-full@gmail.com --name "Demo Full Access" --groups demo-readers --upload-common --upload-private
 
-   # Viewer: without these flags, both upload permissions are false
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-viewer@gmail.com --name "Demo Viewer"
+   # Limited: can search documents visible to demo-readers, but not the web or upload
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers
    ```
-   Each command prompts for a password. Sign in with the corresponding email and password you entered. Re-running the uploader command for that email preserves its upload permissions while updating its password.
+   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is controlled by `server/config/opa/rbac.rego`: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
+
+   To upload a document, sign in as `demo-full@gmail.com`, open **Documents**, and upload a supported file. Choose **Common** to share it with selected visibility groups (for this example, include `demo-readers`), or **Private** to restrict it to the uploader. The account must have the matching `--upload-common` or `--upload-private` permission. Document search also requires policy authorization and only returns documents whose visibility groups the user belongs to. The limited account above can search the shared demo documents but cannot upload documents or use web search. Re-running a command for an existing email updates its upload permissions and password.
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*
 
 3. **Access the platform**:
@@ -248,10 +252,14 @@ For rapid iteration on backend services or the React UI:
 2. **Initialize the PostgreSQL database and create a user** *(first-time setup)*:
    ```bash
    cd server
-   uv run python -m scripts.create_user --email demo@gmail.com --name demo
+   # Demo account: policy grants search access by group; these flags grant uploads
+   uv run python -m scripts.create_user --email demo-full@gmail.com --name "Demo Full Access" --groups demo-readers --upload-common --upload-private
+
+   # Limited: document search for demo-readers; no web search or uploads
+   uv run python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers
    cd ..
    ```
-   There are no default login credentials. Sign in with the email and password entered when creating the account. Run the command again with the same email to set or change that account's password.
+   Each command prompts for a password. There are no default login credentials. Tool permissions come from the Rego group rules described in Option A, while uploads require the corresponding common/private flag. Run a command again with the same email to change its password or upload permissions.
 
 3. **Start the Application Services (Backend & Frontend)**:
    - **On Windows**, run the included multi-service launcher from the repository root (starts `server`, `chat-service`, `auth-service`, `rag-service`, `md-maker`, `md-ingestor`, `temporal-worker`, and `frontend` in separate windows):
@@ -284,7 +292,7 @@ For rapid iteration on backend services or the React UI:
 
 ## Running Tests
 
-The backend includes a comprehensive **Pytest** suite covering microservice orchestration, guardrails, PII redaction, retriever filters, MCP tools, PostgreSQL repositories, and telemetry:
+The backend includes a comprehensive **Pytest** suite covering microservice orchestration, guardrails, PII redaction, retriever filters, chat specialists, code-sandbox approvals, PostgreSQL repositories, and telemetry:
 
 ```bash
 cd server
@@ -299,7 +307,7 @@ For deep dives into system internals, API contracts, and operational runbooks, e
 
 - **[Documentation Hub](docs/README.md)** — Master index and technology matrix.
 - **[System & Microservices Architecture](docs/system_architecture.md)** — Service boundaries, shared libraries, and polyglot storage.
-- **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — `BaseAgent`, the 7 domain agents, MCP tools, and `Focus` / `ExampleQuestions` workflows.
+- **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — intent routing, chat specialists, upload limits, citations, and safe code-execution approvals.
 - **[Hybrid RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — `md_maker`, `md_ingestor`, multimodal enrichment, `VectorRAG`, `GraphRAG`, and reranking.
 - **[API Reference & Real-Time Streaming](docs/api_and_realtime_spec.md)** — Gateway REST endpoints and WebSocket event schemas.
 - **[Security, Privacy & Guardrails](docs/security_privacy_guardrails.md)** — LDAP/JWT auth, PII redaction, NeMo Guardrails, and document-level RBAC.

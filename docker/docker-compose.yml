@@ -24,7 +24,7 @@ x-backend-common-env: &backend-common-env
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@postgres:5432/${POSTGRES_DB:-demo}
     NEO4J_URL: bolt://neo4j:7687
     NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
-    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-local-demo-password}
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4jdemo}
     NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
     S3_URL: http://seaweedfs:8333
     S3_USERNAME: ${S3_USERNAME:-demo}
@@ -72,7 +72,7 @@ services:
         image: neo4j:5.26-community
         container_name: neo4j
         environment:
-            NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-local-demo-password}
+            NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-neo4jdemo}
             NEO4J_PLUGINS: '["apoc"]'
             NEO4J_dbms_security_procedures_allowlist: "apoc.*"
             NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
@@ -82,7 +82,7 @@ services:
         volumes:
             - neo4jdata:/data
         healthcheck:
-            test: [ "CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-local-demo-password} 'RETURN 1' || exit 1" ]
+            test: [ "CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-neo4jdemo} 'RETURN 1' || exit 1" ]
             interval: 10s
             timeout: 10s
             retries: 20
@@ -179,8 +179,10 @@ services:
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
             CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
-            NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
+            NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
             NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
+            OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
+            OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
         volumes:
             - code_sandbox_jobs:/sandbox_jobs
         ports:

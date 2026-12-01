@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from src.common import realtime
-from src.services.chat.agents.tool_agent import ToolAgent
+from src.services.chat.agents.orchestrator import OrchestratorAgent
 
 
 def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
@@ -44,7 +44,7 @@ def test_document_progress_without_a_socket_does_not_create_an_emitter(monkeypat
 
 def test_agent_streams_only_concise_user_safe_progress():
     events = []
-    ToolAgent._progress(
+    OrchestratorAgent._progress(
         SimpleNamespace(write_event_to_stream=events.append),
         progress_id="progress-1",
         phase="complete",

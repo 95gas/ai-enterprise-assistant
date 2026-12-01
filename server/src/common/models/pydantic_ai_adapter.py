@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from typing import Any, List, Optional, Sequence
 
+from openai import APIStatusError, NOT_GIVEN
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -16,6 +18,58 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIModel
 
 from config.settings import settings
+
+
+class OpenRouterPydanticAIModel(OpenAIModel):
+    """OpenAI-compatible model that forwards OpenRouter's reasoning body."""
+
+    async def _completions_create(
+        self, messages, stream, model_settings, model_request_parameters
+    ):
+        tools = self._get_tools(model_request_parameters)
+        tool_choice = (
+            None
+            if not tools
+            else "required"
+            if not model_request_parameters.allow_text_result
+            else "auto"
+        )
+        openai_messages = []
+        for message in messages:
+            async for mapped_message in self._map_message(message):
+                openai_messages.append(mapped_message)
+
+        try:
+            return await self.client.chat.completions.create(
+                model=self.model_name,
+                messages=openai_messages,
+                n=1,
+                parallel_tool_calls=model_settings.get("parallel_tool_calls", NOT_GIVEN),
+                tools=tools or NOT_GIVEN,
+                tool_choice=tool_choice or NOT_GIVEN,
+                stream=stream,
+                stream_options={"include_usage": True} if stream else NOT_GIVEN,
+                max_tokens=model_settings.get("max_tokens", NOT_GIVEN),
+                temperature=model_settings.get("temperature", NOT_GIVEN),
+                top_p=model_settings.get("top_p", NOT_GIVEN),
+                timeout=model_settings.get("timeout", NOT_GIVEN),
+                seed=model_settings.get("seed", NOT_GIVEN),
+                presence_penalty=model_settings.get("presence_penalty", NOT_GIVEN),
+                frequency_penalty=model_settings.get("frequency_penalty", NOT_GIVEN),
+                logit_bias=model_settings.get("logit_bias", NOT_GIVEN),
+                reasoning_effort=model_settings.get(
+                    "openai_reasoning_effort", NOT_GIVEN
+                ),
+                extra_body=model_settings.get("extra_body", NOT_GIVEN),
+            )
+        except APIStatusError as exc:
+            if exc.status_code >= 400:
+                raise ModelHTTPError(
+                    status_code=exc.status_code,
+                    model_name=self.model_name,
+                    body=exc.body,
+                ) from exc
+            raise
 
 
 def get_model_name(llm: Any) -> str:
@@ -61,13 +115,21 @@ def build_pydantic_ai_model(
 
     if resolved_provider == "openrouter":
         api_key = (
-            getattr(llm, "api_key", None)
-            or settings.models_secrets.openrouter.api_key
+            settings.models_secrets.openrouter.api_key
             or os.getenv("OPENROUTER_API_KEY")
+            or getattr(llm, "api_key", None)
             or "openrouter-placeholder"
         )
-        base_url = getattr(llm, "api_base", None) or "https://openrouter.ai/api/v1"
-        return OpenAIModel(resolved_name, base_url=base_url, api_key=api_key)
+        base_url = (
+            settings.models_secrets.openrouter.api_base
+            or "https://openrouter.ai/api/v1"
+        )
+        return OpenRouterPydanticAIModel(
+            resolved_name,
+            base_url=base_url,
+            api_key=api_key,
+            system="openrouter",
+        )
 
     if resolved_provider == "ollama":
         base_url = getattr(llm, "base_url", None) or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")

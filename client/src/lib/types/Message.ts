@@ -1,5 +1,4 @@
 import { Source } from "./Chat"
-import { Document } from "./Document"
 
 export enum MessageRole {
   User = "user",
@@ -87,7 +86,6 @@ export type UserMessage = {
   llm_model: string,
   provider: string,
   mode: MessageMode,
-  documents: Document[]
 }
 
 /**

@@ -67,8 +67,6 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
     groups: z.string().array().min(1, { message: t`Select at least one group` }),
     domain: z.string().min(1, { message: t`Domain required` }),
     permissions: z.object({
-      web_search: z.boolean(),
-      doc_search: z.boolean(),
       upload_common: z.boolean(),
       upload_private: z.boolean(),
       app_name: z.boolean()
@@ -173,40 +171,6 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
             <div className="col-span-2 space-y-2">
               <p>Permissions</p>
               <div className="border rounded-md p-3 space-y-2">
-                <FormField
-                  control={form.control}
-                  name="permissions.web_search"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center space-y-0 space-x-2">
-                      <FormControl>
-                        <Checkbox
-                          disabled
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormLabel><Trans>Web search</Trans></FormLabel>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="permissions.doc_search"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center space-y-0 space-x-2">
-                      <FormControl>
-                        <Checkbox
-                          disabled
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormLabel><Trans>Document search</Trans></FormLabel>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
                 <FormField
                   control={form.control}
                   name="permissions.upload_common"

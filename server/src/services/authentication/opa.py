@@ -11,6 +11,11 @@ from pydantic import BaseModel
 
 from src.schema.user import User
 
+TOOL_ACCESS_GROUPS = {
+    "tool:web_search": {"web-search-enabled", "demo-full-access"},
+    "tool:doc_search": {"document-search-enabled", "demo-full-access"},
+}
+
 
 class OPADecision(BaseModel):
     allowed: bool
@@ -82,6 +87,14 @@ class OPARBACEnforcer:
             if email:
                 return OPADecision(allowed=True, reason="Authenticated chat user.", evaluated_by="local")
             return OPADecision(allowed=False, reason="Missing authenticated user email.", evaluated_by="local")
+
+        if action in TOOL_ACCESS_GROUPS:
+            allowed = bool(groups & TOOL_ACCESS_GROUPS[action])
+            return OPADecision(
+                allowed=allowed,
+                reason="Tool access granted by policy group." if allowed else "Missing tool access policy group.",
+                evaluated_by="local",
+            )
 
         if action == "document:upload_common":
             allowed = bool(permissions.get("upload_common", False))

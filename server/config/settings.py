@@ -317,6 +317,67 @@ class OpenRouterSettings(BaseSettings):
     app_name: Optional[str] = Field(None, validation_alias="OPENROUTER_APP_NAME")
 
 
+class AgentLLMSettings(BaseModel):
+    model_name: str = "openrouter:openrouter/free"
+    provider: Optional[str] = None
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=1500, ge=1)
+    request_limit: Optional[int] = Field(default=None, ge=1)
+    max_retries: int = Field(default=0, ge=0)
+    reasoning_enabled: bool = True
+    reasoning_effort: Optional[str] = "low"
+
+
+class MultimodalSettings(BaseModel):
+    enabled: bool = True
+    download_images: bool = True
+    enable_postgres_image_fallback: bool = True
+    openrouter_base_url: str = "https://openrouter.ai/api/v1/chat/completions"
+    max_retrieved_images: int = Field(default=4, ge=0)
+    max_reference_images_for_generation: int = Field(default=2, ge=0)
+    max_image_dimension: int = Field(default=1024, ge=1)
+    jpeg_quality: int = Field(default=85, ge=1, le=100)
+    download_timeout_seconds: float = Field(default=15.0, gt=0)
+    generation_timeout_seconds: float = Field(default=60.0, gt=0)
+    generated_images_dir: str = "output/rag/generated_images"
+
+
+class AgentPipelineSettings(BaseModel):
+    llm_default: AgentLLMSettings = Field(default_factory=AgentLLMSettings)
+    llm_router: Optional[AgentLLMSettings] = None
+    llm_postgres: Optional[AgentLLMSettings] = None
+    llm_graph: Optional[AgentLLMSettings] = None
+    llm_vector: Optional[AgentLLMSettings] = None
+    llm_synthesis: Optional[AgentLLMSettings] = None
+    llm_vision: Optional[AgentLLMSettings] = None
+    llm_image_generation: Optional[AgentLLMSettings] = None
+    multimodal: MultimodalSettings = Field(default_factory=MultimodalSettings)
+
+    def llm_for(self, role: str) -> AgentLLMSettings:
+        if role not in {
+            "router",
+            "postgres",
+            "graph",
+            "vector",
+            "synthesis",
+            "vision",
+            "image_generation",
+        }:
+            raise ValueError(f"Unknown agent LLM role: {role}")
+        return getattr(self, f"llm_{role}") or self.llm_default
+
+
+class LlamaGuardSettings(BaseModel):
+    enabled: bool = False
+    model_name: str = "openrouter:meta-llama/llama-guard-4-12b"
+    check_input: bool = True
+    check_output: bool = True
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=100, ge=1)
+    system_prompt: str = ""
+    category_map: Dict[str, str] = Field(default_factory=dict)
+
+
 class HuggingFaceSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore",
                                       case_sensitive=True,
@@ -387,8 +448,16 @@ class Settings(BaseSettings):
 
     microservices: MicroservicesSettings = Field(default_factory=MicroservicesSettings)
     models_secrets: ModelsSettings = Field(default_factory=ModelsSettings)
+    llm_intent: AgentLLMSettings = Field(default_factory=AgentLLMSettings)
+    pipeline: AgentPipelineSettings = Field(default_factory=AgentPipelineSettings)
+    llama_guard: LlamaGuardSettings = Field(default_factory=LlamaGuardSettings)
 
     CHAT_HISTORY_BUFFER_SIZE: int = 8192
+    WEB_SEARCH_TOP_PAGES: int = Field(default=3, ge=1, le=10)
+    CHAT_ATTACHMENT_MAX_FILES: int = Field(default=5, ge=1, le=10)
+    CHAT_ATTACHMENT_MAX_FILE_BYTES: int = Field(default=10_000_000, ge=1)
+    CHAT_ATTACHMENT_MAX_TOTAL_BYTES: int = Field(default=20_000_000, ge=1)
+    CHAT_ATTACHMENT_MAX_PDF_PAGES: int = Field(default=20, ge=1, le=100)
     CHUNK_SIZE: int = 256
     CHUNK_OVERLAP: int = 0
     DATE_FORMAT: str = "%Y/%m/%d %H:%M:%S"

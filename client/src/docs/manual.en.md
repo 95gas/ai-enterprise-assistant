@@ -28,11 +28,9 @@ The Chat Box provides multiple functionalities for streamlining chat sessions. B
 - **Mode**: Provides options for chat modes:
     - **Chat**: Suited for general conversation and queries.
     - **Focus**: Ideal for interactions centered around a single document.
-- **Documents Selector**: Enables filtering of accessible documents. By default, all documents the user has permission to access are available. The search feature facilitates rapid selection of any document or folder.
-- **Sources**: Allows specification of desired Knowledge Base for answering:
-    - **Model**: Utilizes Internal Knowledge of the selected LLM.
-    - **Docs**: Incorporates content from selected documents.
-    - **Web**: Engages the web for information retrieval.
+- **Document Search**: The assistant searches documents the user is authorized to access when relevant; documents are not selected manually in the chat box.
+- **File Attachments**: Add supported files to a message for the file-reading specialist to analyze.
+- **Sources**: The orchestrator selects document or web research when relevant. Rego policies and document visibility groups control access; users do not enable these tools from the chat box.
 
 ### Messages
 
@@ -43,6 +41,7 @@ When a message is submitted, it appears in the chat interface with accompanying 
     - **Edit**: Enables editing of the user message and continuation of the conversation.
 
 - **Assistant Message**: Displays a loading animation during answer generation, showing the steps being undertaken by the assistant. Once complete, only the final answer remains with action buttons:
+    - **Stop**: Interrupts an answer while it is being generated.
     - **Information**: Presents details about the interaction, including:
         - **Question**: User input.
         - **Mode**: Active chat mode.

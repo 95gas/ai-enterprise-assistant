@@ -93,7 +93,7 @@ The backend includes a comprehensive **Pytest** suite validating core infrastruc
 | `test_knowledge_provenance.py` | Verifies UUIDv7 `KnowledgeSourceID` generation and end-to-end provenance tracking. |
 | `test_pydantic_ai_and_hitl.py` | Tests `pydantic_ai` model/message adapters and HITL approval gates on write tools. |
 | `test_retriever_filters.py` | Verifies metadata and RBAC filter compilation for Vector and Graph RAG. |
-| `test_mcp_tools.py` | Tests Model Context Protocol tool registration, schema validation, and execution. |
+| `test_orchestrator.py` | Tests intent routing, specialists, upload extraction, final-answer streaming, and approval-gated code execution. |
 | `test_huggingface_tokenizer.py` | Validates local/HuggingFace tokenizer loading and token counting accuracy. |
 | `test_postgres_repositories.py` | Integration tests for PostgreSQL chat, user, token, and feedback repositories. |
 | `test_postgres_migration.py` | Verifies Elasticsearch-to-PostgreSQL data migration integrity. |

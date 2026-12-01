@@ -6,10 +6,8 @@ import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import type { DocumentSource, WebSource } from "@/lib/types/Chat";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import { CircleHelp, Copy, Download, FileText, Globe, LoaderCircle, User } from "lucide-react";
+import { Copy, Download, FileText, Globe, LoaderCircle, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
-import MessageInfoDialog from "./MessageInfoDialog";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import { Trans } from "@lingui/react/macro";
 import { toast } from "sonner";
@@ -161,6 +159,9 @@ function AssistantMessageComponent(props: {
       const webSources = message.sources?.filter(
         (source): source is WebSource => source.type === "web"
       )
+      const uploadedFileSources = message.sources?.filter(
+        (source) => source.type === "provided" || source.type === "image"
+      )
       // Phase 28.C: flatten every source's references into a single
       // {reference_id, text} list so StyledMarkdown can resolve inline
       // `[N]` markers in the assistant body to per-chunk hover previews.
@@ -260,6 +261,24 @@ function AssistantMessageComponent(props: {
                     </Tooltip>
                   ))
                 )}
+                {uploadedFileSources && uploadedFileSources.length > 0 && (
+                  <div className="mt-2 flex flex-row flex-wrap gap-2 border rounded-md p-2">
+                    <div className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                      <FileText className="size-3" />
+                      <Trans>Uploaded files:</Trans>
+                    </div>
+                    {uploadedFileSources.flatMap((source) =>
+                      source.references.map((reference) => (
+                        <Badge
+                          key={`${source.filename}-${reference.reference_id}`}
+                          variant="secondary"
+                        >
+                          {source.filename} [{reference.reference_id}]
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                )}
               </TooltipProvider>
             </div>
           )}
@@ -304,12 +323,6 @@ function AssistantMessageComponent(props: {
           {!("text" in props) && (
             <>
               <div className="text-sm text-muted-foreground flex space-x-2 items-center">
-                <MessageInfoDialog userMessage={props.fullChat[props.messageIndex - 1] as UserMessage} assistantMessage={props.fullChat[props.messageIndex] as AssistantMessage}>
-                  <Button variant={"ghost"} size={"sm"} disabled={props.loading}>
-                    <CircleHelp className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Information</Trans></span>
-                  </Button>
-                </MessageInfoDialog>
-                <Separator orientation="vertical" className="h-4" />
                 <Button variant={"ghost"} size={"sm"} onClick={() => {
                   copy(props.fullChat[props.messageIndex].content)
                   toast.info(t`Message copied to clipboard`)

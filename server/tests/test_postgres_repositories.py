@@ -29,7 +29,7 @@ def test_user_repository_saves_and_loads_user(db_manager):
         name="Person",
         groups=["research"],
         domain="example",
-        permissions=UserPermissions(doc_search=True),
+        permissions=UserPermissions(upload_common=True),
         last_login="2026/01/01 00:00:00",
         tot_token_limit=5000,
         tot_limit_reset_period="day",
@@ -42,7 +42,7 @@ def test_user_repository_saves_and_loads_user(db_manager):
     loaded = repository.get("person@example.com")
     assert loaded.email == user.email
     assert loaded.groups == ["research"]
-    assert loaded.permissions.doc_search is True
+    assert loaded.permissions.upload_common is True
     assert loaded.tot_token_limit == 5000
 
 

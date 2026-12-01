@@ -50,6 +50,7 @@ from src.common.connectors.postgres.user import UserRepo
 from src.services.rag.orchestrator import get_main_agent
 from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
 from src.services.chat.code_sandbox import validate_workspace_files
+from src.services.chat.attachments import decode_chat_attachments
 from src.services.chat.schema import AgentProgress, Response
 from src.services.authentication.client import require_user
 from src.services.authentication.opa import default_opa_enforcer
@@ -102,18 +103,14 @@ class ChatInvokeRequest(BaseModel):
         "Report", "AllForOne", "General", "DeepResearch", "AdminAssistant",
     ]
     user_question: str
-    doc_search: bool = True
-    web_search: bool = False
     internal_knowledge: bool = False
     checkpoint: Optional[int] = None
-    selected_documents: List[Dict[str, Any]] = []
-    selected_page_numbers: List[Dict[str, Any]] = []
-    selected_chunk_numbers: List[Dict[str, Any]] = []
     assistant_answer: Optional[Dict] = None
     chat_name: Optional[str] = None
     socket_id: Optional[str] = None
     approval_id: Optional[str] = None
     workspace_files: Dict[str, str] = Field(default_factory=dict)
+    uploaded_files: List[Dict[str, str]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -349,6 +346,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         if not body.user_question:
             raise HTTPException(status_code=400, detail="'user_question' is required.")
         validate_workspace_files(body.workspace_files)
+        decode_chat_attachments(body.uploaded_files)
 
         # PII redaction
         body.user_question = pii_redactor.redact(body.user_question)
@@ -371,17 +369,24 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         custom_name = model_config["custom_name"]
         _validate_user_access(user, custom_name, provider, user_repo, token_manager)
 
+        doc_search_allowed = (
+            await default_opa_enforcer.check_permission(user, "tool:doc_search")
+        ).allowed
+        web_search_allowed = (
+            await default_opa_enforcer.check_permission(user, "tool:web_search")
+        ).allowed
+
         # Get LLM
         model_manager = ModelManager()
         model_manager.config_log(user.email)
         llm = model_manager.get_model(model_config)
+        vision_llm = model_manager.get_agent_vision_model()
 
         # Prepare chat context
         chat_manager = agent.get_new_chat_manager()
         chat_repo = ChatRepo(db_manager=db_manager)
         user_message = chat_manager.chat_history_manager._create_user_message(
-            user_query=body.user_question,
-            selected_docs=body.selected_documents,
+            user_query=body.user_question
         )
         conversation = chat_repo.get(user_email=user.email, chat_id=chat_id)
         conversation = redact_nested(conversation, pii_redactor)
@@ -401,13 +406,10 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
             "chat_history": chat_history,
             "provider": provider,
             "user_roles": user.groups,
-            "doc_search": body.doc_search,
-            "web_search": body.web_search,
+            "doc_search": doc_search_allowed,
+            "web_search": web_search_allowed,
             "internal_knowledge": body.internal_knowledge,
             "selected_language": body.selected_language,
-            "selected_documents": body.selected_documents,
-            "selected_page_numbers": body.selected_page_numbers,
-            "selected_chunk_numbers": body.selected_chunk_numbers,
             "prev_answer": ChatMessage(
                 role="assistant",
                 content=body.assistant_answer["content"],
@@ -417,6 +419,8 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
             "provided_sources": [],
             "approval_id": body.approval_id,
             "workspace_files": body.workspace_files,
+            "uploaded_files": body.uploaded_files,
+            "vision_llm": vision_llm,
         }
 
         # Generate answer

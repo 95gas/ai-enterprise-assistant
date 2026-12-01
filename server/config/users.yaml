@@ -9,6 +9,10 @@ credentials:
     viewer:
       - vieweruser@demo.com
   groups:
+    demo-full@gmail.com:
+      mode: extend
+      groups:
+        - demo-full-access
     demoextend@gmail.com:
       mode: extend
       groups:

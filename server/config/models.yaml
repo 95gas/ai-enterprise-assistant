@@ -9,10 +9,10 @@ models_info:
         embedding_dimensions: 384
     openrouter:
       free_chat:
-        actual_model_name: openrouter/free
+        actual_model_name: "openrouter:openai/gpt-6-luna"
         context_window: 200000
       free_embedder:
-        actual_model_name: nvidia/nemotron-3.5-embed-8b:free
+        actual_model_name: "qwen/qwen3-embedding-8b"
         embedding_dimensions: 4096
   # The backend always uses the first configured chat model.
   chat_models:

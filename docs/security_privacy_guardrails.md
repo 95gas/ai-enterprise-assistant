@@ -57,7 +57,8 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured declaratively via
 ## 4. OPA RBAC & Document-Level Corpus Isolation (`services/authentication/opa.py` & `config/opa/rbac.rego`)
 
 - **Open Policy Agent (OPA) Enforcement (`opa.py`, `rbac.rego`)**:
-  - Enforces role-based and group-based access control across chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), document ingestion (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL approval decisions (`hitl:approve`, `hitl:reject`).
+  - Enforces role-based and group-based access control across chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), tools (`tool:web_search`, `tool:doc_search`), document ingestion (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL approval decisions (`hitl:approve`, `hitl:reject`).
+  - Search-tool entitlements come from policy groups (`web-search-enabled`, `document-search-enabled`, or `demo-full-access`); chat requests cannot grant themselves tool access. Document-level visibility filtering remains an additional resource-level check.
   - Supports remote OPA server evaluation (`OPA_URL`) with fail-closed behavior (`OPA_FAIL_CLOSED=true`) and deterministic local Rego-equivalent fallback when no external OPA sidecar is configured.
   - Exposes `POST /authorize` on the Authentication Service and `require_opa_permission(...)` FastAPI / Flask guards.
 - **Metadata-Driven Access Control (`services/rag/filters.py`)**:

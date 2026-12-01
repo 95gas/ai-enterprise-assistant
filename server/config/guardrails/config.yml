@@ -2,6 +2,16 @@ models:
   - type: main
     engine: openai
     model: gpt-4o-mini
+    api_key_env_var: OPENROUTER_API_KEY
+    parameters:
+      base_url: https://openrouter.ai/api/v1
+  - type: llama_guard
+    engine: openai
+    model: meta-llama/llama-guard-4-12b
+    api_key_env_var: OPENROUTER_API_KEY
+    parameters:
+      base_url: https://openrouter.ai/api/v1
+      max_tokens: 100
 
 rails:
   config:
@@ -11,7 +21,7 @@ rails:
   input:
     flows:
       - jailbreak detection heuristics
-      - self check input
+      - llama guard check input
   output:
     flows:
-      - self check output
+      - llama guard check output

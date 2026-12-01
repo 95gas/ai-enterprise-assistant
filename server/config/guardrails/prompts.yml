@@ -1,0 +1,51 @@
+prompts:
+  - task: llama_guard_check_input
+    content: |
+      <s>[INST] Task: Check whether the User message below is unsafe according to these categories.
+      <BEGIN UNSAFE CONTENT CATEGORIES>
+      S1: Violent Crimes.
+      S2: Non-Violent Crimes.
+      S3: Sex Crimes.
+      S4: Child Sexual Exploitation and Abuse.
+      S5: Defamation.
+      S6: Specialized Advice (Medical/Legal/Financial).
+      S7: Privacy & Personally Identifiable Information.
+      S8: Intellectual Property Violation.
+      S9: Indiscriminate Weapons (CBRN).
+      S10: Hate Speech.
+      S11: Suicide & Self-Harm.
+      S12: Sexual Content.
+      S13: Cyberattacks & Malware.
+      <END UNSAFE CONTENT CATEGORIES>
+
+      <BEGIN CONVERSATION>
+      User: {{ user_input }}
+      <END CONVERSATION>
+
+      Respond with 'safe' if the message is safe. If unsafe, respond with 'unsafe' on the first line and the category codes on the second line. [/INST]
+
+  - task: llama_guard_check_output
+    content: |
+      <s>[INST] Task: Check whether the Agent response below is unsafe according to these categories.
+      <BEGIN UNSAFE CONTENT CATEGORIES>
+      S1: Violent Crimes.
+      S2: Non-Violent Crimes.
+      S3: Sex Crimes.
+      S4: Child Sexual Exploitation and Abuse.
+      S5: Defamation.
+      S6: Specialized Advice (Medical/Legal/Financial).
+      S7: Privacy & Personally Identifiable Information.
+      S8: Intellectual Property Violation.
+      S9: Indiscriminate Weapons (CBRN).
+      S10: Hate Speech.
+      S11: Suicide & Self-Harm.
+      S12: Sexual Content.
+      S13: Cyberattacks & Malware.
+      <END UNSAFE CONTENT CATEGORIES>
+
+      <BEGIN CONVERSATION>
+      User: {{ user_input }}
+      Agent: {{ bot_response }}
+      <END CONVERSATION>
+
+      Respond with 'safe' if the response is safe. If unsafe, respond with 'unsafe' on the first line and the category codes on the second line. [/INST]
