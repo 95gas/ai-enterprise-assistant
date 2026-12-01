@@ -43,7 +43,11 @@ function ChatPage() {
   const [selectedDocuments, setSelectedDocuments] = useState<Document[]>([])
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [docSearch, setDocSearch] = useState(false)
-  const [webSearch, setWebSearch] = useState(false)
+  const [webSearch, setWebSearch] = useState(user?.permissions.web_search ?? false)
+
+  useEffect(() => {
+    setWebSearch(user?.permissions.web_search ?? false)
+  }, [user?.permissions.web_search])
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {

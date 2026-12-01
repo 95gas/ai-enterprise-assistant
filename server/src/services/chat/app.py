@@ -443,12 +443,19 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
                 action_frames.append(frame)
                 continue
 
-            final_resp = redact_nested(final_resp, pii_redactor)
+            if hasattr(final_resp, "model_dump"):
+                final_resp = final_resp.model_dump()
             if isinstance(final_resp, dict) and isinstance(final_resp.get("answer"), str):
-                final_resp["answer"] = await nemo_guardrails.check_output(
+                answer = await nemo_guardrails.check_output(
                     body.user_question, final_resp["answer"]
                 )
-                final_resp["answer"] = pii_redactor.redact(final_resp["answer"])
+                final_resp = redact_nested(
+                    {key: value for key, value in final_resp.items() if key != "answer"},
+                    pii_redactor,
+                )
+                final_resp["answer"] = pii_redactor.redact(answer)
+            else:
+                final_resp = redact_nested(final_resp, pii_redactor)
             if isinstance(final_resp, dict) and action_frames:
                 metadata = final_resp.get("metadata") or {}
                 metadata["actions"] = action_frames

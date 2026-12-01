@@ -229,3 +229,61 @@ def test_code_approval_cannot_be_bypassed_by_auto_approve():
         explicit_user_approval=True,
     ))
     assert consumed.status == "consumed"
+
+
+def test_agent_returns_the_final_cumulative_streamed_text(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "src.services.chat.workflows.base.STORAGE_CHATS",
+        tmp_path,
+    )
+    streamed_text = ["The answer", "The answer is 42."]
+
+    class FakeStreamResult:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def stream_text(self):
+            for text in streamed_text:
+                yield text
+
+    class FakeAgent:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_stream(self, *_args, **_kwargs):
+            return FakeStreamResult()
+
+    monkeypatch.setattr(tool_agent, "Agent", FakeAgent)
+    monkeypatch.setattr(tool_agent, "build_pydantic_ai_model", lambda *args, **kwargs: None)
+
+    workflow = ToolAgent(
+        llm=TestModel(),
+        helper_llm=TestModel(),
+        provider="openai",
+        db_manager=DummyDBManager(),
+        chat_id="chat-stream-1",
+        user="alice@example.test",
+    )
+    monkeypatch.setattr(workflow.tokenizer, "count", lambda _text: 1)
+    monkeypatch.setattr(workflow, "save_tokens", lambda *_args, **_kwargs: None)
+    events = []
+    ctx = SimpleNamespace(write_event_to_stream=events.append)
+    ev = SimpleNamespace(
+        chat_history=[SimpleNamespace(content="What is the answer?")],
+    )
+
+    result = asyncio.run(workflow.run_agent(ctx, ev))
+
+    assert result.response == streamed_text[-1]
+    assert [event.msg for event in events if event.is_answer] == streamed_text
+
+
+def test_web_search_is_described_as_a_per_request_capability():
+    disabled_prompt = ToolAgent._system_prompt(SimpleNamespace(web_search=False))
+    enabled_prompt = ToolAgent._system_prompt(SimpleNamespace(web_search=True))
+
+    assert "lacks web-search capability globally" in disabled_prompt
+    assert "Use web search for current or live information" in enabled_prompt

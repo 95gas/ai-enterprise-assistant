@@ -1,4 +1,4 @@
-import { Code2, Folder, Maximize2, Minimize2, Send, Trash2 } from "lucide-react";
+import { Folder, Maximize2, Minimize2, Plus, Send, Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { useEffect, useRef, useState, Suspense } from "react";
@@ -160,13 +160,15 @@ function ChatTextbox({message, setMessage, selectedModel, workflow, loading, sel
           />
           <div className="flex items-center gap-1">
             <Button
+              size="icon"
               type="button"
               variant="outline"
               disabled={disabled}
+              aria-label="Add code files"
+              title={`Add code files (${Object.keys(workspaceFiles).length}/${MAX_WORKSPACE_FILES})`}
               onClick={() => filesInput.current?.click()}
             >
-              <Code2 />
-              <Trans>Code files ({Object.keys(workspaceFiles).length}/{MAX_WORKSPACE_FILES})</Trans>
+              <Plus className="h-4 w-4" />
             </Button>
             {Object.keys(workspaceFiles).length > 0 && (
               <Button

@@ -185,13 +185,20 @@ async def handle_streaming_response(
                 if socket_id:
                     emit(f"chat-{chat_id}", frame, namespace="/", to=socket_id)
                 continue
-            final_resp = redact_nested(final_resp, redactor)
+            if hasattr(final_resp, "model_dump"):
+                final_resp = final_resp.model_dump()
             if isinstance(final_resp, dict) and isinstance(final_resp.get("answer"), str):
-                final_resp["answer"] = await guardrails.check_output(
+                answer = await guardrails.check_output(
                     user_input,
                     final_resp["answer"],
                 )
-                final_resp["answer"] = redactor.redact(final_resp["answer"])
+                final_resp = redact_nested(
+                    {key: value for key, value in final_resp.items() if key != "answer"},
+                    redactor,
+                )
+                final_resp["answer"] = redactor.redact(answer)
+            else:
+                final_resp = redact_nested(final_resp, redactor)
             if isinstance(final_resp, dict) and action_frames:
                 metadata = final_resp.get("metadata")
                 if not isinstance(metadata, dict):

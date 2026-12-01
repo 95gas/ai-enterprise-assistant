@@ -48,6 +48,7 @@ function RecentChatItem({
   onRenamed: (chatId: string, name: string) => void
 }) {
   const [renameOpen, setRenameOpen] = useState(false)
+  const [contextMenuOpen, setContextMenuOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [name, setName] = useState(chat.name ?? "")
   const [error, setError] = useState<string>()
@@ -95,7 +96,7 @@ function RecentChatItem({
 
   return (
     <>
-      <ContextMenu.Root>
+      <ContextMenu.Root open={contextMenuOpen} onOpenChange={setContextMenuOpen}>
         <ContextMenu.Trigger asChild>
           <SidebarMenuItem>
             <NavLink to={"/chats/" + chat.id}>
@@ -115,7 +116,8 @@ function RecentChatItem({
               onSelect={() => {
                 setName(chat.name ?? "")
                 setError(undefined)
-                setRenameOpen(true)
+                setContextMenuOpen(false)
+                window.setTimeout(() => setRenameOpen(true), 0)
               }}
             >
               <Edit2 className="h-4 w-4" />

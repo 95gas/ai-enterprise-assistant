@@ -8,6 +8,7 @@ from src.common.privacy.pii_redactor import PresidioRedactor, redact_nested
 class Finding:
     start: int
     end: int
+    entity_type: str = "EMAIL_ADDRESS"
 
 
 @dataclass
@@ -43,6 +44,43 @@ def test_redacts_detected_text(monkeypatch):
     )
 
     assert redactor.redact("Contact person@example.com today") == "Contact [redacted] today"
+
+
+def test_redacts_only_pii_entities_and_full_person_names():
+    text = "Markdown and LaTeX tomorrow. Alice Smith sent this."
+
+    class MixedEntityAnalyzer:
+        def analyze(self, text, language):
+            findings = []
+            for value, entity_type in (
+                ("Markdown", "PERSON"),
+                ("LaTeX", "ORGANIZATION"),
+                ("tomorrow", "DATE_TIME"),
+                ("Alice Smith", "PERSON"),
+            ):
+                start = text.index(value)
+                findings.append(Finding(start, start + len(value), entity_type))
+            return findings
+
+    redactor = PresidioRedactor(
+        MixedEntityAnalyzer(),
+        FakeAnonymizer(),
+        ReplaceOperator({"new_value": "[PII REDACTED]"}),
+    )
+
+    assert redactor.redact(text) == "Markdown and LaTeX tomorrow. [PII REDACTED] sent this."
+
+
+def test_redaction_marker_is_idempotent():
+    redactor = PresidioRedactor(
+        FakeAnalyzer(),
+        FakeAnonymizer(),
+        ReplaceOperator({"new_value": "[PII REDACTED]"}),
+    )
+
+    redacted = redactor.redact("Contact person@example.com")
+
+    assert redactor.redact(redacted) == redacted
 
 
 def test_returns_unchanged_text_when_no_entity_is_detected():

@@ -40,6 +40,9 @@ function getRouteLiks(routes: Route[]): {
 function AppSidebar() {
   const { user, logout } = useAuth()
   const { setTheme } = useTheme()
+  const visibleGroups = user?.groups.filter(
+    (group) => group.toLowerCase() !== user.email.toLowerCase(),
+  ) ?? []
 
   const matches = useMatches()
   const revalidator = useRevalidator()
@@ -183,12 +186,12 @@ function AppSidebar() {
                         groups so a user can self-diagnose "why
                         don't I see app X?" — the orchestrator + the
                         apps list both filter by these. */}
-                    {user?.groups && user.groups.length > 0 && (
+                    {visibleGroups.length > 0 && (
                       <span
                         className="truncate text-[10px] opacity-60"
-                        title={user.groups.join(", ")}
+                        title={visibleGroups.join(", ")}
                       >
-                        {user.groups.join(", ")}
+                        {visibleGroups.join(", ")}
                       </span>
                     )}
                   </div>
