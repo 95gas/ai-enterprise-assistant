@@ -292,6 +292,8 @@ specific, secured connectivity design requires it.
 
 For chart-specific configuration and remaining application caveats, see the
 [Helm deployment README](../deploy/helm/ai-enterprise-assistant/README.md).
+For the implemented runtime model, scaling behavior, and unresolved production
+work, see [Architecture and Scalability](scalability_and_architecture.md).
 For local Docker Compose operations, see
 [Deployment, Observability & Testing](deployment_observability_testing.md).
 

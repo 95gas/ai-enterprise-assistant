@@ -144,3 +144,17 @@ export type SystemMessage = {
 }
 
 export type Message = UserMessage | AssistantMessage
+
+export function createStoppedAssistantMessage(): AssistantMessage {
+  return {
+    role: MessageRole.Assistant,
+    content: "Stopped by the user.",
+    timestamp: new Date().toISOString(),
+    sources: [],
+    metadata: {
+      input_tokens: 0,
+      output_tokens: 0,
+      llm_model: "None",
+    },
+  }
+}

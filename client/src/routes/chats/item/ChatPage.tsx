@@ -5,7 +5,7 @@ import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
-import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message";
+import { createStoppedAssistantMessage, DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Repeat from "@/components/ui/custom/repeat";
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments";
@@ -67,6 +67,7 @@ function ChatPage() {
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
   const activeRequest = useRef<AbortController | null>(null)
+  const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
 
   useEffect(() => {
@@ -113,6 +114,7 @@ function ChatPage() {
       // strings feed the streaming text bubble, and the closing
       // envelope is handled by `callChatCompletion`'s `.then(...)`.
       socket.on(`chat-${chatId}`, (data) => {
+        if (stoppingRef.current) return
         if (isAgentActionFrame(data)) {
           setAgentActions(prev => [...prev, data])
           return
@@ -226,15 +228,35 @@ function ChatPage() {
     setAgentActions([])
     const cancellation = chatId ? cancelChatAnswer(chatId) : Promise.resolve()
     controller.abort()
+    let serverStopped = false
     try {
       await cancellation
+      serverStopped = true
+      const turn = activeTurn.current
+      if (turn) {
+        const updatedMessages: Message[] = [
+          ...turn.oldMessages,
+          turn.userMessage,
+          createStoppedAssistantMessage(),
+        ]
+        setMessages(updatedMessages)
+        setLatestUserMessage(undefined)
+        setLatestUserTimestamp(undefined)
+        const response = await saveChatWithMessages(chatId, updatedMessages)
+        if (!response.ok) {
+          throw new Error(`Failed to save stopped conversation (${response.status}).`)
+        }
+        activeTurn.current = null
+      }
       if (activeRequest.current === controller) activeRequest.current = null
       stoppingRef.current = false
       setLoading(false)
     } catch (error) {
-      stoppingRef.current = false
+      setLoading(false)
       console.error("Unable to stop the response:", error)
-      window.alert(t`Unable to stop the response on the server. It may continue running.`)
+      window.alert(serverStopped
+        ? t`The response was stopped, but the conversation could not be saved.`
+        : t`Unable to stop the response on the server. It may continue running.`)
     } finally {
       setStopping(false)
     }
@@ -252,8 +274,9 @@ function ChatPage() {
     setMessage("")
 
     const oldMessages = messages
-
-    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}, workflow)
+    const userMessage: UserMessage = {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}
+    activeTurn.current = { oldMessages, userMessage }
+    callChatCompletion(oldMessages, userMessage, workflow)
     setUploadedFiles([])
     setWorkspaceFiles({})
   }
@@ -292,7 +315,7 @@ function ChatPage() {
             </Suspense>
             
             {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
-            {(loading || latestAssistantMessage !== undefined) && (
+            {(loading || latestAssistantMessage !== undefined) && !stopping && (
               <AssistantMessageComponent
                 text={latestAssistantMessage ?? ""}
                 loading={loading && !stopping}
