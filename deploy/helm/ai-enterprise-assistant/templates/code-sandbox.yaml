@@ -1,0 +1,78 @@
+{{- if .Values.codeSandbox.enabled }}
+{{- if not .Values.codeSandbox.existingClaim }}
+{{- fail "codeSandbox.existingClaim must name a ReadWriteMany PVC when codeSandbox is enabled" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "assistant.fullname" . }}-code-runner
+  labels:
+    {{- include "assistant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: code-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: code-runner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: code-runner
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.backend.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: code-runner
+          image: "{{ .Values.codeSandbox.image.repository }}:{{ .Values.codeSandbox.image.tag }}"
+          imagePullPolicy: {{ .Values.codeSandbox.image.pullPolicy }}
+          env:
+            - name: CODE_SANDBOX_JOBS_DIR
+              value: /sandbox_jobs
+            - name: CODE_SANDBOX_WORKDIR
+              value: /tmp/code-sandbox
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETUID", "SETGID"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.codeSandbox.resources | nindent 12 }}
+          volumeMounts:
+            - name: code-sandbox-jobs
+              mountPath: /sandbox_jobs
+            - name: workdir
+              mountPath: /tmp
+      volumes:
+        - name: code-sandbox-jobs
+          persistentVolumeClaim:
+            claimName: {{ .Values.codeSandbox.existingClaim }}
+        - name: workdir
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "assistant.fullname" . }}-code-runner-deny-network
+  labels:
+    {{- include "assistant.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: code-runner
+  policyTypes:
+    - Ingress
+    - Egress
+{{- end }}

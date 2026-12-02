@@ -1,0 +1,150 @@
+nameOverride: ""
+fullnameOverride: ""
+
+backend:
+  image:
+    repository: ghcr.io/95gas/ai-enterprise-assistant-backend
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  existingSecret: ai-enterprise-assistant-secrets
+  imagePullSecrets: []
+  env: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+temporal:
+  address: temporal:7233
+  namespace: default
+
+services:
+  gateway:
+    enabled: true
+    replicas: 2
+    port: 8080
+    command: ["gunicorn"]
+    args: ["--worker-class", "gthread", "--workers", "1", "--threads", "100", "--bind", "0.0.0.0:8080", "wsgi:app"]
+    readinessPath: /healthcheck
+    livenessPath: /healthz
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { cpu: "2", memory: 4Gi }
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+  auth-service:
+    enabled: true
+    replicas: 1
+    port: 8000
+    portEnv: AUTH_SERVICE_PORT
+    command: ["python", "-m", "src.services.authentication.app"]
+    readinessPath: /healthcheck
+    livenessPath: /healthcheck
+  chat-service:
+    enabled: true
+    replicas: 1
+    port: 8000
+    portEnv: CHAT_SERVICE_PORT
+    command: ["python", "-m", "src.services.chat.app"]
+    readinessPath: /healthcheck
+    livenessPath: /healthcheck
+  rag-service:
+    enabled: true
+    replicas: 1
+    port: 8000
+    portEnv: RAG_SERVICE_PORT
+    command: ["python", "-m", "src.services.rag.app"]
+    readinessPath: /healthcheck
+    livenessPath: /healthcheck
+  md-maker:
+    enabled: true
+    replicas: 1
+    port: 8000
+    command: ["python", "-m", "uvicorn", "src.services.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    readinessPath: /healthcheck
+    livenessPath: /healthcheck
+  md-ingestor:
+    enabled: true
+    replicas: 1
+    port: 8000
+    command: ["python", "-m", "uvicorn", "src.services.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    readinessPath: /healthcheck
+    livenessPath: /healthcheck
+  temporal-worker:
+    enabled: true
+    replicas: 1
+    command: ["python", "-m", "src.services.temporal.worker"]
+    extraEnv:
+      - name: TEMPORAL_ENABLED
+        value: "true"
+      - name: MD_MAKER_URL
+        value: http://{{ include "assistant.fullname" . }}-md-maker:8000
+      - name: MD_INGESTOR_URL
+        value: http://{{ include "assistant.fullname" . }}-md-ingestor:8000
+  evaluation:
+    enabled: false
+    replicas: 1
+    port: 8012
+    command: ["uvicorn", "src.services.evaluation.app:app", "--host", "0.0.0.0", "--port", "8012", "--log-level", "info", "--loop", "asyncio"]
+    readinessPath: /evaluate/health
+    livenessPath: /evaluate/health
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: "2", memory: 4Gi }
+
+frontend:
+  enabled: true
+  image:
+    repository: ghcr.io/95gas/ai-enterprise-assistant-frontend
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+sharedStorage:
+  existingClaim: ""
+  mountPath: /tmp/demo-document-staging
+
+migration:
+  enabled: true
+  backoffLimit: 3
+
+codeSandbox:
+  enabled: false
+  existingClaim: ""
+  image:
+    repository: ghcr.io/95gas/ai-enterprise-assistant-code-sandbox
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  hosts:
+    - host: askme.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []

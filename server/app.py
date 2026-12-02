@@ -59,7 +59,7 @@ logging.getLogger("gunicorn.access").addFilter(HealthCheckFilter())
 logging.getLogger("gunicorn.access").addFilter(MetricsCheckFilter())
 
 # Initialize Flask-socketio
-socketio = SocketIO()
+socketio = SocketIO(async_mode="threading")
 
 # Initialize DebugLogger
 logger = DebugLogger(user="system", class_name="app", main_feature="SYSTEM")
@@ -81,7 +81,7 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
 
     # Create Flask app
     app = Flask(__name__)
-    app.secret_key = os.urandom(24)
+    app.secret_key = os.getenv("FLASK_SECRET_KEY") or os.urandom(24)
     app.extensions["pii_redactor"] = pii_redactor or get_default_redactor()
     app.extensions["nemo_guardrails"] = nemo_guardrails or NemoGuardrailsService()
     app.extensions["temporal_agent_loop"] = (
@@ -145,6 +145,11 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     def healthcheck():
         """Return the application health status."""
         return {"healthcheck": "HEALTHCHECK STATUS: EVERYTHING OK!"}
+
+    @app.route("/healthz", methods=["GET"])
+    def liveness():
+        """Report that the gateway process is running."""
+        return {"status": "ok"}
 
     # --- SocketIO Handlers ---
     @socketio.on("connect")

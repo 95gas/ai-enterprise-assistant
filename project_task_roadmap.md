@@ -15,8 +15,13 @@
 | `[DONE]` | **Rewrite Using PEP** | Refactor and format the codebase to strictly follow Python Enhancement Proposals (e.g., PEP 8 style, PEP 484 type hints). |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
 | `[ ]` | **Fix STOP** |  |
-| `[ ]` | **understand how to scale it up** |  |
-| `[ ]` | **understand how to set up an evaluation pipeline** |  |
+| `[DONE]` | **understand how to scale it up** |  |
+| `[DONE]` | **understand how to set up an evaluation pipeline** |  |
+| `[ ]` | **Apply the new ui** |  |
+| `[ ]` | **add graphrag** |  |
+
+
+
 
 ---
 

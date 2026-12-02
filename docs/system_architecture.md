@@ -20,20 +20,20 @@ flowchart TB
     end
 
     subgraph Microservices["Backend Microservices (server/src/services/)"]
-        Auth["Authentication Service<br/>(DB + Flask Session / JWT)"]
-        Chat["Chat Service<br/>(Single Tool-Using Agent)"]
+        Auth["Authentication Service<br/>(PostgreSQL + Bearer JWT / RBAC)"]
+        Chat["Chat Service<br/>(Multi-Agent Orchestrator & Specialists)"]
         RAG["Hybrid RAG Service<br/>(Vector + Graph + Reranker)"]
         MDMaker["MD Maker Service<br/>(PDF / Office / VLM Parser)"]
         MDIngest["MD Ingestor Service<br/>(Chunker / Embedder / Indexer)"]
-        Temporal["Temporal Workers<br/>(Durable Workflows & Activities)"]
+        Temporal["Temporal Worker<br/>(Document Workflows & Activities)"]
     end
 
     subgraph DataLayer["Polyglot Persistence & External Connectors"]
         PG[("PostgreSQL<br/>Users, Chats, Messages,<br/>Tokens, Feedback")]
-        Neo4j[("Neo4j<br/>Vector Store")]
-        Vec[("Vector Store<br/>Dense Embeddings")]
+        Neo4j[("Neo4j<br/>Vector + Full-Text Index")]
         S3[("S3 Storage<br/>Raw & Markdown Docs")]
-        SP["SharePoint<br/>Enterprise Docs"]
+        Redis[("Redis<br/>Task Status + Socket.IO Queue")]
+        TemporalServer[("Temporal Server<br/>Workflow History + Task Queues")]
     end
 
     subgraph ObsLayer["Observability Stack"]
@@ -49,26 +49,23 @@ flowchart TB
     GW --> GR
     GR --> Auth
     GR --> Chat
-    GR --> MDMaker
     Chat <--> RAG
-    Chat <--> Temporal
-    MDMaker --> MDIngest
+    RAG --> TemporalServer
+    TemporalServer --> Temporal
     Temporal --> MDMaker
     Temporal --> MDIngest
 
     Auth --> PG
     Chat --> PG
-    RAG --> Vec
     RAG --> Neo4j
-    MDMaker --> S3
-    MDMaker --> SP
-    MDIngest --> Vec
     MDIngest --> Neo4j
     MDIngest --> S3
+    MDMaker --> Redis
+    MDIngest --> Redis
+    GW --> Redis
 
-    GW -.-> OTel
-    Microservices -.-> OTel
-    OTel --> Prom
+    GW -. "OTLP logs / traces" .-> OTel
+    Microservices -. "Prometheus /metrics" .-> Prom
     OTel --> Loki
     OTel --> Tempo
     Prom & Loki & Tempo --> Graf
@@ -78,7 +75,7 @@ flowchart TB
 
 ## Core Microservices Breakdown
 
-All microservices follow a standardized layout enforced by `server/src/common/microservices/` (`base.py` and `schemas.py`) and verified by `server/tests/test_service_layout.py` and `server/tests/test_microservices_orchestration.py`.
+The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-submission base in `server/src/common/microservices/` (`base.py` and `schemas.py`). The authentication, chat, and RAG services are separate FastAPI applications with their own route and lifecycle setup. These contracts are covered by `server/tests/test_service_layout.py` and `server/tests/test_microservices_orchestration.py`.
 
 ### 1. API Gateway (`server/app.py`)
 - **Role**: Unified external entry point for the React client and external API consumers.
@@ -101,7 +98,7 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
   - `qa_manager.py`: Coordinates Q&A turns between user queries, guardrails, RAG retrieval, and specialized agents.
   - `agents/orchestrator.py`: Intent router, web/document/file/Markdown/code specialists, and mandatory final answer synthesis.
   - `workflows/base.py`: Shared retrieval, model, and streaming primitives used by the orchestrator.
-  - `temporal.py`: Dispatches long-running or asynchronous chat workflows to Temporal.
+  - `temporal.py`: Defines a bounded agent-loop workflow and client scaffold. The current chat request path does not invoke it, and Compose does not start its corresponding agent-loop worker.
 
 ### 4. Vector RAG Service (`server/src/services/rag/`)
 - **Role**: Knowledge retrieval combining semantic vector search and full-text search over the Neo4j-backed vector index.
@@ -131,15 +128,15 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
 ### 7. Temporal Durable Execution Service (`server/src/services/temporal/`)
 - **Role**: Guarantees fault tolerance, retries, and state durability for long-running background operations.
 - **Key Modules**:
-  - `workflows.py`: Deterministic workflow definitions (e.g., bulk SharePoint/S3 ingestion, multi-step deep research).
-  - `activities.py`: Non-deterministic I/O activities calling `md_maker`, `md_ingestor`, and LLM APIs.
-  - `worker.py` & `client.py`: Worker polling daemon and workflow submission client.
+  - `workflows.py`: Document ingestion, batch deletion, extraction, and evaluation workflow definitions.
+  - `activities.py`: Activities that submit/poll document microservice tasks and run the evaluation benchmark.
+  - `worker.py` & `client.py`: The worker registers document extraction, ingestion, and deletion activities. `EvaluationWorkflow` is registered as a workflow type, but its `run_evaluation_activity` is not registered by this worker, so that workflow cannot currently complete here.
 
 ---
 
 ## Shared Foundation (`server/src/common/`)
 
-To prevent code duplication and enforce backend standardization (see `BACKEND_STANDARDIZATION.md`), all microservices share `server/src/common/`:
+Shared packages in `server/src/common/` provide reusable connectors and utilities. Individual services import the components they need:
 
 - **Connectors (`common/connectors/`)**:
   - `postgres/`: SQLAlchemy/asyncpg repositories for `chat`, `user`, `token`, and `feedback` (`models.py`, `base.py`).

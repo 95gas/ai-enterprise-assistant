@@ -1,6 +1,6 @@
 # Vector RAG Engine & Document Ingestion Pipeline
 
-`ai-enterprise-assistant` implements a **Temporal-orchestrated ingestion pipeline** (`raw → Markdown (md-converter / md_maker) → S3 → chunk → embed → Neo4j vector index`) with **UUIDv7 `KnowledgeSourceID` provenance tracing** (`server/src/knowledge/provenance.py`) paired with a retrieval service that combines dense vector similarity and full-text search.
+The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`server/src/knowledge/provenance.py`) into retrieval and citations.
 
 Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
 
@@ -28,6 +28,7 @@ flowchart LR
     end
 
     subgraph Stage2["Stage 2: MD Ingestor (services/md_ingestor/)"]
+        StoreMD["Upload Markdown pages to S3"]
         Chunk["Structure-Aware Chunker<br/>(pipeline/chunker.py)"]
         Embed["Batch Embedder<br/>(pipeline/embedder.py)"]
     end
@@ -45,8 +46,8 @@ flowchart LR
 
     Upload & SP & S3Raw --> Parsers
     Parsers --> Part --> VLM --> MDVal
-    MDVal --> S3MD
-    MDVal --> Chunk
+    MDVal --> StoreMD --> S3MD
+    StoreMD --> Chunk
     Chunk --> Embed --> Neo4j
 
     Filter --> Retriever

@@ -19,7 +19,6 @@ from src.common.telemetry import configure_fastapi_metrics
 from config.settings import SettingsManager
 
 import redis.asyncio as aioredis
-from fakeredis import aioredis as fake_aioredis
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -75,25 +74,31 @@ class Microservice(abc.ABC, Generic[InputT, OutputT]):
         redis_db = int(os.getenv("REDIS_DB", getattr(settings.redis, "db", 0)))
         redis_url = os.getenv("REDIS_URL", getattr(settings.redis, "url", None))
 
-        try:
-            if redis_url:
-                self.redis = aioredis.from_url(redis_url, decode_responses=True)
-            else:
-                self.redis = aioredis.Redis(
-                    host=redis_host,
-                    port=redis_port,
-                    password=redis_password,
-                    db=redis_db,
-                    decode_responses=True,
-                )
-            self.logger.success(
-                f"Configured Redis client targeting {redis_host}:{redis_port}."
+        if redis_url:
+            self.redis = aioredis.from_url(redis_url, decode_responses=True)
+        else:
+            self.redis = aioredis.Redis(
+                host=redis_host,
+                port=redis_port,
+                password=redis_password,
+                db=redis_db,
+                decode_responses=True,
             )
-        except Exception as e:
-            self.logger.warning(
-                f"Could not initialize Redis client ({e}); falling back to FakeRedis."
-            )
-            self.redis = fake_aioredis.FakeRedis(decode_responses=True)
+        self.logger.success(
+            f"Configured Redis client targeting {redis_host}:{redis_port}."
+        )
+
+        @self.app.get("/healthcheck")
+        async def healthcheck():
+            """Check that the service and its shared task store are available."""
+            try:
+                await self.redis.ping()
+            except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as e:
+                self.logger.error(f"Redis health check failed: {e}")
+                raise HTTPException(
+                    status_code=503, detail="Task tracking is unavailable"
+                ) from e
+            return {"status": "ok"}
 
         # --- Dynamic Route Registration ---
         self._register_routes()
@@ -220,16 +225,15 @@ class Microservice(abc.ABC, Generic[InputT, OutputT]):
         try:
             await self.redis.set(f"task:{task_id}", json_str, ex=TASK_TTL)
         except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as e:
-            if not isinstance(self.redis, fake_aioredis.FakeRedis):
-                self.logger.warning(
-                    f"Live Redis unavailable ({e}); falling back to FakeRedis."
-                )
-                self.redis = fake_aioredis.FakeRedis(decode_responses=True)
-                await self.redis.set(f"task:{task_id}", json_str, ex=TASK_TTL)
-            else:
-                self.logger.error(f"Redis save error: {e}")
+            self.logger.error(f"Redis save error: {e}")
+            raise HTTPException(
+                status_code=503, detail="Task tracking is unavailable"
+            ) from e
         except Exception as e:
             self.logger.error(f"Redis save error: {e}")
+            raise HTTPException(
+                status_code=500, detail="Unable to persist task status"
+            ) from e
 
     async def _get_task(self, task_id: str) -> Optional[Dict]:
         """Retrieves JSON string from Redis and parses to Dict."""
@@ -239,17 +243,15 @@ class Microservice(abc.ABC, Generic[InputT, OutputT]):
                 return None
             return json.loads(json_str)
         except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as e:
-            if not isinstance(self.redis, fake_aioredis.FakeRedis):
-                self.logger.warning(
-                    f"Live Redis unavailable ({e}); falling back to FakeRedis."
-                )
-                self.redis = fake_aioredis.FakeRedis(decode_responses=True)
-                json_str = await self.redis.get(f"task:{task_id}")
-                return json.loads(json_str) if json_str else None
-            return None
+            self.logger.error(f"Redis get error: {e}")
+            raise HTTPException(
+                status_code=503, detail="Task tracking is unavailable"
+            ) from e
         except Exception as e:
             self.logger.error(f"Redis get error: {e}")
-            return None
+            raise HTTPException(
+                status_code=500, detail="Unable to read task status"
+            ) from e
 
     async def _update_task_status(self, task_id: str, status: str):
         """Fetch, Update Status, Save."""

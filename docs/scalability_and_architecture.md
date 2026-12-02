@@ -1,8 +1,8 @@
 # Architecture & Scalability Recommendations
 
-This document describes a practical path to make `ai-enterprise-assistant`
-easier to deploy and scale. It is a recommendation based on the current
-repository, not a claim that the production deployment is already implemented.
+This document records the scalability direction, the Kubernetes deployment
+baseline now in the repository, and the remaining work before production
+reliability can be claimed.
 
 ## Recommended Direction
 
@@ -27,9 +27,10 @@ development defaults.
   process owns each capability and which routes are still needed before
   retiring or consolidating either path.
 - `server/src/common/microservices/base.py` uses FastAPI `BackgroundTasks` and
-  Redis for task tracking, with an in-memory FakeRedis fallback. In-process
-  work and state are not a durable queue: process restarts or multiple
-  application replicas can lose work or make task status inconsistent.
+  Redis for task tracking. The FakeRedis fallback has been removed; task
+  submission and status now fail explicitly when Redis is unavailable. Redis
+  keeps task status shared across replicas, but the in-process background
+  execution is still not a durable queue and may be interrupted by a restart.
 - Temporal is present, but the Compose configuration starts its development
   server with a local database file. That is suitable for development, not a
   production high-availability deployment.
@@ -37,12 +38,11 @@ development defaults.
   while `server/pyproject.toml` contains a large shared dependency set. This
   increases image size and couples otherwise independent service releases.
 - The Compose client starts Vite's development server, and backend services
-  publish individual host ports. This is convenient locally but is not a
-  production ingress/load-balancer arrangement.
-- `server/app.py` generates the Flask session signing key with
-  `os.urandom(24)` during application creation. Replicas need a stable,
-  securely configured shared key; otherwise sessions will not be consistent
-  across instances and can be invalidated on restart.
+  publish individual host ports. A separate static Nginx frontend image is
+  available for Kubernetes.
+- `server/app.py` supports a stable `FLASK_SECRET_KEY`; without it, local
+  development retains the random-key fallback. Kubernetes must source the key
+  from a Secret shared by all gateway replicas.
 
 ## Target Deployment Shape
 
@@ -105,13 +105,36 @@ Choose one production target first; do not make Kubernetes and a cloud-specific
 container platform first-class targets at the same time without a concrete
 need.
 
-- If the team already operates Kubernetes or needs multi-node scheduling and
-  workload autoscaling, package the services as a Helm chart with documented
-  values and production examples.
+- The repository includes a Helm chart at
+  `deploy/helm/ai-enterprise-assistant` for Kubernetes deployments.
 - If the deployment is on AWS and the team wants less Kubernetes operations,
   an ECS/Fargate deployment is a reasonable alternative.
-- Keep Compose for local development and small single-host deployments, and
-  label its dev-only components and defaults clearly.
+- Keep Compose for local development and small single-host deployments.
+
+The chart deploys the frontend, gateway, API services, and Temporal worker as
+separate workloads, with per-service replicas/resources, health probes, rolling
+updates, optional CPU-based HPA, ingress WebSocket timeouts, an external Secret
+reference, and a pre-install/pre-upgrade database initialization Job. It
+expects external PostgreSQL, Redis, Neo4j, S3-compatible object storage, and
+Temporal. It does not install stateful infrastructure or add a new database.
+See `deploy/helm/ai-enterprise-assistant/README.md` for image, Secret, install,
+and storage configuration.
+
+The PostgreSQL Job currently calls SQLAlchemy `create_all`; it is not an
+Alembic-style versioned migration system. The service roles also continue to
+share one backend image and dependency environment.
+
+## Remaining Work Before Production
+
+- Move the remaining API-process background work into Temporal activities or
+  another durable queue before relying on restart-safe task acceptance.
+- Use a production Temporal deployment and validate its task queues, retries,
+  backups, and recovery procedures.
+- Load-test multiple gateway replicas, WebSocket reconnects, and service
+  scaling against the selected ingress, Redis, and external databases.
+- Establish and test backups/restores and versioned schema migrations.
+- Scale Temporal workers using task-queue backlog/latency metrics rather than
+  CPU-only autoscaling.
 
 The production deployment package should provide:
 

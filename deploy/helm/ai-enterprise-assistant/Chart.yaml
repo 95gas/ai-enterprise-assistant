@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ai-enterprise-assistant
+description: Scalable deployment of the ai-enterprise-assistant application workloads
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

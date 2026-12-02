@@ -2,7 +2,7 @@
 
 Welcome to the engineering documentation for **`ai-enterprise-assistant`**, an enterprise-grade Retrieval-Augmented Generation (RAG) and conversational AI platform.
 
-The system combines **hybrid vector retrieval** (dense vector search + full-text search over a Neo4j-backed vector index), an orchestrated set of focused chat specialists, an isolated code runner, **durable ingestion workflows** via Temporal, **multi-modal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, and a **white-label React/TypeScript web client**.
+The root [README](../README.md) provides the system overview. The documents below expand specific areas with implementation structure, detailed contracts, operational instructions, or production recommendations.
 
 ---
 
@@ -10,14 +10,15 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 
 | Document | Scope & Audience |
 | :--- | :--- |
-| **[System & Microservices Architecture](system_architecture.md)** | High-level topology, service boundaries, data persistence (PostgreSQL, Neo4j, S3, SharePoint), inter-service contracts, and end-to-end request flows. |
-| **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Intent routing, web/document/file specialists, Markdown generation, citations, and approval-gated isolated code execution. |
-| **[Vector RAG & Document Ingestion Pipeline](hybrid_rag_and_ingestion.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, vector and full-text retrieval, and metadata filtering. |
-| **[API Reference & Real-Time Streaming](api_and_realtime_spec.md)** | Gateway REST APIs (`/login`, `/general/v0/chats`, `/general/v0/docs`), internal microservice contracts, Socket.IO event protocol, and trace streaming schemas. |
-| **[Security, Privacy & Guardrails](security_privacy_guardrails.md)** | Local database authentication, JWT/session management, NVIDIA NeMo Guardrails, automated PII redaction, RBAC document filtering, and secrets management. |
-| **[Frontend & White-Label Architecture](frontend_and_whitelabel.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `askme`, `necto`). |
-| **[Deployment, Observability & Testing](deployment_observability_testing.md)** | Docker Compose stack, DB initialization, Temporal workers, OpenTelemetry/Prometheus/Loki/Tempo/Grafana dashboards, and Pytest suite. |
-| **[Architecture & Scalability Recommendations](scalability_and_architecture.md)** | Current deployment constraints, a replica-safe target shape, production packaging options, and a phased path to scalable deployment. |
+| **[System & Microservices Architecture](system_architecture.md)** | Module-level service boundaries, shared connectors, configuration ownership, persistence details, and request-flow topology beyond the README architecture summary. |
+| **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Specialist responsibilities and dependencies, per-agent configuration, progress reporting, citations, approval gates, and code-runner isolation. |
+| **[Vector RAG & Document Ingestion Pipeline](hybrid_rag_and_ingestion.md)** | Step-by-step parsing, enrichment, chunking, provenance, Neo4j indexing, access filtering, retrieval, and real-time ingestion status. |
+| **[API Reference & Real-Time Streaming](api_and_realtime_spec.md)** | Detailed gateway routes and payloads, cookie/JWT authentication, Socket.IO events, document progress stages, and internal service contracts. |
+| **[Security, Privacy & Guardrails](security_privacy_guardrails.md)** | Redaction scope and boundaries, input/output rails, OPA actions and fail-closed behavior, document-level filters, and credential handling. |
+| **[Frontend & White-Label Architecture](frontend_and_whitelabel.md)** | Provider and component responsibilities, route/API module map, localized content, tenant assets, and tenant-specific build steps. |
+| **[Deployment, Observability & Testing](deployment_observability_testing.md)** | Compose deployment and operations, Temporal worker setup, observability dashboards, test suite, evaluation configuration/API, and backend requirements. |
+| **[Production Deployment Guide](production_deployment.md)** | Local Kubernetes smoke testing, production deployment on GKE, EKS, and AKS, Docker image publishing, Helm installation, managed dependencies, and operational readiness. |
+| **[Architecture & Scalability Recommendations](scalability_and_architecture.md)** | Deployment risks and constraints, target replica-safe topology, Kubernetes packaging, production-readiness gaps, and phased recommendations. |
 
 ---
 
@@ -57,7 +58,7 @@ ai-enterprise-assistant/
 │   └── {chat,client,rag,server,services}/  # Service-specific Dockerfiles & DB bootstrap scripts
 ├── docs/                       # Architectural & operational Markdown documentation
 └── server/                     # Python 3.10+ backend monorepo
-    ├── api/                    # Public Gateway FastAPI routers (conversation, ingest, login)
+    ├── api/                    # Flask Gateway blueprints (conversation, ingest, login)
     ├── config/                 # YAML service configs, prompts, guardrails, and secrets templates
     ├── scripts/                # Admin & migration utilities (create_user, ES-to-Postgres migration)
     ├── src/

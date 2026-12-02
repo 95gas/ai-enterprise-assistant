@@ -1,0 +1,10 @@
+**/.git
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/dist
+server/config/secrets.env
+server/config/google_credentials.json
+server/config/secret_key.txt
