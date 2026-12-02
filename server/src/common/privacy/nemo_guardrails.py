@@ -1,7 +1,8 @@
 import os
 import re
-from pathlib import Path
 from typing import Optional, Tuple
+
+from config.settings import SettingsManager
 
 
 _PROMPT_INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
@@ -73,15 +74,24 @@ class NemoGuardrailsService:
                 "NeMo Guardrails is enabled but nemoguardrails is not installed."
             ) from exc
 
-        config_path = Path(os.getenv(
-            "NEMO_GUARDRAILS_CONFIG",
-            str(Path(__file__).resolve().parents[2] / "config" / "guardrails"),
-        ))
-        if not config_path.exists():
-            raise FileNotFoundError(
-                f"NeMo Guardrails configuration not found: {config_path}"
-            )
-        self._rails = LLMRails(RailsConfig.from_path(str(config_path)))
+        guardrail = SettingsManager.get_instance().get_settings().guardrail
+        model = guardrail.llm
+        rails_config = {
+            "models": [
+                {
+                    "type": "llama_guard",
+                    "engine": model.provider,
+                    "model": model.model_name,
+                    "api_key_env_var": model.api_key_env_var,
+                    "parameters": {
+                        "base_url": model.base_url,
+                        "max_tokens": model.max_tokens,
+                    },
+                }
+            ],
+            **guardrail.rails,
+        }
+        self._rails = LLMRails(RailsConfig.from_content(config=rails_config))
         self._rail_type = RailType
 
     def check_prompt_injection(self, text: str) -> None:

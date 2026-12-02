@@ -56,7 +56,6 @@ class MdMaker(Microservice[InputData, OutputData]):
 
         # Load Models
         self.main_llm = self.model_manager.get_model_from_config(settings.llm_doc)
-        self.helper_llm = self.model_manager.get_model_from_config(settings.llm_helper)
         self.helper_vllm = self.model_manager.get_model_from_config(settings.llm_vision)
 
         # Load Services

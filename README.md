@@ -137,16 +137,12 @@ configuration directly:
 
 | Configuration File | What You Can Configure |
 | :--- | :--- |
-| **`system.yaml`** | Theme, HTTP port, worker count, device, and allowed origins. |
-| **`chat.yaml`** | Chat history size, web-search page limit, attachment limits, and intent-model settings. |
+| **`system.yaml`** | Theme, HTTP port, worker count, device, allowed origins, microservice TTL, and S3 shared-folder structure. |
+| **`chat.yaml`** | Chat models and prompts, NeMo guardrail LLM and rails, chat history, web-search, and attachment limits. |
 | **`models.yaml`** | Model providers and the configured chat, embedding, helper, document, and vision models. |
 | **`ingestion.yaml`** | Chunking, date formatting, and private-document limits. |
 | **`users.yaml`** | Default account limits, group mappings, and permission rules. |
-| **`microservices.yaml`** | Shared task time-to-live. |
 | **`evaluation.yaml`** | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
-| **`storage.yaml`** | Shared S3 folder structure. |
-| **`guardrails/config.yml`, `guardrails/prompts.yml`** | NeMo Guardrails input/output rails and their prompts. |
-| **`prompts/`** | Markdown prompt templates loaded by `PromptManager`; this is not a YAML settings file. |
 
 ### 3. Frontend & White-Label Configuration (`client/config/`)
 The React client supports multi-tenant white-labeling via profile folders under `client/config/` (`default`, `askme`, `askme`, `necto`):
@@ -280,7 +276,7 @@ For rapid iteration on backend services or the React UI:
      ```
      *(Optional flags: `-Theme <name>`, `-Device <cpu|cuda>`, or `-Services <list>` to start a subset of services.)*
 
-   - **On Linux / macOS** (or manual startup), start each backend service from `server/` in separate terminals (ensure `server/config/system.yaml` and `server/config/microservices.yaml` point to `localhost`):
+   - **On Linux / macOS** (or manual startup), start each backend service from `server/` in separate terminals (ensure `server/config/system.yaml` points to `localhost`):
      ```bash
      cd server
      ENV_FLAG=prod uv run --locked python app.py                                                                # Gateway (port 8080)

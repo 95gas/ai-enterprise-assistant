@@ -154,7 +154,7 @@ To prevent code duplication and enforce backend standardization (see `BACKEND_ST
 - **Document Processing Primitives (`common/document_processing/`)**:
   - `parser/table.py` & `prompts/table_descr.md`: Converts complex tabular layouts into structured Markdown + natural-language summaries.
 - **Prompt Management (`common/prompt_manager.py`)**:
-  - Centralized loader and variable renderer for Markdown templates under `server/config/prompts/`.
+  - Loader and variable renderer for service-local Markdown templates. Chat-title prompts are configured inline with `llm_chat_name` in `chat.yaml`.
 
 ---
 
@@ -165,14 +165,10 @@ S3, and NeMo Guardrails load their configuration files directly:
 
 | Configuration File | Purpose |
 | :--- | :--- |
-| `system.yaml` | Theme, HTTP port, worker count, device, and allowed origins. |
-| `chat.yaml` | Chat history size, web-search page limit, attachment limits, and intent-model settings. |
+| `system.yaml` | Theme, HTTP port, worker count, device, allowed origins, microservice TTL, and S3 shared-folder structure. |
+| `chat.yaml` | Chat history size, web-search and attachment limits, chat-task LLM settings, and the NeMo guardrail LLM/rails. |
 | `models.yaml` | Configured chat, embedding, helper, document, and vision models. |
 | `ingestion.yaml` | Chunking, date formatting, and private-document limits. |
 | `users.yaml` | Default account limits, group mappings, and permission rules. |
-| `microservices.yaml` | Shared task time-to-live. |
 | `evaluation.yaml` | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
-| `storage.yaml` | Shared S3 folder structure. |
 | `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback is implemented in `services/authentication/opa.py`. |
-| `guardrails/config.yml`, `guardrails/prompts.yml` | NeMo Guardrails input/output rails and their prompts. |
-| `prompts/` | Markdown prompt templates loaded by `PromptManager`. |

@@ -1,4 +1,7 @@
-from src.services.chat.workflows.base import _normalize_chat_name
+import asyncio
+
+from config.settings import SettingsManager
+from src.services.chat.workflows.base import BaseWorkflow, _normalize_chat_name
 
 
 def test_normalize_chat_name_rejects_prompt_labels():
@@ -13,3 +16,30 @@ def test_normalize_chat_name_keeps_concise_titles():
         "Evaluation pipeline metrics",
         "How does the evaluation pipeline score generated answers?",
     ) == "Evaluation pipeline metrics"
+
+
+def test_generate_chat_name_uses_configured_model_and_inline_prompts():
+    settings = SettingsManager.get_instance().get_settings()
+    captured = {}
+
+    class FakeWorkflow:
+        logger = type("Logger", (), {"info": staticmethod(lambda _message: None)})()
+
+        async def _chat(self, **kwargs):
+            captured.update(kwargs)
+            return "Evaluation pipeline metrics"
+
+    title = asyncio.run(
+        BaseWorkflow.generate_chat_name(
+            FakeWorkflow(),
+            chat_history=[],
+            chat_name_source="How are answers evaluated?",
+        )
+    )
+
+    assert title == "Evaluation pipeline metrics"
+    assert captured["llm_config"] is settings.llm_chat_name
+    assert "Write a concise conversation title" in captured["prompt"]
+    assert captured["messages"][0].content == (
+        "User message:\nHow are answers evaluated?"
+    )

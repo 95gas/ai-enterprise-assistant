@@ -27,12 +27,16 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     ]
     assert settings.CHUNK_SIZE == 256
     assert settings.CHUNK_OVERLAP == 0
-    assert settings.s3.structure_config == CONFIG_DIR / "storage.yaml"
+    assert settings.s3.shared_structure == ["common"]
+    assert settings.microservices.task_ttl == 86400
     expected_storage_path = settings.storage_path or Path.home() / "ask_storage" / "docs"
     assert settings.STORAGE_PATH == expected_storage_path
     assert settings.credentials.default_values.tot_token_limit == 10000
-    assert settings.llm_chat.provider == "openrouter"
-    assert settings.llm_chat.model_name == "openai/gpt-6-luna"
+    assert settings.llm_chat_name.provider == "openrouter"
+    assert settings.llm_chat_name.model_name == "openai/gpt-6-luna"
+    assert settings.llm_chat_name.max_tokens == 120
+    assert "llm_chat" not in Settings.model_fields
+    assert "llm_helper" not in Settings.model_fields
     assert settings.llm_doc.provider == "openrouter"
     assert settings.llm_doc.model_name == "openai/gpt-6-luna"
     assert settings.embedder.provider == "openrouter"
@@ -45,6 +49,10 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert settings.s3.url == "http://localhost:8333"
     assert settings.llm_intent.model_name == "openai/gpt-6-luna"
     assert settings.llm_intent.provider == "openrouter"
+    assert settings.guardrail.llm.model_name == "meta-llama/llama-guard-4-12b"
+    assert settings.guardrail.llm.provider == "openrouter"
+    assert settings.guardrail.llm.max_tokens == 100
+    assert set(settings.guardrail.model_dump()) == {"llm", "rails"}
     assert settings.llm_intent is not settings.llm_searchweb
     assert settings.llm_searchweb is not settings.llm_searchdocs
     for llm_name in (

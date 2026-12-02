@@ -44,7 +44,7 @@ flowchart TD
 
 ## 3. Programmable AI Safety with NVIDIA NeMo Guardrails (`common/privacy/nemo_guardrails.py`)
 
-The platform integrates **NVIDIA NeMo Guardrails**, configured declaratively via `server/config/guardrails/config.yml`:
+The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config/chat.yaml` under `guardrail.llm` and `guardrail.rails`:
 
 - **Input Rails**:
   - **Jailbreak & Prompt Injection Detection**: Blocks adversarial attempts to override system prompts or extract internal instructions.

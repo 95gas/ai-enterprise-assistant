@@ -91,13 +91,11 @@ class MainAgent:
         Return a new chat manager for conversational interactions.
         :return: ChatManager instance.
         """
-        helper_llm = self.model_manager.get_model_from_config(settings.llm_helper)
         chat_manager = ChatRepo(self.db_manager)
         chat_manager = ChatManager(vector_rag=self.vector_rag,
                                    graph_rag=self.graph_rag,
                                    db_manager_neo4j=self.db_manager_neo4j,
                                    db_manager=chat_manager,
-                                   helper_llm=helper_llm,
                                    user=self.user)
         return chat_manager
 

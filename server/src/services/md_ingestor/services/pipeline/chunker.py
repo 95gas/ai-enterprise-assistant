@@ -35,7 +35,6 @@ class FileChunker:
 
     def __init__(self,
                  main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  table_manager: TableHelper,
                  logger: DebugLogger = None,
                  ) -> None:
@@ -48,7 +47,6 @@ class FileChunker:
         self.logger.info("Initializing Chunker...")
         self.table_manager = table_manager
         self.main_llm = main_llm
-        self.helper_llm = helper_llm
         self.debug_folder = STORAGE_PATH / ".." / "debug"
 
         self.tokenizer = TokenCounter(
@@ -177,7 +175,7 @@ class FileChunker:
                 header_rows=header_rows,
                 max_token_table=max_token_table,
                 main_llm=self.main_llm,
-                helper_llm=self.helper_llm
+                helper_llm=None
             ) for t in indexed_tables
         ]
 

@@ -39,7 +39,6 @@ PIPELINE_CONFIGS = (
     "chat.yaml",
     "ingestion.yaml",
     "users.yaml",
-    "microservices.yaml",
 )
 
 logger = logging.getLogger(__name__)
@@ -115,11 +114,7 @@ class S3Settings(BaseSettings):
         "ask-local-s3-secret",
         validation_alias=AliasChoices("S3_SECRET_KEY", "S3_PASSWORD"),
     )
-    structure_config: Path = Field(
-        default=CONFIG_DIR / "storage.yaml",
-        validation_alias="S3_STRUCTURE_CONFIG",
-        description="Path to the S3 folder structure YAML file",
-    )
+    shared_structure: List[str] = Field(default_factory=lambda: ["common"])
 
 
 class PostgresSettings(BaseSettings):
@@ -360,6 +355,16 @@ class LLMConfig(BaseModel):
         return reasoning or None
 
 
+class GuardrailLLMConfig(LLMConfig):
+    provider: str
+    api_key_env_var: str
+
+
+class GuardrailConfig(BaseModel):
+    llm: GuardrailLLMConfig
+    rails: Dict[str, Any]
+
+
 AgentLLMSettings = LLMConfig
 
 
@@ -447,8 +452,8 @@ class Settings(BaseSettings):
     # --- Typed YAML configuration ---
     credentials: CredentialsSettings = Field(default_factory=CredentialsSettings)
 
-    llm_chat: LLMConfig = Field(default_factory=LLMConfig)
-    llm_helper: LLMConfig = Field(default_factory=LLMConfig)
+    llm_chat_name: LLMConfig = Field(default_factory=LLMConfig)
+    guardrail: GuardrailConfig
     llm_doc: LLMConfig = Field(default_factory=LLMConfig)
     embedder: EmbedderConfig = Field(
         default_factory=lambda: EmbedderConfig(
@@ -503,14 +508,6 @@ class Settings(BaseSettings):
     def GOOGLE_CREDENTIALS_PATH(self) -> Path:
         configured_path = os.getenv("GOOGLE_CREDENTIALS_PATH")
         return Path(configured_path) if configured_path else CONFIG_DIR / "google_credentials.json"
-
-    @computed_field
-    def DEFAULT_PROMPTS_PATH(self) -> Path:
-        return CONFIG_DIR / "prompts" / "default"
-
-    @computed_field
-    def THEME_PROMPTS_PATH(self) -> Path:
-        return CONFIG_DIR / "prompts" / self.theme
 
     @classmethod
     def settings_customise_sources(

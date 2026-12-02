@@ -339,7 +339,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         user_repo = UserRepo(db_manager=db_manager)
         token_manager = TokenRepo(db_manager=db_manager)
 
-        model_config = settings.llm_chat
+        model_config = settings.llm_synthesis
         provider = model_config.provider
         if not provider:
             raise ValueError("The configured chat model must specify a provider.")

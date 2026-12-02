@@ -61,7 +61,7 @@ class Neo4jDBManager:
         self.password = password or NEO4J_PASSWORD
         self.database = database or NEO4J_DATABASE
         self.model_manager = ModelManager()
-        self.llm = self.model_manager.get_model_from_config(settings.llm_helper)
+        self.llm = self.model_manager.get_model_from_config(settings.llm_searchdocs)
         self.RunQueryTool = Neo4jQueryToolSpec(
             url=self.url,
             user=self.username,

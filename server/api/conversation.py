@@ -599,7 +599,7 @@ async def _handle_chat_interaction(chat_id: str,
         # Initialization and Validation
         model_manager = ModelManager()
         model_manager.config_log(current_user.email)
-        model_config = settings.llm_chat
+        model_config = settings.llm_synthesis
         provider = model_config.provider
         if not provider and ":" in model_config.model_name:
             provider = model_config.model_name.split(":", 1)[0]

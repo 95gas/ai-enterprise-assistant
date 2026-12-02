@@ -9,27 +9,23 @@ defaults. Malformed YAML and invalid setting values fail at first access.
 
 | File | Settings |
 |---|---|
-| `system.yaml` | Active theme label, HTTP port, device, and allowed origins. |
-| `chat.yaml` | Chat history, web-search and attachment limits, and one fixed LLM configuration per chat task (including `llm_chat` and `llm_intent`). |
+| `system.yaml` | Active theme label, HTTP port, device, allowed origins, microservice task TTL, and S3 shared-folder structure. |
+| `chat.yaml` | Chat history, web-search and attachment limits, chat-task LLM configurations, and NeMo guardrails under `guardrail.llm` and `guardrail.rails`. |
 | `ingestion.yaml` | Chunking, date formatting, private-document limits, the document-processing LLM, and the configured embedder. |
 | `users.yaml` | Default account limits and configured groups/permissions. |
-| `microservices.yaml` | Shared task TTL and service execution settings. |
 | `evaluation.yaml` | Evaluation LLM settings, enabled evaluators, metrics, datasets, and result storage. The model uses the shared `LLMConfig`; metric-specific prompts remain managed by Ragas. |
-| `storage.yaml` | Shared S3 folder structure. Loaded directly by the S3 connector. |
 | `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback policy is implemented in `src/services/authentication/opa.py`. |
-| `guardrails/config.yml`, `guardrails/prompts.yml` | NeMo Guardrails' input/output rails, OpenRouter-backed Llama Guard model, and category policy prompts. These retain NeMo's required configuration and task-prompt formats. |
 
 Use the closest pipeline file for a setting; keep credentials and other
 environment-specific values out of YAML. Only the settings files listed in
-`PIPELINE_CONFIGS` are merged into the typed `Settings` object. Evaluation,
-S3, and NeMo Guardrails load their own configuration files directly.
+`PIPELINE_CONFIGS` are merged into the typed `Settings` object. Evaluation
+loads its own configuration separately.
 
 `LLMConfig` is the shared execution schema for chat and document-processing LLMs.
 The ingestion embedder uses a separate typed model/provider/dimensions schema.
 Each task uses the model configured for it in YAML; chat and ingestion model
-settings are colocated with their corresponding pipeline settings. NeMo
-Guardrails is loaded by its own parser, so its model and prompt files keep NeMo's
-native format.
+settings are colocated with their corresponding pipeline settings. Service-local
+Markdown prompt templates remain beside their owning services.
 
 ## Secrets and overrides
 
@@ -64,7 +60,8 @@ Process environment variables override the shared env file. For example,
 nested deployment configuration tree.
 
 Google service-account credentials are supplied as a local
-`google_credentials.json` file or by setting
+`google_credentials.json` file (use `google_credentials.json.example` as a
+placeholder-only reference) or by setting
 `GOOGLE_CREDENTIALS_PATH` to an externally mounted file. The file is ignored
 by Git and Docker build contexts. For Compose deployments, mount the credential
 read-only into each service that needs it and set `GOOGLE_CREDENTIALS_PATH` to

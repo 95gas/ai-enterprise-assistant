@@ -1,4 +1,3 @@
-import yaml
 import boto3
 from io import BytesIO
 from copy import deepcopy
@@ -10,9 +9,6 @@ from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-S3_STRUCTURE_CONFIG = settings.s3.structure_config
-
-
 
 class S3DBManager:
     def __init__(
@@ -21,17 +17,15 @@ class S3DBManager:
             username: str = None,
             password: str = None,
             logger: DebugLogger = None,
-            query_tool: S3ServiceResource = None,
-            config_path: str = S3_STRUCTURE_CONFIG  # Default config path
+            query_tool: S3ServiceResource = None
     ):
         self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DATABASE")
         self.url = url or settings.s3.url
         self.username = username or settings.s3.username
         self.password = password or settings.s3.password
-        self.config_path = config_path
-
-        # Load the folder configuration
-        self.folder_config = self._load_config()
+        self.folder_config = settings.s3.shared_structure
+        if not all(isinstance(folder, str) and folder for folder in self.folder_config):
+            raise ValueError("'shared_structure' must be a list of non-empty folder names.")
 
         self.logger.info("Establishing new S3 connection...")
         self._validate_password()
@@ -52,25 +46,6 @@ class S3DBManager:
         self._init_structure()
 
         self.logger.success("Object storage connection established.")
-
-    def _load_config(self) -> list[str]:
-        """Loads folder structure from YAML file."""
-        try:
-            with open(self.config_path, "r", encoding="utf-8") as file:
-                data = yaml.safe_load(file) or {}
-        except OSError as exc:
-            raise FileNotFoundError(f"Could not read S3 structure config {self.config_path}") from exc
-        except yaml.YAMLError as exc:
-            raise ValueError(f"Invalid YAML in S3 structure config {self.config_path}") from exc
-
-        if not isinstance(data, dict):
-            raise ValueError(f"S3 structure config {self.config_path} must contain a YAML mapping.")
-        shared_structure = data.get("shared_structure", [])
-        if not isinstance(shared_structure, list) or not all(
-            isinstance(folder, str) and folder for folder in shared_structure
-        ):
-            raise ValueError(f"'shared_structure' in {self.config_path} must be a list of non-empty folder names.")
-        return shared_structure
 
     def config_log(self, user: Optional[str]):
         """

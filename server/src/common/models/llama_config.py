@@ -17,7 +17,7 @@ class \
         self.logger.info("Setting llama index up...")
         self.model_manager = ModelManager()
 
-        self.llm_name = conf_settings.llm_chat
+        self.llm_name = conf_settings.llm_synthesis
         self.embed_model_name = conf_settings.embedder
 
         # Validate and configure

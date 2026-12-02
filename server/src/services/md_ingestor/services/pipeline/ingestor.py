@@ -76,8 +76,7 @@ class DocIngestor:
         self.graph_manager = graph_manager
         self.storage_path = Path(STORAGE_PATH)
         self.main_llm = model_manager.get_model_from_config(settings.llm_doc)
-        self.logger.info("Loading LLMs helpers...")
-        self.helper_llm = model_manager.get_model_from_config(settings.llm_helper)
+        self.logger.info("Loading vision model...")
         self.helper_vllm = model_manager.get_model_from_config(settings.llm_vision)
         self.logger.success("LLMs helpers ready.")
 
@@ -90,7 +89,6 @@ class DocIngestor:
 
         self.chunker = chunker or FileChunker(
             main_llm=self.main_llm,
-            helper_llm=self.helper_llm,
             table_manager=table_manager
         )
         self.embedder = embedder or Embedder(

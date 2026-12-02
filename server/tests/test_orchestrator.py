@@ -35,7 +35,6 @@ def create_agent(tmp_path, monkeypatch):
     )
     return OrchestratorAgent(
         llm=TestModel(),
-        helper_llm=TestModel(),
         provider="openai",
         db_manager=DummyDBManager(),
         chat_id="chat-test",

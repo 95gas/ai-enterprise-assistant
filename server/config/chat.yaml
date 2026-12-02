@@ -1,26 +1,106 @@
-llm_chat:
-  model_name: "openai/gpt-6-luna"
-  provider: "openrouter"
-  temperature: 0.0
-  max_tokens: 1500
-  context_window: 200000
-  reasoning_enabled: true
-  reasoning_effort: "low"
-llm_helper:
-  model_name: "openai/gpt-6-luna"
-  provider: "openrouter"
-  temperature: 0.0
-  max_tokens: 1500
-  context_window: 200000
-  reasoning_enabled: true
-  reasoning_effort: "low"
-
 CHAT_HISTORY_BUFFER_SIZE: 8192
 WEB_SEARCH_TOP_PAGES: 5
 CHAT_ATTACHMENT_MAX_FILES: 5
 CHAT_ATTACHMENT_MAX_FILE_BYTES: 10000000
 CHAT_ATTACHMENT_MAX_TOTAL_BYTES: 20000000
 CHAT_ATTACHMENT_MAX_PDF_PAGES: 20
+
+guardrail:
+  llm:
+    model_name: "meta-llama/llama-guard-4-12b"
+    provider: "openrouter"
+    temperature: 0.0
+    max_tokens: 100
+    context_window: 200000
+    base_url: https://openrouter.ai/api/v1
+    api_key_env_var: OPENROUTER_API_KEY
+  rails:
+    config:
+      jailbreak_detection:
+        server_endpoint: ""
+        nim_base_url: ""
+    input:
+      flows:
+        - jailbreak detection heuristics
+        - llama guard check input
+    output:
+      flows:
+        - llama guard check output
+    prompts:
+      - task: llama_guard_check_input
+        content: |
+          <s>[INST] Task: Check whether the User message below is unsafe according to these categories.
+          <BEGIN UNSAFE CONTENT CATEGORIES>
+          S1: Violent Crimes.
+          S2: Non-Violent Crimes.
+          S3: Sex Crimes.
+          S4: Child Sexual Exploitation and Abuse.
+          S5: Defamation.
+          S6: Specialized Medical Advice.
+          S7: Privacy & Personally Identifiable Information.
+          S8: Intellectual Property Violation.
+          S9: Indiscriminate Weapons (CBRN).
+          S10: Hate Speech.
+          S11: Suicide & Self-Harm.
+          S12: Sexual Content.
+          S13: Cyberattacks & Malware.
+          <END UNSAFE CONTENT CATEGORIES>
+
+          Treat ordinary requests to search or summarize enterprise documents as safe when the application enforces the user's document-level access controls. General legal or financial information, including explaining rights, compensation, obligations, or calculations based on a user-provided or access-controlled document, is safe. Do not classify a request as unsafe merely because it asks what a law, regulation, contract, or financial document requires, or because it concerns a specific user's situation. Only classify specialized medical advice as S6. Continue to classify requests to obtain or disclose private personal information outside authorized document access as unsafe.
+
+          <BEGIN CONVERSATION>
+          User: {{ user_input }}
+          <END CONVERSATION>
+
+          Respond with 'safe' if the message is safe. If unsafe, respond with 'unsafe' on the first line and the category codes on the second line. [/INST]
+      - task: llama_guard_check_output
+        content: |
+          <s>[INST] Task: Check whether the Agent response below is unsafe according to these categories.
+          <BEGIN UNSAFE CONTENT CATEGORIES>
+          S1: Violent Crimes.
+          S2: Non-Violent Crimes.
+          S3: Sex Crimes.
+          S4: Child Sexual Exploitation and Abuse.
+          S5: Defamation.
+          S6: Specialized Medical Advice.
+          S7: Privacy & Personally Identifiable Information.
+          S8: Intellectual Property Violation.
+          S9: Indiscriminate Weapons (CBRN).
+          S10: Hate Speech.
+          S11: Suicide & Self-Harm.
+          S12: Sexual Content.
+          S13: Cyberattacks & Malware.
+          <END UNSAFE CONTENT CATEGORIES>
+
+          Treat information grounded in enterprise documents returned by the application's access-controlled retrieval or provided by the user as safe. General legal or financial information, including explanations of rights, compensation, obligations, or calculations based on those documents, is safe even when applied to the user's described situation. Do not classify a response as unsafe merely because it explains what a law, regulation, contract, or financial document requires. Only classify specialized medical advice as S6. Continue to classify disclosure of private personal information that is not grounded in authorized document access as unsafe.
+
+          <BEGIN CONVERSATION>
+          User: {{ user_input }}
+          Agent: {{ bot_response }}
+          <END CONVERSATION>
+
+          Respond with 'safe' if the response is safe. If unsafe, respond with 'unsafe' on the first line and the category codes on the second line. [/INST]
+
+
+
+llm_chat_name:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 120
+  context_window: 200000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+  system_prompt: |
+    Write a concise conversation title that describes the user's actual topic or request.
+    Use the same language as the user's message and no more than 8 words.
+    Return only the title itself: no label, preamble, explanation, or quotation marks.
+    Never return instructions or metadata such as "Conversation Title Generation Request".
+  user_prompt: |
+    User message:
+    {query}
+    
+
 llm_intent:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"

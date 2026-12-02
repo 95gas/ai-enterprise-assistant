@@ -70,8 +70,8 @@ class ChatHistoryManager:
         tokenizer = TokenCounter(logger=DebugLogger(user=self.logger.user, 
                                                     class_name=self.__class__.__name__, 
                                                     main_feature="DOC"),
-                                 provider=settings.llm_helper.provider or "openai",
-                                 model_name=settings.llm_helper.model_name)
+                                 provider=settings.llm_synthesis.provider or "openai",
+                                 model_name=settings.llm_synthesis.model_name)
         
         self.logger.success(f"Retrieved conversation with {len(messages)} messages from the database.")
         entire_chat_history = [self.message_to_chat_message(message) for message in messages]

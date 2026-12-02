@@ -193,7 +193,6 @@ services:
             OTEL_SERVICE_NAME: chat-service
             CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
-            NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
             OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
             OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
         volumes:
@@ -355,7 +354,6 @@ services:
             TEMPORAL_ENABLED: "true"
             CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
-            NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
         ports:
             - "${SERVER_PORT:-8080}:8080"
         volumes:

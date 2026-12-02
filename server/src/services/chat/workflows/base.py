@@ -33,7 +33,7 @@ from src.common.logging.logger import DebugLogger
 from src.services.chat.schema import Source
 from src.common.telemetry import trace_rag_retrieval
 from pydantic_ai import Agent
-from config.settings import SettingsManager
+from config.settings import LLMConfig, SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -111,7 +111,6 @@ class FinalAnswerEvent(Event):
 class BaseWorkflow(Workflow):
     def __init__(self,
                  llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  provider: str,
                  db_manager: PostgresManager,
                  prompt_manager: PromptManager = None,
@@ -137,7 +136,6 @@ class BaseWorkflow(Workflow):
         self.count_retry = 0
         self.max_retry = 5
         self._provider = provider
-        self.helper_llm = helper_llm
         self.chat_history = chat_history
         self.db_manager = db_manager
         self.prompt_manager = prompt_manager or PromptManager(user=user)
@@ -533,11 +531,14 @@ class BaseWorkflow(Workflow):
             user_query = str(chat_history[-1].content or "") if chat_history else ""
         if len(user_query) > 400:
             user_query = user_query[:200] + " [...] " + user_query[-200:]
-        _prompt = self.prompt_manager.get_prompt(prompt_name="GENERATE_CHAT_NAME", user_query=user_query)
+        title_config = settings.llm_chat_name
+        query = user_query or "New conversation"
+        _prompt = title_config.user_prompt.format(query=query).strip()
         _generated_name = await self._chat(
-            messages=[ChatMessage(role="user", content=user_query or "New conversation")],
-            prompt=_prompt,
+            messages=[ChatMessage(role="user", content=_prompt)],
+            prompt=title_config.system_prompt,
             label="GENERATE_CHAT_NAME",
+            llm_config=title_config,
         )
         return _normalize_chat_name(_generated_name, user_query)
 
@@ -604,8 +605,20 @@ class BaseWorkflow(Workflow):
             completion += delta
             yield completion
 
-    def _get_pydantic_ai_model(self):
-        return build_pydantic_ai_model(self._llm, provider=self._provider)
+    def _get_pydantic_ai_model(self, llm_config: Optional[LLMConfig] = None):
+        if llm_config is None:
+            return build_pydantic_ai_model(self._llm, provider=self._provider)
+
+        model_name = llm_config.model_name
+        provider = llm_config.provider or self._provider
+        if ":" in model_name:
+            model_provider, model_name = model_name.split(":", 1)
+            provider = llm_config.provider or model_provider
+        return build_pydantic_ai_model(
+            self._llm,
+            provider=provider,
+            model_name=model_name,
+        )
 
     @staticmethod
     def _split_system_and_user_prompt(
@@ -656,7 +669,8 @@ class BaseWorkflow(Workflow):
                                 prompt: str = None,
                                 streaming: bool = False,
                                 output_model: BaseModel = None,
-                                label: str = None
+                                label: str = None,
+                                llm_config: Optional[LLMConfig] = None,
                                 ) -> AsyncGenerator[str, None]:
         """
         Execute an LLM call via PydanticAI Agent with retry logic.
@@ -681,7 +695,19 @@ class BaseWorkflow(Workflow):
             messages=messages,
             prompt=prompt,
         )
-        model = self._get_pydantic_ai_model()
+        model = self._get_pydantic_ai_model(llm_config)
+        model_settings = None
+        if llm_config is not None:
+            model_settings = {
+                "temperature": llm_config.temperature,
+                "max_tokens": llm_config.max_tokens,
+            }
+            if (llm_config.provider or self._provider).lower() == "openrouter":
+                extra_body: Dict[str, Any] = {"usage": {"include": True}}
+                reasoning = llm_config.get_reasoning_config()
+                if reasoning is not None:
+                    extra_body["reasoning"] = reasoning
+                model_settings["extra_body"] = extra_body
 
         for attempt in range(self.max_retry):
             try:
@@ -689,6 +715,7 @@ class BaseWorkflow(Workflow):
                     agent = Agent(
                         model=model,
                         system_prompt=system_prompt,
+                        model_settings=model_settings,
                         name=label or self.__class__.__name__,
                     )
                     if streaming:
@@ -832,6 +859,7 @@ class BaseWorkflow(Workflow):
                     label: Optional[str] = None,
                     streaming: bool = False,
                     output_model: BaseModel = None,
+                    llm_config: Optional[LLMConfig] = None,
                     ) -> Union[str, AsyncGenerator[str, None]]:
         """
         Executes a chat completion call to the LLM.
@@ -844,8 +872,13 @@ class BaseWorkflow(Workflow):
                 prompt = prompt.format()
             messages = [ChatMessage(role="system", content=prompt)] + messages
 
-        generator = self._execute_llm_call(messages=messages, label=label, streaming=streaming,
-                                           output_model=output_model)
+        generator = self._execute_llm_call(
+            messages=messages,
+            label=label,
+            streaming=streaming,
+            output_model=output_model,
+            llm_config=llm_config,
+        )
 
         if streaming:
             return generator

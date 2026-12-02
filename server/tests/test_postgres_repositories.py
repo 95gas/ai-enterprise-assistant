@@ -118,19 +118,15 @@ def test_token_usage_and_model_limits_are_persisted(db_manager):
     assert usage["model-a"]["openai"]["tot_tokens_timeframe"] == 8
 
 
-def test_chat_model_status_uses_configured_chat_model_and_aggregates_task_usage(
+def test_chat_model_status_uses_answer_agent_and_aggregates_task_usage(
     db_manager, monkeypatch
 ):
     monkeypatch.setattr(
         settings,
-        "llm_chat",
+        "llm_synthesis",
         LLMConfig(model_name="model-a", provider="openai", context_window=8192),
     )
-    monkeypatch.setattr(
-        settings,
-        "llm_helper",
-        LLMConfig(model_name="model-b", provider="openrouter"),
-    )
+    monkeypatch.setattr(settings, "llm_intent", LLMConfig(model_name="model-b", provider="openrouter"))
     repository = TokenRepo(db_manager)
     repository.save("person@example.com", 3, 5, "model-a", "openai", "CHAT")
     repository.save("person@example.com", 4, 3, "model-b", "openrouter", "CHAT")

@@ -25,7 +25,7 @@ Configuration:
 - `PRESIDIO_SPACY_MODEL` (default `en_core_web_sm`)
 - `PRESIDIO_REDACTION_TEXT` (default `<REDACTED>`)
 - `NEMO_GUARDRAILS_ENABLED` (default `false`)
-- `NEMO_GUARDRAILS_CONFIG` (defaults to the bundled configuration)
+- NeMo Guardrails model and rail definitions under `guardrail` in `server/config/chat.yaml`
 
 ## Agent streaming and chat workflow
 
@@ -104,7 +104,7 @@ Configuration:
   packages, model setup, server startup, and optional monitoring services.
 - Added configuration and dashboard assets under `docker/observability/` and
   bundled guardrail configuration under
-  `server/config/guardrails/config.yml`.
+  `server/config/chat.yaml`.
 
 ## Verification
 

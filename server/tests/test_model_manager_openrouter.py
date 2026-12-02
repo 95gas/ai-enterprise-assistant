@@ -58,11 +58,11 @@ def test_openrouter_embedder_uses_nemotron_and_requested_dimensions(manager, ope
 
 
 def test_get_model_builds_configured_free_models(manager, openrouter_credentials):
-    chat = manager.get_model_from_config(settings.llm_chat)
+    chat = manager.get_model_from_config(settings.llm_synthesis)
     embedder = manager.get_model_from_config(settings.embedder)
 
     assert isinstance(chat, OpenRouterLLM)
-    assert chat.model == settings.llm_chat.model_name
+    assert chat.model == settings.llm_synthesis.model_name
     assert isinstance(embedder, OpenAIEmbedding)
     assert embedder.model_name == settings.embedder.model_name
     assert embedder.dimensions == settings.embedder.embedding_dimensions

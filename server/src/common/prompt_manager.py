@@ -1,14 +1,8 @@
-import os
 from datetime import datetime, timezone
 from llama_index.core.prompts import RichPromptTemplate
 from typing import Optional, Union
 from pathlib import Path
 from src.common.logging.logger import DebugLogger
-from config.settings import SettingsManager
-settings = SettingsManager.get_instance().get_settings()
-
-DEFAULT_PROMPTS_PATH = settings.DEFAULT_PROMPTS_PATH
-THEME_PROMPTS_PATH = settings.THEME_PROMPTS_PATH
 
 
 class PromptManager:
@@ -20,8 +14,6 @@ class PromptManager:
         self.logger = DebugLogger(user=self.user,
                                   class_name=self.__class__.__name__,
                                   main_feature="PROMPTS")
-        self.default_prompts_folder = DEFAULT_PROMPTS_PATH
-        self.theme_prompts_folder = THEME_PROMPTS_PATH
         self.custom_prompts_folder = Path(prompts_folder) if prompts_folder else None
 
     def _fetch_prompt(self, prompt_name: str) -> str:
@@ -31,18 +23,11 @@ class PromptManager:
         2. Theme folder
         3. Default folder
         """
-        search_paths = []
-
-        # Custom folder (Microservice specific)
-        if self.custom_prompts_folder:
-            search_paths.append(self.custom_prompts_folder / f"{prompt_name}.md")
-
-        else:
-            # Theme folder
-            search_paths.append(self.theme_prompts_folder / f"{prompt_name}.md")
-
-            # Default folder
-            search_paths.append(self.default_prompts_folder / f"{prompt_name}.md")
+        search_paths = (
+            [self.custom_prompts_folder / f"{prompt_name}.md"]
+            if self.custom_prompts_folder
+            else []
+        )
 
         for path in search_paths:
 
@@ -57,7 +42,8 @@ class PromptManager:
 
         searched_locations = "\n".join([str(p) for p in search_paths])
         raise FileNotFoundError(
-            f"Prompt file '{prompt_name}.md' not found in any of the following locations:\n{searched_locations}")
+            f"Prompt file '{prompt_name}.md' not found in any of the following locations:\n"
+            f"{searched_locations or 'No prompt folder was configured.'}")
 
     def _get_param(self, arg_name: str) -> Optional[str]:
         if arg_name == "datetime":

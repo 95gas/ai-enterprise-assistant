@@ -3,10 +3,41 @@ from types import SimpleNamespace
 
 import pytest
 
+from config.settings import SettingsManager
+from nemoguardrails import RailsConfig
 from src.common.privacy.nemo_guardrails import (
     GuardrailViolation,
     NemoGuardrailsService,
 )
+
+
+def test_guardrails_load_from_chat_configuration():
+    guardrail = SettingsManager.get_instance().get_settings().guardrail
+    model = guardrail.llm
+    config = RailsConfig.from_content(
+        config={
+            "models": [
+                {
+                    "type": "llama_guard",
+                    "engine": model.provider,
+                    "model": model.model_name,
+                    "api_key_env_var": model.api_key_env_var,
+                    "parameters": {
+                        "base_url": model.base_url,
+                        "max_tokens": model.max_tokens,
+                    },
+                }
+            ],
+            **guardrail.rails,
+        }
+    )
+
+    assert len(config.models) == 1
+    assert config.models[0].model == "meta-llama/llama-guard-4-12b"
+    assert {prompt.task for prompt in config.prompts} == {
+        "llama_guard_check_input",
+        "llama_guard_check_output",
+    }
 
 
 class FakeRails:

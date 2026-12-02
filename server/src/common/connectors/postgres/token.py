@@ -116,10 +116,9 @@ class TokenRepo:
         return limits
 
     def get_chat_model_status(self, user_email: str) -> Dict:
-        """Return the fixed chat model plus usage across configured chat task models."""
+        """Return the answer agent model plus usage across configured agent models."""
         chat_configs = (
-            settings.llm_chat,
-            settings.llm_helper,
+            settings.llm_synthesis,
             settings.llm_intent,
             settings.llm_searchweb,
             settings.llm_searchdocs,
@@ -127,7 +126,6 @@ class TokenRepo:
             settings.llm_vision,
             settings.llm_markdown,
             settings.llm_code,
-            settings.llm_synthesis,
         )
         configured_models = {}
         chat_model_key = None

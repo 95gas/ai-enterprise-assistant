@@ -50,7 +50,6 @@ class QAManager:
 
     async def invoke(self,
                      llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
-                     helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                      req_info: Dict[str, Any]
                      ) -> AsyncGenerator[str, Response]:
         """
@@ -61,7 +60,6 @@ class QAManager:
         :param prev_answer: the previous answer to the question (whether to use ExpandWorkflow or not)
         :param llm: the llm to use
         :param provider: the provider offering the llm
-        :param helper_llm: backup llm
         :param chat_history: the chat history
         :param groups: list of user's groups (groups)
         :param generate_chat_name: if a chat name should be generated.
@@ -80,7 +78,6 @@ class QAManager:
             workflow_options = {
                 "chat_id": req_info["chat_id"],
                 "llm": llm,
-                "helper_llm": helper_llm,
                 "retriever": retriever,
                 "db_manager": self.db_manager,
                 "provider": req_info["provider"],
