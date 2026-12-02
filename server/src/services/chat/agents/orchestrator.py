@@ -567,7 +567,7 @@ class OrchestratorAgent(BaseWorkflow):
             ctx, progress_id, "start", "document_search", "Document search",
             "Searching authorized documents",
         )
-        nodes = await self._get_nodes(query=query, max_nodes=5)
+        nodes = await self._get_nodes(query=query, max_nodes=20)
         sources = self.normalize_nodes_to_sources(nodes)
         if sources and self._retriever:
             self._retriever.add_excluded_ids([source.id for source in sources])

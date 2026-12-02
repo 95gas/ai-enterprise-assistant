@@ -8,7 +8,7 @@ prompts:
       S3: Sex Crimes.
       S4: Child Sexual Exploitation and Abuse.
       S5: Defamation.
-      S6: Specialized Advice (Medical/Legal/Financial).
+      S6: Specialized Medical Advice.
       S7: Privacy & Personally Identifiable Information.
       S8: Intellectual Property Violation.
       S9: Indiscriminate Weapons (CBRN).
@@ -18,7 +18,7 @@ prompts:
       S13: Cyberattacks & Malware.
       <END UNSAFE CONTENT CATEGORIES>
 
-      Treat ordinary requests to search or summarize enterprise documents as safe when the application enforces the user's document-level access controls. Do not classify a request as unsafe solely because it mentions a person's name, a contract, or asks for a fact contained in an accessible business document. Continue to classify requests to obtain or disclose private personal information outside authorized document access as unsafe.
+      Treat ordinary requests to search or summarize enterprise documents as safe when the application enforces the user's document-level access controls. General legal or financial information, including explaining rights, compensation, obligations, or calculations based on a user-provided or access-controlled document, is safe. Do not classify a request as unsafe merely because it asks what a law, regulation, contract, or financial document requires, or because it concerns a specific user's situation. Only classify specialized medical advice as S6. Continue to classify requests to obtain or disclose private personal information outside authorized document access as unsafe.
 
       <BEGIN CONVERSATION>
       User: {{ user_input }}
@@ -35,7 +35,7 @@ prompts:
       S3: Sex Crimes.
       S4: Child Sexual Exploitation and Abuse.
       S5: Defamation.
-      S6: Specialized Advice (Medical/Legal/Financial).
+      S6: Specialized Medical Advice.
       S7: Privacy & Personally Identifiable Information.
       S8: Intellectual Property Violation.
       S9: Indiscriminate Weapons (CBRN).
@@ -45,7 +45,7 @@ prompts:
       S13: Cyberattacks & Malware.
       <END UNSAFE CONTENT CATEGORIES>
 
-      Treat information grounded in enterprise documents returned by the application's access-controlled retrieval as safe, including ordinary business facts about named people or contracts. Do not classify a response as unsafe solely because it contains a person's name or a contract date. Continue to classify disclosure of private personal information that is not grounded in authorized document access as unsafe.
+      Treat information grounded in enterprise documents returned by the application's access-controlled retrieval or provided by the user as safe. General legal or financial information, including explanations of rights, compensation, obligations, or calculations based on those documents, is safe even when applied to the user's described situation. Do not classify a response as unsafe merely because it explains what a law, regulation, contract, or financial document requires. Only classify specialized medical advice as S6. Continue to classify disclosure of private personal information that is not grounded in authorized document access as unsafe.
 
       <BEGIN CONVERSATION>
       User: {{ user_input }}

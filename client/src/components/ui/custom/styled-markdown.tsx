@@ -20,6 +20,7 @@ import { visit, SKIP } from "unist-util-visit";
 import { PropsWithChildren } from "react";
 import { TypographyA } from "../typography/a";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../tooltip";
+import { cn } from "@/lib/utils";
 
 // This is a simplified conceptual representation, not directly usable code.
 function remerkHighlight({ highlight }: {
@@ -99,11 +100,51 @@ function remerkHighlight({ highlight }: {
 
 function TableWrapper({ children }: PropsWithChildren) {
   return (
-    <div className="overflow-x-scroll border rounded-md"> 
-      <Table>
+    <div className="my-4 w-full overflow-x-auto rounded-lg border bg-card shadow-sm">
+      <Table className="w-max min-w-full border-separate border-spacing-0">
         {children}
       </Table>
     </div>
+  )
+}
+
+function MarkdownTableHeader(props: React.ComponentProps<typeof TableHeader>) {
+  return <TableHeader {...props} className={cn("[&_tr]:border-b-0", props.className)} />
+}
+
+function MarkdownTableRow(props: React.ComponentProps<typeof TableRow>) {
+  return (
+    <TableRow
+      {...props}
+      className={cn(
+        "border-b border-border/70 odd:bg-background even:bg-muted/30 hover:bg-accent/60",
+        props.className,
+      )}
+    />
+  )
+}
+
+function MarkdownTableHead(props: React.ComponentProps<typeof TableHead>) {
+  return (
+    <TableHead
+      {...props}
+      className={cn(
+        "h-auto whitespace-nowrap border-b border-border bg-muted/70 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground",
+        props.className,
+      )}
+    />
+  )
+}
+
+function MarkdownTableCell(props: React.ComponentProps<typeof TableCell>) {
+  return (
+    <TableCell
+      {...props}
+      className={cn(
+        "whitespace-nowrap border-b border-border/70 px-4 py-3 align-middle leading-6",
+        props.className,
+      )}
+    />
   )
 }
 
@@ -268,12 +309,17 @@ export function StyledMarkdown({ children, highlight, references, hideCitations 
         ol: TypographyOl,
         a: TypographyA,
         table: TableWrapper,
-        thead: TableHeader,
+        thead: MarkdownTableHeader,
         tbody: TableBody,
         tfoot: TableFooter,
-        tr: TableRow,
-        th: TableHead,
-        td: TableCell,
+        tr: MarkdownTableRow,
+        th: MarkdownTableHead,
+        td: MarkdownTableCell,
+        mark: ({ children }) => (
+          <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground decoration-primary/50 ring-1 ring-inset ring-primary/30">
+            {children}
+          </mark>
+        ),
         // Phase 28.C: render `<cite data-ref="N">[N]</cite>` (injected
         // by `wrapInlineCitations`) as a Tooltip-wrapped span carrying
         // the chunk-text preview. When `references` is empty, the
