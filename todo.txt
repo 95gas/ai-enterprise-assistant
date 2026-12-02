@@ -1,2 +1,0 @@
-- convert to pydandic agent using a sentence-transformer model
-- remove any references to askme and 'ask'
