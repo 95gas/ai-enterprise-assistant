@@ -24,20 +24,6 @@ function MessageInfoDialog({ userMessage, assistantMessage, children }: PropsWit
             {userMessage.mode !== MessageMode.Chat && (
               <div>
                 <Trans>
-                  Requested sources:
-                  <ul className="ml-6 list-disc [&>li]:mt-2">
-                    <Plural
-                      value={userMessage.documents?.length ?? 0}
-                      _0={<li>{"None"}</li>}
-                      other={(userMessage.documents ?? []).map(d => <li key={d.filename}>{ d.filename }</li>)}
-                    />
-                  </ul>
-                </Trans>
-              </div>
-            )}
-            {userMessage.mode !== MessageMode.Chat && (
-              <div>
-                <Trans>
                   Used sources:
                   <ul className="ml-6 list-disc [&>li]:mt-2">
                     <Plural

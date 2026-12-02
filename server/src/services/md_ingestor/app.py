@@ -16,7 +16,10 @@ from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
 from src.services.rag.graph_rag import GraphRAG
-from config.settings import settings
+from src.common.realtime import emit_document_progress
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 
@@ -28,7 +31,7 @@ class MdIngestor(Microservice[InputData, OutputData]):
         # Config Llama Index
         self.logger = DebugLogger(class_name=self.__class__.__name__,
                                   main_feature="DOC",
-                                  user="undefined")
+                                  user="system")
         self.logger.info("Configuring LlamaIndex...")
         LIConfig()
 
@@ -183,7 +186,16 @@ class MdIngestor(Microservice[InputData, OutputData]):
         if not docs_to_ingest:
             self.logger.error("No documents to ingest.")
         else:
-            ingest_results = await self.doc_ingestor.ingest_batch(docs_to_ingest=docs_to_ingest)
+            ingest_results = await self.doc_ingestor.ingest_batch(
+                docs_to_ingest=docs_to_ingest,
+                progress_callback=lambda stage, doc, **details: emit_document_progress(
+                    input_data.socket_id,
+                    stage=stage,
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                    **details,
+                ),
+            )
             for result in ingest_results:
                 file = result.get("file")
                 response_obj = result.get("response")

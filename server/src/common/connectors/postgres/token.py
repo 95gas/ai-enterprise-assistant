@@ -8,7 +8,8 @@ from sqlalchemy import func, select
 from src.common.connectors.postgres.base import PostgresManager, get_postgres_manager
 from src.common.connectors.postgres.models import ModelLimitRecord, TokenUsageRecord
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 
@@ -93,7 +94,7 @@ class TokenRepo:
             for model_name, providers in limit_info_models.items()
         }
 
-    def get_limits_info_per_model(self, user_email: str, models_info_dict: Dict) -> Dict:
+    def get_limits_info_per_model(self, user_email: str, model_configs: list[Dict]) -> Dict:
         with self.db_manager.session() as session:
             records = session.scalars(
                 select(ModelLimitRecord).where(ModelLimitRecord.user_email == user_email)
@@ -106,26 +107,94 @@ class TokenRepo:
                     "limit_reset_period": row.limit_reset_period,
                     "resetting_datetime": row.resetting_datetime,
                 }
-        for model_data in models_info_dict.get("chat_models", []):
+        for model_data in model_configs:
             provider = model_data["provider"]
-            custom_name = model_data["custom_name"]
-            model_config = models_info_dict["providers"][provider][custom_name]
-            actual_model_name = model_config["actual_model_name"]
+            actual_model_name = model_data["model_name"]
             if provider not in limits.get(actual_model_name, {}):
-                limit = self.create_user_limits_info_per_model(user_email, models_info_dict, model_data)
+                limit = self.create_user_limits_info_per_model(user_email, model_data)
                 limits.setdefault(actual_model_name, {})[provider] = limit
         return limits
 
-    def create_user_limits_info_per_model(self, user_email: str, models_info_dict: Dict,
-                                          model_data: Dict[str, str]) -> Dict:
+    def get_chat_model_status(self, user_email: str) -> Dict:
+        """Return the fixed chat model plus usage across configured chat task models."""
+        chat_configs = (
+            settings.llm_chat,
+            settings.llm_helper,
+            settings.llm_intent,
+            settings.llm_searchweb,
+            settings.llm_searchdocs,
+            settings.llm_readfiles,
+            settings.llm_vision,
+            settings.llm_markdown,
+            settings.llm_code,
+            settings.llm_synthesis,
+        )
+        configured_models = {}
+        chat_model_key = None
+        for index, config in enumerate(chat_configs):
+            model_name = config.model_name
+            provider = config.provider
+            if ":" in model_name:
+                configured_provider, configured_name = model_name.split(":", 1)
+                if configured_provider in {"azure", "google", "openai", "openrouter", "huggingface"}:
+                    if provider and provider.lower() != configured_provider.lower():
+                        raise ValueError(
+                            f"Model provider '{configured_provider}' does not match configured provider '{provider}'."
+                        )
+                    provider = provider or configured_provider
+                    model_name = configured_name
+            if not provider:
+                raise ValueError(f"No provider configured for chat model '{model_name}'.")
+            configured_models.setdefault((model_name, provider), {
+                "model_name": model_name,
+                "provider": provider,
+                "context_window": config.context_window or 4096,
+            })
+            if index == 0:
+                chat_model_key = (model_name, provider)
+
+        model_data = [
+            {"model_name": name, "provider": provider}
+            for name, provider in configured_models
+        ]
+        limits = self.get_limits_info_per_model(user_email, model_data)
+        for model_name, provider in configured_models:
+            self.check_and_update_resetting_datetime(model_name, limits, provider)
+        usage = self.get_overall_tokens_usage_per_model(
+            user_email=user_email,
+            limit_info_models=limits,
+        )
+
+        models = []
+        for (model_name, provider), config in configured_models.items():
+            models.append({
+                **limits[model_name][provider],
+                **usage.get(model_name, {}).get(provider, {}),
+                "model": model_name,
+                "provider": provider,
+                "context_window": config["context_window"],
+            })
+        chat_model = next(
+            model for model in models
+            if (model["model"], model["provider"]) == chat_model_key
+        )
+        return {
+            "chat_model": chat_model,
+            "total_tokens_timeframe": sum(
+                model["tot_tokens_timeframe"] for model in models
+            ),
+            "models": models,
+        }
+
+    def create_user_limits_info_per_model(self, user_email: str, model_data: Dict) -> Dict:
         provider = model_data["provider"]
-        model_config = models_info_dict["providers"][provider][model_data["custom_name"]]
-        limit = self._new_limit(model_config)
+        actual_model_name = model_data["model_name"]
+        limit = self._new_limit(model_data)
         with self.db_manager.session() as session:
             existing = session.scalar(select(ModelLimitRecord).where(
                 ModelLimitRecord.user_email == user_email,
                 ModelLimitRecord.provider == provider,
-                ModelLimitRecord.model == model_config["actual_model_name"],
+                ModelLimitRecord.model == actual_model_name,
             ))
             if existing is not None:
                 return {
@@ -138,21 +207,34 @@ class TokenRepo:
                     id=limit["id"],
                     user_email=user_email,
                     provider=provider,
-                    model=model_config["actual_model_name"],
+                    model=actual_model_name,
                     tokens_limit=limit["tokens_limit"],
                     limit_reset_period=limit["limit_reset_period"],
                     resetting_datetime=limit["resetting_datetime"],
                 ))
         return limit
 
-    def check_and_update_resetting_datetime(self, model_name: str, limit_info_models: Dict):
+    def check_and_update_resetting_datetime(
+        self,
+        model_name: str,
+        limit_info_models: Dict,
+        provider: Optional[str] = None,
+    ):
         model_limits = limit_info_models.get(model_name)
         if not model_limits:
             self.logger.warning(f"No limit info for model '{model_name}'.")
             return
-        limit = next(iter(model_limits.values()))
-        if datetime.strptime(limit["resetting_datetime"], DATE_FORMAT) <= datetime.now():
-            self.update_resetting_datetime(limit)
+        if provider is not None:
+            provider_limit = model_limits.get(provider)
+            if provider_limit is None:
+                self.logger.warning(f"No limit info for model '{model_name}' from '{provider}'.")
+                return
+            limits_to_check = [provider_limit]
+        else:
+            limits_to_check = model_limits.values()
+        for limit in limits_to_check:
+            if datetime.strptime(limit["resetting_datetime"], DATE_FORMAT) <= datetime.now():
+                self.update_resetting_datetime(limit)
 
     def update_resetting_datetime(self, model_data):
         current_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -167,10 +249,11 @@ class TokenRepo:
     @staticmethod
     def _new_limit(model_config: Dict) -> Dict:
         current_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        period = model_config["limit_reset_period"]
+        defaults = settings.credentials.default_values
+        period = model_config.get("limit_reset_period", defaults.tot_limit_reset_period)
         return {
             "id": str(uuid.uuid4()),
-            "tokens_limit": model_config["default_tokens_limit"],
+            "tokens_limit": model_config.get("default_tokens_limit", defaults.tot_token_limit),
             "limit_reset_period": period,
             "resetting_datetime": TokenRepo.compute_date(period, current_date, "add"),
         }

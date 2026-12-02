@@ -1,27 +1,48 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
-import { MutableRefObject, useEffect } from "react";
+import { MutableRefObject, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
-import type { DocumentSource, WebSource } from "@/lib/types/Chat";
-import ChatFeedbackDialog from "./ChatFeedbackDialog";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import { CircleHelp, Copy, FileText, Globe, LoaderCircle, Notebook, Pencil, Redo, UnfoldVertical, User } from "lucide-react";
+import { AgentActionFrame } from "@/lib/types/AgentAction";
+import { Brain, Clock3, Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
-import MessageInfoDialog from "./MessageInfoDialog";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
+import AgentActionRow from "./AgentActionRow";
 import { Trans } from "@lingui/react/macro";
 import { toast } from "sonner";
 import { t } from "@lingui/core/macro";
 import copy from "copy-to-clipboard";
 import { Source } from "@/lib/types/Chat";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { getChatFile, getChatFileDownloadUrl } from "@/api/chat";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
-function UserMessageComponent({ messageIndex, message, onEdit }: { messageIndex: number, message: UserMessage, onEdit: (messageIndex: number) => void }) {
+function MessageTimestamp({ timestamp }: { timestamp?: string }) {
+  if (!timestamp) return null
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return null
+
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date)
+
   return (
-    <div className="w-full flex space-x-2">
+    <time
+      dateTime={timestamp}
+      title={formatted}
+      aria-label={t`Message sent ${formatted}`}
+      className="inline-flex h-8 w-8 cursor-help items-center justify-center"
+    >
+      <Clock3 className="h-4 w-4" aria-hidden />
+    </time>
+  )
+}
+
+function UserMessageComponent({ message }: { message: UserMessage }) {
+  return (
+    <div className="group/message w-full flex space-x-2">
       <div className="max-w-full ml-auto flex flex-col  space-y-1">
         <Card
           className="px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap"
@@ -29,16 +50,14 @@ function UserMessageComponent({ messageIndex, message, onEdit }: { messageIndex:
         >
           {message.content}
         </Card>
-        <div className="text-sm text-muted-foreground flex space-x-2 items-center">
-          <Button variant={"ghost"} size={"sm"} onClick={() => {
+        <div className="flex w-full items-center justify-end text-sm text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+          <MessageTimestamp timestamp={message.timestamp} />
+          <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
             copy(message.content)
             toast.info(t`Message copied to clipboard`)
           }}>
-            <Copy className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Copy</Trans></span>
-          </Button>
-          <Separator orientation="vertical" className="h-4" />
-          <Button variant={"ghost"} size={"sm"} onClick={() => onEdit(messageIndex)}>
-            <Pencil className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Edit</Trans></span>
+            <Copy className="w-4 h-4" aria-hidden />
+            <span className="sr-only"><Trans>Copy</Trans></span>
           </Button>
         </div>
       </div>
@@ -52,143 +71,180 @@ function UserMessageComponent({ messageIndex, message, onEdit }: { messageIndex:
   )
 }
 
+function getGeneratedFiles(content: string, chatId: string) {
+  const found: string[] = []
+  const pattern = /\[Preview ([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:md|tex))\]\(([^)]+)\)/g
+  for (const match of content.matchAll(pattern)) {
+    const filename = match[1]
+    const expectedUrl = `/api/general/v0/chats/${encodeURIComponent(chatId)}/files/${encodeURIComponent(filename)}`
+    if (match[2] === expectedUrl && !found.includes(filename)) {
+      found.push(filename)
+    }
+  }
+  return found
+}
+
+function GeneratedFilePreview({ chatId, filename }: { chatId: string; filename: string }) {
+  const [open, setOpen] = useState(false)
+  const [content, setContent] = useState<string>()
+  const [error, setError] = useState<string>()
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!open || content !== undefined) return
+    const controller = new AbortController()
+    setLoading(true)
+    setError(undefined)
+    getChatFile(chatId, filename, controller.signal)
+      .then(setContent)
+      .catch((fetchError: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(fetchError instanceof Error ? fetchError.message : t`Unable to load generated file.`)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [chatId, content, filename, open])
+
+  return (
+    <details
+      className="rounded-md border bg-muted/30 p-3"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="flex cursor-pointer items-center gap-2 font-medium">
+        <FileText className="h-4 w-4" />
+        <Trans>Generated file:</Trans> {filename}
+      </summary>
+      <div className="mt-3 space-y-3">
+        {loading && <p className="text-sm text-muted-foreground"><Trans>Loading preview...</Trans></p>}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        {content !== undefined && (filename.endsWith(".md")
+          ? (
+            <div className="max-h-[32rem] overflow-auto rounded-md border bg-background p-4 text-sm">
+              <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+            </div>
+          )
+          : (
+            <pre className="max-h-[32rem] overflow-auto rounded-md border bg-background p-4 text-xs">
+              <code>{content}</code>
+            </pre>
+          ))}
+        <a href={getChatFileDownloadUrl(chatId, filename)}>
+          <Button type="button" variant="outline" size="sm">
+            <Download className="mr-2 h-4 w-4" />
+            <Trans>Download</Trans>
+          </Button>
+        </a>
+      </div>
+    </details>
+  )
+}
+
 function AssistantMessageComponent(props: {
   messageIndex: number,
   chatId: string,
   fullChat: Message[],
   loading: boolean,
-  checkpoint: number | undefined
-  onExpand: () => void,
-  onRegen: (messageIndex: number) => Promise<void>,
   onSourceClick: (source: Source, referenceId?: number) => void
 } | {
   text: string,
   loading: boolean,
+  reasoningFrames?: AgentActionFrame[],
+  actionFrames?: AgentActionFrame[],
+  chatId?: string,
+  hideCitations?: boolean,
 }) {
-  const renderMessage = () => {
-    if (props.loading) {
-      if ("text" in props && props.text.length > 0) {
-        <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-muted-foreground">
-          <StyledMarkdown>{props.text ?? ""}</StyledMarkdown>
-        </div>
-      } else {
-        return (
-          <LoaderCircle className="w-5 h-5 my-1 animate-spin"/>
-        )
-      }
-    }
+  if ("text" in props && !props.text && !props.loading && !props.reasoningFrames?.length && !props.actionFrames?.length) {
+    return null
+  }
 
+  const renderMessage = () => {
     if ("text" in props) {
+      const reasoningList = props.loading && props.reasoningFrames?.length ? (
+        <section
+          className="rounded-md border bg-muted/30 px-3 py-2"
+          aria-label="Assistant reasoning"
+          aria-live="polite"
+          data-testid="assistant-reasoning-list"
+        >
+          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Brain className="size-3.5" aria-hidden="true" />
+            <Trans>Reasoning summary</Trans>
+          </div>
+          <ol className="flex flex-col gap-2">
+            {props.reasoningFrames.map((frame) => (
+              <li key={frame.id} className="flex items-start gap-2 text-sm leading-relaxed">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden="true" />
+                <span>{frame.message}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null
       return (
-        <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-muted-foreground">
-          <StyledMarkdown>{props.text}</StyledMarkdown>
+        <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-foreground">
+          {props.loading && (
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground" role="status">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              {props.text
+                ? <Trans>Writing your answer</Trans>
+                : <Trans>Thinking through your request</Trans>}
+            </div>
+          )}
+          {reasoningList}
+          {props.loading && props.actionFrames && props.actionFrames.length > 0 && (
+            <AgentActionRow
+              frames={props.actionFrames}
+              loading={props.loading}
+              streamingText={props.text}
+              chatId={props.chatId}
+            />
+          )}
+          {props.text.length > 0 && (
+            <StyledMarkdown hideCitations={props.hideCitations}>{props.text}</StyledMarkdown>
+          )}
         </div>
       )
     } else {
       const message = props.fullChat[props.messageIndex] as AssistantMessage
+      const hideCitations = Boolean(
+        message.metadata?.hide_citations || message.sources?.some(
+          (source) => source.type === "provided" || source.type === "image",
+        ),
+      )
       // Phase 55.E: typed narrowing via predicates so `endpoint_name`
       // on `DocumentSource.references[].endpoint_name` is reachable
       // without a cast in the JSX below.
-      const doucumentSources = message.sources?.filter(
-        (source): source is DocumentSource => source.type === "docs"
-      )
-      const webSources = message.sources?.filter(
-        (source): source is WebSource => source.type === "web"
-      )
       // Phase 28.C: flatten every source's references into a single
       // {reference_id, text} list so StyledMarkdown can resolve inline
       // `[N]` markers in the assistant body to per-chunk hover previews.
-      const inlineCitations = (message.sources ?? []).flatMap(s =>
-        s.references.map(ref => ({
+      const inlineCitations = (message.sources ?? []).flatMap(source =>
+        source.references.map(ref => ({
           reference_id: ref.reference_id,
           text: ref.text ?? null,
           s3_page: 's3_page' in ref ? ref.s3_page : null,
           chunk_number: ref.chunk_number,
+          uri: source.type === "web" ? ref.uri : null,
+          onClick: source.type === "docs"
+            ? () => props.onSourceClick(source, ref.reference_id)
+            : undefined,
         }))
       )
+      const generatedFiles = getGeneratedFiles(message.content, props.chatId)
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 hyphens-manual">
-          <StyledMarkdown references={inlineCitations}>
+          <StyledMarkdown references={inlineCitations} hideCitations={hideCitations}>
             {message.content}
           </StyledMarkdown>
-          {doucumentSources && doucumentSources.length > 0 && (
-            <div className="mt-2 flex flex-row items-center flex-wrap gap-2 border rounded-md p-2">
-              <div className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-                <FileText className="size-3"/>
-                <Trans>Document sources:</Trans>
-              </div>
-              <TooltipProvider delayDuration={200}>
-                {doucumentSources.flatMap(s =>
-                  s.references.map(ref => (
-                    <Tooltip key={`${s.filename}-${ref.reference_id}`}>
-                      <TooltipTrigger asChild>
-                        {/* Phase 55.E: badge surfaces the knowledge
-                            endpoint name when the backend supplied it
-                            (Phase 54.F wire-contract field). Renders
-                            as a subtle "from <endpoint>" trailer so
-                            the existing badge layout doesn't break
-                            for legacy chunks (where endpoint_name is
-                            null and the trailer is hidden). */}
-                        <Badge
-                          variant="secondary"
-                          className="cursor-pointer"
-                          onClick={() => props.onSourceClick(s, ref.reference_id)}
-                          data-endpoint={ref.endpoint_name ?? undefined}
-                        >
-                          {s.filename} [{ref.reference_id}]
-                          {ref.endpoint_name ? (
-                            <span className="ml-1 text-[10px] opacity-70">
-                              · {ref.endpoint_name}
-                            </span>
-                          ) : null}
-                        </Badge>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="text-xs">
-                        {ref.endpoint_name ? (
-                          <Trans>
-                            From {ref.endpoint_name} — page {ref.s3_page} · chunk {ref.chunk_number} — click to jump
-                          </Trans>
-                        ) : (
-                          <Trans>
-                            Page {ref.s3_page} · chunk {ref.chunk_number} — click to jump
-                          </Trans>
-                        )}
-                      </TooltipContent>
-                    </Tooltip>
-                  ))
-                )}
-              </TooltipProvider>
-            </div>
-          )}
-          {webSources && webSources.length > 0 && (
-            <div className="mt-2 flex flex-row flex-wrap gap-2 border rounded-md p-2">
-              <div className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-                <Globe className="size-3"/>
-                <Trans>Web sources:</Trans>
-              </div>
-              <TooltipProvider delayDuration={200}>
-                {webSources.flatMap(s =>
-                  s.references.map(ref => (
-                    <Tooltip key={`${s.filename}-${ref.reference_id}`}>
-                      <TooltipTrigger asChild>
-                        {/* `ref.uri` is typed `string | null` (per WebSource);
-                            <a href> accepts `string | undefined`. Coalesce
-                            null → undefined so TS strict mode is happy. */}
-                        <a href={ref.uri ?? undefined} target="_blank" rel="noreferrer">
-                          <Badge variant="secondary" className="cursor-pointer">
-                            {s.filename} [{ref.reference_id}]
-                          </Badge>
-                        </a>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="text-xs max-w-md break-all">
-                        <Trans>Open external page: {ref.uri}</Trans>
-                      </TooltipContent>
-                    </Tooltip>
-                  ))
-                )}
-              </TooltipProvider>
-            </div>
-          )}
+          {generatedFiles.map((filename) => (
+            <GeneratedFilePreview
+              key={filename}
+              chatId={props.chatId}
+              filename={filename}
+            />
+          ))}
         </div>
       )
     }
@@ -196,73 +252,48 @@ function AssistantMessageComponent(props: {
   
   return (
     <>
-      <div className="w-full flex space-x-2">
-        <Avatar className="p-1 bg-background">
+      <div className="group/message w-full flex space-x-2">
+        <Avatar className="p-1 bg-background shrink-0">
           <AvatarImage src={"/icon.svg"} alt="@assistant"/>
           <AvatarFallback>CA</AvatarFallback>
         </Avatar>
         <div className="max-w-full mr-auto flex flex-col space-y-1">
           <Card
-            className="px-3 py-2 text-sm"
+            className={`text-sm ${"text" in props ? "px-4 py-3" : "px-3 py-2"}`}
             style={{ overflowWrap: "anywhere" }}
           >
             {renderMessage()}
           </Card>
-          {/* Phase 45.D — persistent collapsible trace block. The
-              ChatMessage `renderMessage` branch above already shows
-              the streaming text + citations; this block carries the
-              full per-turn agent-action chip history rehydrated from
-              metadata.actions so an operator can replay a past turn
-              without re-streaming. Renders only on full assistant
-              messages (not the in-flight streaming placeholder). */}
           {!("text" in props) && (() => {
             const msg = props.fullChat[props.messageIndex] as AssistantMessage
             const actions = msg.metadata?.actions ?? []
-            if (actions.length === 0) return null
             return (
-              <PersistentTraceBlock
-                frames={actions}
-                tokensIn={msg.metadata?.input_tokens ?? 0}
-                tokensOut={msg.metadata?.output_tokens ?? 0}
-              />
+              <div className="mt-1 flex items-center justify-start gap-1 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+                {actions.length > 0 && (
+                  <PersistentTraceBlock
+                    frames={actions}
+                    tokensIn={msg.metadata?.input_tokens ?? 0}
+                    tokensOut={msg.metadata?.output_tokens ?? 0}
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  aria-label="Copy response"
+                  title="Copy response"
+                  onClick={() => {
+                    copy(msg.content)
+                    toast.info(t`Message copied to clipboard`)
+                  }}
+                >
+                  <Copy className="size-4" aria-hidden />
+                </Button>
+                <MessageTimestamp timestamp={msg.timestamp} />
+              </div>
             )
           })()}
-          {!("text" in props) && (
-            <>
-              <div className="text-sm text-muted-foreground flex space-x-2 items-center">
-                <MessageInfoDialog userMessage={props.fullChat[props.messageIndex - 1] as UserMessage} assistantMessage={props.fullChat[props.messageIndex] as AssistantMessage}>
-                  <Button variant={"ghost"} size={"sm"} disabled={props.loading}>
-                    <CircleHelp className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Information</Trans></span>
-                  </Button>
-                </MessageInfoDialog>
-                <Separator orientation="vertical" className="h-4" />
-                <ChatFeedbackDialog messageIndex={props.messageIndex} chatId={props.chatId} fullChat={props.fullChat}>
-                  <Button variant="ghost" size={"sm"} disabled={props.loading}>
-                    <Notebook className="w-4 h-4 mr-0 sm:mr-2"/> <span className="hidden sm:contents"><Trans>Feedback</Trans></span>
-                  </Button>
-                </ChatFeedbackDialog>
-                <Separator orientation="vertical" className="h-4" />
-                <Button variant={"ghost"} size={"sm"} onClick={() => {
-                  copy(props.fullChat[props.messageIndex].content)
-                  toast.info(t`Message copied to clipboard`)
-                }}>
-                  <Copy className="w-4 h-4 mr-0 sm:mr-2" /> <span className="hidden sm:contents"><Trans>Copy</Trans></span>
-                </Button>
-                {props.messageIndex === (props.fullChat.length - 1) && (
-                  <>
-                    <Separator orientation="vertical" className="h-4" />
-                    <Button variant="ghost" size={"sm"} disabled={props.loading || props.checkpoint !== undefined} onClick={props.onExpand}>
-                      <UnfoldVertical className="w-4 h-4 mr-0 sm:mr-2"/> <span className="hidden sm:contents"><Trans>Expand</Trans></span>
-                    </Button>
-                    <Separator orientation="vertical" className="h-4" />
-                    <Button variant="ghost" size={"sm"} disabled={props.loading || props.checkpoint !== undefined} onClick={() => props.onRegen(props.messageIndex)}>
-                      <Redo className="w-4 h-4 mr-0 sm:mr-2"/> <span className="hidden sm:contents"><Trans>Regenerate</Trans></span>
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
         </div>
       </div>
     </>
@@ -270,15 +301,11 @@ function AssistantMessageComponent(props: {
   )
 }
 
-function ChatMessages({messages, chatId, bottomRef, loading, checkpoint, onEdit, onExpand, onRegen, onSourceClick}: {
+function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
   messages: Message[],
   chatId: string,
   bottomRef: MutableRefObject<HTMLDivElement | null>,
   loading: boolean
-  checkpoint: number | undefined
-  onEdit: (messageIndex: number) => void
-  onExpand: () => Promise<void>
-  onRegen: (messageIndex: number) => Promise<void>
   onSourceClick: (source: Source, referenceId?: number) => void
 }) {
   useEffect(() => {
@@ -288,8 +315,8 @@ function ChatMessages({messages, chatId, bottomRef, loading, checkpoint, onEdit,
   return (
     <>
       {messages?.map((message, index) => {
-        if (message.role === "assistant") return <AssistantMessageComponent key={"message " + index} chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} checkpoint={checkpoint} onExpand={onExpand} onRegen={onRegen} onSourceClick={onSourceClick}/>
-        if (message.role === "user") return <UserMessageComponent key={"message " + index} message={message} messageIndex={index} onEdit={onEdit} />
+        if (message.role === "assistant") return <AssistantMessageComponent key={"message " + index} chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick}/>
+        if (message.role === "user") return <UserMessageComponent key={"message " + index} message={message} />
         return <></>
       })}
     </>

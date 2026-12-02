@@ -1,6 +1,6 @@
 # Frontend Architecture, i18n & White-Label Theming
 
-The **`client/`** application is a modern Single-Page Application (SPA) built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Shadcn/Radix UI**, engineered to support real-time multi-agent trace visualization, multi-language localization, and multi-tenant white-label deployments.
+The **`client/`** application is a modern Single-Page Application (SPA) built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, and **Shadcn/Radix UI**, engineered to support real-time tool progress, multi-language localization, and multi-tenant white-label deployments.
 
 ---
 
@@ -26,7 +26,7 @@ flowchart TB
         Header["ChatHeader"]
         MsgList["ChatMessages + StyledMarkdown"]
         Trace["PersistentTraceBlock & AgentActionRow"]
-        Textbox["ChatTextbox + DocumentSelectorDialog"]
+        Textbox["ChatTextbox + file attachments"]
         Dialogs["MessageInfoDialog | TokenUsageDialog | ChatFeedbackDialog"]
     end
 
@@ -46,8 +46,9 @@ flowchart TB
 
 ### 2. Multi-Agent & Chat Experience (`client/src/components/sections/`)
 - **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations.
-- **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing which agents (`ResearchAgent`, `AnswerAgent`, `TicketAgent`, etc.) and MCP tools were invoked, their execution durations, and intermediate reasoning steps.
-- **`ChatDocuments.tsx` & `DocumentSelectorDialog.tsx`**: Enables users to attach documents to a conversation or activate **Focus Mode** to restrict RAG retrieval to chosen files.
+- **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing concise tool/progress summaries and execution durations without exposing private chain-of-thought.
+- **`ChatDocuments.tsx`**: Displays documents cited in answers. Document search is scoped by server-side user permissions; users do not select search documents in the chat box.
+- **`ChatTextbox.tsx`**: Supports file attachments for the file-reading specialist.
 - **`document-viewer.tsx` & `pdf-viewer.tsx`**: Built-in document and PDF previewer powered by `pdf.worker.min`, allowing users to inspect cited pages directly inside the app.
 - **`TokenUsageDialog.tsx` & `lib/tokens/forecast.ts`**: Visualizes per-message and historical token consumption alongside predictive usage forecasting.
 - **`ChatFeedbackDialog.tsx` & `MessageInfoDialog.tsx`**: Captures user quality ratings and exposes detailed message telemetry (model name, latency, token breakdown, trace ID).
@@ -78,13 +79,13 @@ The client supports full multi-language localization configured in `client/lingu
 
 ## Multi-Tenant White-Label Architecture (`client/config/`)
 
-`qa-multiagents-rag` supports white-label brand builds out of the box via `client/config/`. Each tenant directory encapsulates brand-specific environment variables, Nginx routing rules, CSS design tokens, and vector logos:
+`ai-enterprise-assistant` supports white-label brand builds out of the box via `client/config/`. Each tenant directory encapsulates brand-specific environment variables, Nginx routing rules, CSS design tokens, and vector logos:
 
 | Tenant Profile | Directory | Customizations Included |
 | :--- | :--- | :--- |
 | **Default** | `client/config/default/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
-| **Carraro** | `client/config/carraro/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
-| **Mirai** | `client/config/mirai/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
+| **AskMe** | `client/config/askme/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
+| **AskMe** | `client/config/askme/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 | **Necto** | `client/config/necto/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 
 ### Building a Tenant-Specific Frontend Bundle

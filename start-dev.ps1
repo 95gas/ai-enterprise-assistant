@@ -11,7 +11,7 @@ param(
     ),
     [ValidateSet("server", "chat-service", "auth-service", "rag-service", "md-maker", "md-ingestor", "temporal-worker", "frontend")]
     [string]$Service,
-    [string]$Theme = "mirai",
+    [string]$Theme = "askme",
     [ValidateSet("cpu", "cuda")]
     [string]$Device = "cpu",
     [switch]$Worker
@@ -67,7 +67,7 @@ $effectiveTheme = if ($PSBoundParameters.ContainsKey("Theme")) { $Theme } elseif
 $effectiveDevice = if ($PSBoundParameters.ContainsKey("Device")) { $Device } elseif ($env:DEVICE) { $env:DEVICE } else { $Device }
 
 if ($Worker) {
-    $Host.UI.RawUI.WindowTitle = "ASK - $Service"
+    $Host.UI.RawUI.WindowTitle = "AskMe - $Service"
     $env:ENV_FLAG = "prod"
     $env:THEME = $effectiveTheme
     $env:DEVICE = $effectiveDevice

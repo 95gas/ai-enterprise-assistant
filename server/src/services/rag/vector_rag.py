@@ -4,11 +4,10 @@ from llama_index.core import StorageContext
 
 from src.knowledge.vector.manager import VectorManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
-from config.settings import settings
 from src.services.rag.base import RAG
+from config.settings import SettingsManager
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
-
+settings = SettingsManager.get_instance().get_settings()
 
 class VectorRAG(RAG):
     """
@@ -23,19 +22,8 @@ class VectorRAG(RAG):
         """
         Initializes the VectorRAG pipeline by setting up components for vector-based retrieval.
         """
-        self.embedding_dimensions = self._get_embedding_dimensions(MODELS_INFO_DICT)
+        self.embedding_dimensions = settings.embedder.embedding_dimensions
         super().__init__(db_manager=db_manager)
-
-
-    def _get_embedding_dimensions(self, models_info_dict) -> int:
-        try:
-            custom_name = models_info_dict["embedder_model"]["custom_name"]
-            provider = models_info_dict["embedder_model"]["provider"]
-            return models_info_dict["providers"][provider][custom_name]["embedding_dimensions"]
-        except Exception as e:
-            self.logger.error(
-                f"Embedding dimensions not configured correctly: make sure you have set as embedder_model a model with an embedding_dimensions [int].\n\
-                Error: {e}")
 
 
     def _initialize_managers(self) -> None:

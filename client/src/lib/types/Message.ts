@@ -1,5 +1,4 @@
 import { Source } from "./Chat"
-import { Document } from "./Document"
 
 export enum MessageRole {
   User = "user",
@@ -84,10 +83,10 @@ export function workflowToMode(workflow: Workflow): MessageMode {
 export type UserMessage = {
   role: MessageRole.User
   content: string
+  timestamp?: string
   llm_model: string,
   provider: string,
   mode: MessageMode,
-  documents: Document[]
 }
 
 /**
@@ -126,8 +125,8 @@ export type PersistedAgentActionFrame = {
 export type AssistantMessage = {
   role: MessageRole.Assistant
   content: string
+  timestamp?: string
   sources?: Source[]
-  recorded_notes?: Record<string, string>
   metadata: {
     input_tokens: number
     output_tokens: number
@@ -136,6 +135,7 @@ export type AssistantMessage = {
     /** Phase 45.D — per-turn `agent-action` frame snapshot
      *  rehydrated for the collapsible persistent-trace block. */
     actions?: PersistedAgentActionFrame[]
+    hide_citations?: boolean
   }
 }
 

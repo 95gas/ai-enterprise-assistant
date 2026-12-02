@@ -1,28 +1,35 @@
 # Backend configuration
 
-`settings.py` provides one typed `Settings` object to the Flask app and all
-FastAPI services. It loads the YAML files in this directory, validates the
-values with Pydantic, and lets environment variables override the YAML
-defaults. Malformed YAML and invalid setting values fail during startup.
+`SettingsManager` provides one typed `Settings` object to the Flask app and
+all FastAPI services. `SettingsManager.get_instance().get_settings()` loads
+and validates the configuration once; environment variables override YAML
+defaults. Malformed YAML and invalid setting values fail at first access.
 
-## Pipeline files
+## Configuration files
 
 | File | Settings |
 |---|---|
 | `system.yaml` | Active theme label, HTTP port, device, and allowed origins. |
-| `chat.yaml` | Chat history and notes limits. |
-| `ingestion.yaml` | Chunking, date formatting, and private-document limits. |
-| `models.yaml` | Selected chat, embedding, helper, document, and vision models. The defaults use a local Hugging Face chat model and Sentence Transformers embedder for demos. |
+| `chat.yaml` | Chat history, web-search and attachment limits, and one fixed LLM configuration per chat task (including `llm_chat` and `llm_intent`). |
+| `ingestion.yaml` | Chunking, date formatting, private-document limits, the document-processing LLM, and the configured embedder. |
 | `users.yaml` | Default account limits and configured groups/permissions. |
-| `tickets.yaml` | Ticket categories and allowed values used by the support workflow. |
-| `storage.yaml` | Shared S3 folder structure and optional local document path. |
 | `microservices.yaml` | Shared task TTL and service execution settings. |
-| `prompts.yaml` | Prompt substitution keys and streamed progress text. |
-| `guardrails/config.yml` | NeMo Guardrails' own model and rail configuration. |
+| `evaluation.yaml` | Evaluation LLM settings, enabled evaluators, metrics, datasets, and result storage. The model uses the shared `LLMConfig`; metric-specific prompts remain managed by Ragas. |
+| `storage.yaml` | Shared S3 folder structure. Loaded directly by the S3 connector. |
+| `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback policy is implemented in `src/services/authentication/opa.py`. |
+| `guardrails/config.yml`, `guardrails/prompts.yml` | NeMo Guardrails' input/output rails, OpenRouter-backed Llama Guard model, and category policy prompts. These retain NeMo's required configuration and task-prompt formats. |
 
 Use the closest pipeline file for a setting; keep credentials and other
-environment-specific values out of YAML. Add a new YAML file to
-`PIPELINE_CONFIGS` in `settings.py` when adding a new settings domain.
+environment-specific values out of YAML. Only the settings files listed in
+`PIPELINE_CONFIGS` are merged into the typed `Settings` object. Evaluation,
+S3, and NeMo Guardrails load their own configuration files directly.
+
+`LLMConfig` is the shared execution schema for chat and document-processing LLMs.
+The ingestion embedder uses a separate typed model/provider/dimensions schema.
+Each task uses the model configured for it in YAML; chat and ingestion model
+settings are colocated with their corresponding pipeline settings. NeMo
+Guardrails is loaded by its own parser, so its model and prompt files keep NeMo's
+native format.
 
 ## Secrets and overrides
 
@@ -41,13 +48,15 @@ For an existing setup, migrate non-empty values from `docker/.env` into
 The example's PostgreSQL, Neo4j, S3, and JWT values are local-demo defaults,
 not secure deployment credentials.
 
-The checked-in model selection is also a local demo configuration:
-`google/gemma-3-270m-it` for chat/helper/document generation and
-`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` for
-384-dimensional embeddings. Gemma's Hugging Face repository requires accepting
-Google's model terms while signed in; set `HUGGINGFACE_API_TOKEN` in
-`server/config/secrets.env` after accepting them. Model weights are downloaded on first use
-and cached by Hugging Face.
+The checked-in settings configure OpenRouter's `openai/gpt-6-luna` model for
+chat, helper, vision, and document-generation tasks; `ingestion.yaml` separately
+selects `qwen/qwen3-embedding-8b` for 4096-dimensional embeddings. An
+`OPENROUTER_API_KEY` is required (create one at
+https://openrouter.ai/settings/keys); `OPENROUTER_SITE_URL` and
+`OPENROUTER_APP_NAME` are optional attribution headers sent with each request.
+To change a task's model, edit its entry in the corresponding YAML file. There
+is no runtime model picker. Model credentials remain in
+`server/config/secrets.env`, not YAML.
 
 Process environment variables override the shared env file. For example,
 `POSTGRES_HOST`, `NEO4J_PASSWORD`, and `OPENROUTER_API_KEY` can be set directly.

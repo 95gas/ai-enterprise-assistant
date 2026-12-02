@@ -16,6 +16,8 @@ from src.common.logging.logger import DebugLogger
 from src.common.microservices.base import Microservice
 from src.common.microservices.schemas import TaskSubmission, TaskStatusResponse
 from src.common.schema.documents import DocumentToIngest, MarkdownPage, DocumentToDelete
+from src.knowledge.provenance import default_provenance_tracker
+from src.common.realtime import emit_document_progress
 from src.common.models.manager import ModelManager
 from src.common.connectors.postgres.base import PostgresManager
 from src.services.md_maker.services.partitioner import FilePartitioner
@@ -26,9 +28,9 @@ from src.common.errors import FileProcessingError
 from src.services.md_maker.schemas.schemas import InputData, OutputData
 from src.common.document_processing.utils.utils import convert_file_to_pdf
 from src.services.authentication.jwt_manager import jwt_manager
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 DATE_FORMAT = settings.DATE_FORMAT
 
 
@@ -45,7 +47,7 @@ class MdMaker(Microservice[InputData, OutputData]):
 
         self.logger = DebugLogger(class_name=self.__class__.__name__,
                                   main_feature="DOC",
-                                  user="undefined")
+                                  user="system")
 
         self.logger.info("Initializing Text Extraction Engine...")
         self.db_manager = PostgresManager()
@@ -53,9 +55,9 @@ class MdMaker(Microservice[InputData, OutputData]):
         self.model_manager = ModelManager()
 
         # Load Models
-        self.main_llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["doc_model"])
-        self.helper_llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["helper_model"])
-        self.helper_vllm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["vision_model"])
+        self.main_llm = self.model_manager.get_model_from_config(settings.llm_doc)
+        self.helper_llm = self.model_manager.get_model_from_config(settings.llm_helper)
+        self.helper_vllm = self.model_manager.get_model_from_config(settings.llm_vision)
 
         # Load Services
         llm_doc_service = LLMService(db_manager=self.db_manager)
@@ -201,6 +203,12 @@ class MdMaker(Microservice[InputData, OutputData]):
         for doc in docs_to_process:
             try:
                 tmp_file = doc.source_filepath
+                emit_document_progress(
+                    input_data.socket_id,
+                    stage="extracting",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                )
 
                 md_pages = await self._process_file_fast(tmp_file, doc.filename)
 
@@ -210,12 +218,26 @@ class MdMaker(Microservice[InputData, OutputData]):
                 pages_filepath = self._save_markdown_files(output_path, md_list, doc.filename)
                 self.logger.success(f"Markdown created for file '{doc.filename}'.")
 
+                default_provenance_tracker.advance_stage(doc.knowledge_source_id, "converted_md")
+                emit_document_progress(
+                    input_data.socket_id,
+                    stage="converting",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                )
                 docs_success_list.append(DocumentToIngest(
                     **doc.model_dump(),
-                    markdown_pages=[MarkdownPage(filepath=fp) for fp in pages_filepath],
+                    markdown_pages=[MarkdownPage(filepath=fp, knowledge_source_id=doc.knowledge_source_id) for fp in pages_filepath],
                 ))
             except Exception as e:
                 self.logger.error(f"Error processing file '{doc.filename}': {e}")
+                emit_document_progress(
+                    input_data.socket_id,
+                    stage="failed",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                    error="Document extraction failed.",
+                )
                 docs_failed_list.append(DocumentToDelete(
                     filename=doc.filename,
                     s3_bucket=doc.s3_bucket,
@@ -388,6 +410,12 @@ class MdMaker(Microservice[InputData, OutputData]):
         for doc in docs_to_process:
             try:
                 tmp_file = doc.source_filepath
+                emit_document_progress(
+                    input_data.socket_id,
+                    stage="extracting",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                )
 
                 md_pages = await self.partition_engine.run_extraction(
                     tmp_file,
@@ -404,12 +432,26 @@ class MdMaker(Microservice[InputData, OutputData]):
 
                 self.logger.success(f"Markdown created for file '{doc.filename}'.")
 
+                default_provenance_tracker.advance_stage(doc.knowledge_source_id, "converted_md")
+                emit_document_progress(
+                    input_data.socket_id,
+                    stage="converting",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                )
                 docs_success_list.append(DocumentToIngest(
                     **doc.model_dump(),
-                    markdown_pages=[MarkdownPage(filepath=fp) for fp in pages_filepath],
+                    markdown_pages=[MarkdownPage(filepath=fp, knowledge_source_id=doc.knowledge_source_id) for fp in pages_filepath],
                 ))
             except Exception as e:
                 self.logger.error(f"Error processing file '{doc.filename}': {e}")
+                emit_document_progress(
+                    input_data.socket_id,
+                    stage="failed",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                    error="Document extraction failed.",
+                )
                 docs_failed_list.append(DocumentToDelete(
                     filename=doc.filename,
                     s3_bucket=doc.s3_bucket,

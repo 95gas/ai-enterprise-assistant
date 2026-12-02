@@ -1,0 +1,15 @@
+**
+!server/
+!server/**
+!docker/
+!docker/server/
+!docker/server/DB_initialization.py
+server/.venv/
+server/__pycache__/
+server/.pytest_cache/
+server/database/
+server/poppler/
+server/tests/
+server/config/secrets.env
+server/config/google_credentials.json
+server/config/secret_key.txt

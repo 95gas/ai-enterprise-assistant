@@ -1,6 +1,7 @@
 import os
 import time
 import logging
+import sys
 import traceback
 from datetime import datetime
 from typing import List, Tuple, Any, Optional
@@ -27,7 +28,7 @@ class DebugLogger:
 
     def __init__(self,
                  use_panel_for_errors: bool = False,
-                 user: Optional[str] = "undefined",
+                 user: Optional[str] = "system",
                  class_name: Optional[str] = None,
                  main_feature: Optional[str] = None):
         """
@@ -59,12 +60,12 @@ class DebugLogger:
 
         # Setup console to screen output
         self.console_to_screen = Console(theme=self.custom_theme)
-        self.user = user
+        self.user = user or "system"
         self.class_name = class_name
         self.main_feature = main_feature
 
     def set_user(self, user: Optional[str]):
-        self.user = user
+        self.user = user or "system"
 
     def set_class_name(self, class_name: Optional[str]):
         self.class_name = class_name
@@ -85,7 +86,7 @@ class DebugLogger:
         :raises ValueError: If the log level is not valid.
         """
         valid_levels = ["info", "warning", "error", "success", "debug", "api", "time"]
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
 
         if level not in valid_levels:
             raise ValueError(f"Invalid log level: {level}. Must be one of {valid_levels}")
@@ -98,19 +99,18 @@ class DebugLogger:
         if level == "error" and self.use_panel_for_errors:
             use_panel = True
 
-        # Format the message to include the log level in uppercase
-        log = f"[{timestamp:<12}]"
+        context = []
         if safe_user:
-            log += f"-[{safe_user:^25}]"
+            context.append(f"user={safe_user}")
 
         if self.class_name:
-            class_name = self.class_name
-            log += f"-[{class_name:^24}]"
+            context.append(f"component={self.class_name}")
 
         if self.main_feature:
-            log += f"-[{self.main_feature:^8}]"
+            context.append(f"feature={self.main_feature}")
 
-        log += f"-[{level.upper():^7}] {message:<1000}"
+        context_text = f" [{', '.join(context)}]" if context else ""
+        log = f"{timestamp} {level.upper()}{context_text}: {message}"
 
         formatted_message = Text(log, style=level)
         logging.getLogger("ask.telemetry").log(
@@ -123,8 +123,8 @@ class DebugLogger:
             self.console_to_file.print(Panel(formatted_message, title=level.capitalize(), expand=False))
             self.console_to_screen.print(Panel(formatted_message, title=level.capitalize(), expand=False))
         else:
-            self.console_to_file.print(formatted_message)
-            self.console_to_screen.print(formatted_message)
+            self.console_to_file.print(formatted_message, soft_wrap=True)
+            self.console_to_screen.print(formatted_message, soft_wrap=True)
 
     def info(self, message: str, user: Optional[str]=None):
         """Log an info message."""
@@ -142,7 +142,7 @@ class DebugLogger:
         """Log a warning message."""
         self.log(message, level="warning")
 
-    def error(self, message: str,  exc_info: bool = True):
+    def error(self, message: str, exc_info: bool = True):
         """
         Log an error message.
 
@@ -151,7 +151,7 @@ class DebugLogger:
         :param exc_info: Whether to log an exception or just the message.
         :type exc_info: bool
         """
-        if exc_info:
+        if exc_info and sys.exc_info()[0] is not None:
             message = f"{message}: {traceback.format_exc()}"
         self.log(message, level="error")
 

@@ -1,0 +1,7 @@
+**
+!client/
+!client/**
+client/node_modules/
+client/dist/
+client/.env
+client/package-lock.json

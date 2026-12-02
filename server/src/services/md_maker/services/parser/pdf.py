@@ -12,7 +12,6 @@ from marker.output import text_from_rendered
 from marker.config.parser import ConfigParser
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.utils import get_tqdm_iterable
 from src.common.logging.logger import DebugLogger
@@ -20,7 +19,8 @@ from src.common.document_processing.parser.table import TableHelper
 from src.common.document_processing.services.llm_service import LLMService
 from src.common.prompt_manager import PromptManager
 from src.services.md_maker.services.utils.language_detector import PdfLanguageDetector
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
 NUM_WORKERS = settings.system.num_workers
@@ -30,12 +30,12 @@ class PDFHelper:
     """Handles the different steps of the PDF doc processing for conversion to markdown."""
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                 main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  lang_detector: PdfLanguageDetector,
                  llm_doc_service: LLMService,
                  table_manager: TableHelper,
                  logger: Optional[DebugLogger] = None,
-                 helper_llm: Optional[Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI]]=None
+                 helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI]]=None
                  ):
         self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
 

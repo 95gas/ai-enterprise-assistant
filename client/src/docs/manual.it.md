@@ -1,10 +1,10 @@
 # Introduzione
 
-Benvenuto in **ASK**, un assistente intelligente sviluppato dal Gruppo Carraro.
+Benvenuto in **AskMe**.
 
-**ASK** utilizza una ricerca avanzata di documenti, permettendo risposte rapide e comprensibili, personalizzate sulle domande basate sul patrimonio informativo dell’organizzazione. La ricerca documentale rispetta la privacy e accede solo ai documenti consentiti all’utente dal gruppo.
+**AskMe** utilizza una ricerca avanzata di documenti, permettendo risposte rapide e comprensibili, personalizzate sulle domande basate sul patrimonio informativo dell’organizzazione. La ricerca documentale rispetta la privacy e accede solo ai documenti consentiti all’utente dal gruppo.
 
-Gli utenti possono interagire con **ASK** in linguaggio naturale, proprio come parlare con un collega.
+Gli utenti possono interagire con **AskMe** in linguaggio naturale, proprio come parlare con un collega.
 
 ## Glossario
 
@@ -16,7 +16,7 @@ Un’unità di testo usata dai modelli linguistici come elemento base di elabora
 
 # Area di lavoro
 
-## ASK
+## AskMe
 
 L’Area di Lavoro è progettata come hub principale per iniziare nuove chat e gestire sessioni interattive attraverso varie funzionalità.
 

@@ -3,6 +3,8 @@ from typing import Optional, Literal
 from pathlib import Path
 from typing import List
 
+from src.knowledge.provenance import generate_uuid7
+
 
 class ProcessingConfig(BaseModel):
     method: Literal["fast", "full"] = Field(default="full", description="Processing method to use.")
@@ -11,9 +13,12 @@ class ProcessingConfig(BaseModel):
 
 class MarkdownPage(BaseModel):
     filepath: Optional[str] = None
-    s3_page: Optional[str] = Field(default=None, description="Name of the page document in S3.") 
+    s3_page: Optional[str] = Field(default=None, description="Name of the page document in S3.")
+    knowledge_source_id: str = Field(default_factory=generate_uuid7, description="Stable UUIDv7 provenance ID.")
 
 class DocumentToProcess(BaseModel):
+    knowledge_source_id: str = Field(default_factory=generate_uuid7, description="Stable UUIDv7 KnowledgeSourceID traced from upload through retrieval through citation.")
+    source_kind: Literal["doc", "image", "web", "external_kb"] = Field(default="doc", description="Canonical provenance source kind.")
     filename: str = Field(description="Name the document is going to be stored with (sanitized).")
     visibility_groups: List[str] = Field(description="The groups that are going to have access to the document.")
     processing: Optional[ProcessingConfig] = Field(default=ProcessingConfig(), description="Processing settings.")

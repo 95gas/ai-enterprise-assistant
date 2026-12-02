@@ -28,6 +28,9 @@ export function DataTablePagination<TData>({
   hidePageSizeSelector,
   paginationSelectorClassName
 }: DataTablePaginationProps<TData>) {
+  const pageCount = table.getPageCount()
+  const currentPage = pageCount === 0 ? 0 : table.getState().pagination.pageIndex + 1
+
   return (
     <div className="flex items-center justify-between px-2">
       <div className={"flex items-center w-full justify-between"}>
@@ -55,7 +58,7 @@ export function DataTablePagination<TData>({
         )}
         <div className="flex items-center justify-center text-sm font-medium text-muted-foreground">
           <Trans>
-            Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()}{" "}
+            Page {currentPage} of {pageCount}{" "}
             <Plural
               value={table.getSelectedRowModel().flatRows.length}
               _0=""

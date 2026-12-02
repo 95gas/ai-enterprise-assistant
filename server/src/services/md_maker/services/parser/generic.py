@@ -12,12 +12,12 @@ from src.common.document_processing.utils.utils import delete_file
 from src.common.prompt_manager import PromptManager
 from llama_index.llms.azure_openai import AzureOpenAI
 from openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from audio_extract import extract_audio
 from os.path import isfile, join
 from pydub import AudioSegment
 from os import listdir
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
 
@@ -26,8 +26,8 @@ class GeneralFileTypeHelper:
     """Handles the different steps of the Office family doc (xlsx, docx, csv and xml) processing for conversion to markdown."""
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, Ollama],
-                 helper_llm: Union[OpenAI, AzureOpenAI, Ollama],
+                 main_llm: Union[OpenAI, AzureOpenAI],
+                 helper_llm: Union[OpenAI, AzureOpenAI],
                  table_helper: TableHelper,
                  llm_doc_service: LLMService,
                  logger: Optional[DebugLogger] = None,

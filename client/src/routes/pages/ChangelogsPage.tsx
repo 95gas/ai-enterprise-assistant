@@ -12,7 +12,6 @@ import GithubSlugger from "github-slugger"
 
 import changelog_it from "@/docs/changelog.it.md?raw"
 import changelog_en from "@/docs/changelog.en.md?raw"
-import changelog_zh from "@/docs/changelog.zh.md?raw"
 
 type Heading = {
   text: string;
@@ -23,8 +22,7 @@ type Heading = {
 
 const changelogDocs: Record<string, string> = {
   it: changelog_it,
-  en: changelog_en,
-  zh: changelog_zh
+  en: changelog_en
 }
 
 const getHeadings = (source: string) => {

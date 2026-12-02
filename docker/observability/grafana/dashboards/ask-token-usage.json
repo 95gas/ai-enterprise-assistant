@@ -52,7 +52,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COUNT(*) AS \"Requests\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring}));",
+          "rawSql": "SELECT COUNT(*) AS \"Requests\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring}));",
           "refId": "A"
         }
       ],
@@ -107,7 +107,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(SUM(input + output), 0) AS \"Total Tokens\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring}));",
+          "rawSql": "SELECT COALESCE(SUM(input + output), 0) AS \"Total Tokens\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring}));",
           "refId": "A"
         }
       ],
@@ -162,7 +162,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(SUM(input + output)::numeric / NULLIF(COUNT(*), 0), 0) AS \"Average Tokens / Request\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring}));",
+          "rawSql": "SELECT COALESCE(SUM(input + output)::numeric / NULLIF(COUNT(*), 0), 0) AS \"Average Tokens / Request\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring}));",
           "refId": "A"
         }
       ],
@@ -217,7 +217,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(MAX(bucket_tokens), 0) AS \"Peak Tokens / Interval\" FROM (SELECT $__timeGroup(timestamp, $__interval) AS bucket, SUM(input + output) AS bucket_tokens FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY 1) usage_buckets;",
+          "rawSql": "SELECT COALESCE(MAX(bucket_tokens), 0) AS \"Peak Tokens / Interval\" FROM (SELECT $__timeGroup(timestamp, $__interval) AS bucket, SUM(input + output) AS bucket_tokens FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY 1) usage_buckets;",
           "refId": "A"
         }
       ],
@@ -272,7 +272,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(SUM(CASE model WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END) / 1000000.0, 0) AS \"Estimated Cost\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring}));",
+          "rawSql": "SELECT COALESCE(SUM(CASE model WHEN 'openai/gpt-6-luna' THEN input * 0.10 + output * 0.50 WHEN 'qwen/qwen3-embedding-8b' THEN input * 0.01 WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END) / 1000000.0, 0) AS \"Estimated Cost\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring}));",
           "refId": "A"
         }
       ],
@@ -320,7 +320,7 @@
         {
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(timestamp, $__interval), SUM(input) AS \"Input Tokens\", SUM(output) AS \"Output Tokens\", SUM(input + output) AS \"Total Tokens\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(timestamp, $__interval), SUM(input) AS \"Input Tokens\", SUM(output) AS \"Output Tokens\", SUM(input + output) AS \"Total Tokens\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -368,7 +368,7 @@
         {
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(timestamp, $__interval), SUM(CASE model WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END) / 1000000.0 AS \"Estimated Cost (USD)\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(timestamp, $__interval), SUM(CASE model WHEN 'openai/gpt-6-luna' THEN input * 0.10 + output * 0.50 WHEN 'qwen/qwen3-embedding-8b' THEN input * 0.01 WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END) / 1000000.0 AS \"Estimated Cost (USD)\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -420,7 +420,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT model AS \"Model\", SUM(CASE WHEN '${metric}' = 'cost' THEN CASE model WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END / 1000000.0 ELSE input + output END) AS value FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY model ORDER BY value DESC;",
+          "rawSql": "SELECT model AS \"Model\", SUM(CASE WHEN '${metric}' = 'cost' THEN CASE model WHEN 'openai/gpt-6-luna' THEN input * 0.10 + output * 0.50 WHEN 'qwen/qwen3-embedding-8b' THEN input * 0.01 WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END / 1000000.0 ELSE input + output END) AS value FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY model ORDER BY value DESC;",
           "refId": "A"
         }
       ],
@@ -472,7 +472,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(NULLIF(label, ''), '(unlabeled)') AS \"Label\", SUM(CASE WHEN '${metric}' = 'cost' THEN CASE model WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END / 1000000.0 ELSE input + output END) AS value FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY 1 ORDER BY value DESC;",
+          "rawSql": "SELECT COALESCE(NULLIF(label, ''), '(unlabeled)') AS \"Label\", SUM(CASE WHEN '${metric}' = 'cost' THEN CASE model WHEN 'openai/gpt-6-luna' THEN input * 0.10 + output * 0.50 WHEN 'qwen/qwen3-embedding-8b' THEN input * 0.01 WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END / 1000000.0 ELSE input + output END) AS value FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY 1 ORDER BY value DESC;",
           "refId": "A"
         }
       ],
@@ -524,7 +524,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT \"user\" AS \"User\", SUM(CASE WHEN '${metric}' = 'cost' THEN CASE model WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END / 1000000.0 ELSE input + output END) AS value FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY \"user\" ORDER BY value DESC;",
+          "rawSql": "SELECT \"user\" AS \"User\", SUM(CASE WHEN '${metric}' = 'cost' THEN CASE model WHEN 'openai/gpt-6-luna' THEN input * 0.10 + output * 0.50 WHEN 'qwen/qwen3-embedding-8b' THEN input * 0.01 WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END / 1000000.0 ELSE input + output END) AS value FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY \"user\" ORDER BY value DESC;",
           "refId": "A"
         }
       ],
@@ -579,7 +579,7 @@
         {
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroup(timestamp, $__interval) AS \"Time\", \"user\" AS \"User\", model AS \"Model\", label AS \"Label\", COUNT(*) AS \"Requests\", SUM(input) AS \"Input Tokens\", SUM(output) AS \"Output Tokens\", SUM(input + output) AS \"Total Tokens\", SUM(CASE model WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END) / 1000000.0 AS \"Estimated Cost (USD)\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = 'All' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = 'All' OR model IN (${model:sqlstring})) AND ('${label:raw}' = 'All' OR label IN (${label:sqlstring})) GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC;",
+          "rawSql": "SELECT $__timeGroup(timestamp, $__interval) AS \"Time\", \"user\" AS \"User\", model AS \"Model\", label AS \"Label\", COUNT(*) AS \"Requests\", SUM(input) AS \"Input Tokens\", SUM(output) AS \"Output Tokens\", SUM(input + output) AS \"Total Tokens\", SUM(CASE model WHEN 'openai/gpt-6-luna' THEN input * 0.10 + output * 0.50 WHEN 'qwen/qwen3-embedding-8b' THEN input * 0.01 WHEN 'o4-mini' THEN input * 1.10 + output * 4.40 WHEN 'text-embedding-3-large' THEN output * 0.13 ELSE 0 END) / 1000000.0 AS \"Estimated Cost (USD)\" FROM token_usage WHERE $__timeFilter(timestamp) AND ('${user:raw}' = '' OR \"user\" IN (${user:sqlstring})) AND ('${model:raw}' = '' OR model IN (${model:sqlstring})) AND ('${label:raw}' = '' OR label IN (${label:sqlstring})) GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC;",
           "refId": "A"
         }
       ],
@@ -600,7 +600,7 @@
       "id": 31,
       "options": {
         "mode": "markdown",
-        "content": "### Cost estimate\n\nEstimated cost follows the existing dashboard rates: `o4-mini` at $1.10 / 1M input tokens and $4.40 / 1M output tokens; `text-embedding-3-large` at $0.13 / 1M output tokens. Other models are shown as $0.00 because no price is configured. Update these rates in this dashboard when provider pricing changes. This is an estimate, not a billing statement.",
+        "content": "### Cost estimate\n\nEstimated rates: `openai/gpt-6-luna` at $0.10 / 1M input tokens and $0.50 / 1M output tokens; `qwen/qwen3-embedding-8b` at $0.01 / 1M input tokens. OpenRouter's rates vary by upstream provider (GPT-6 Luna ranges from $0.05/$0.25 to $0.20/$1.00 per 1M input/output tokens; Qwen3 Embedding 8B ranges from $0.01 to $0.04 / 1M tokens); these estimates use the configured baseline rates. Legacy rates remain for `o4-mini` ($1.10 input / $4.40 output per 1M tokens) and `text-embedding-3-large` ($0.13 / 1M output tokens). Other models are shown as $0.00 because no price is configured. Update these rates when provider pricing changes. This is an estimate, not a billing statement.",
         "showTitle": false
       },
       "title": "",
@@ -621,10 +621,10 @@
         "current": {
           "selected": true,
           "text": "All",
-          "value": "All"
+          "value": ""
         },
         "includeAll": true,
-        "allValue": "All",
+        "allValue": "",
         "label": "User",
         "multi": true,
         "name": "user",
@@ -644,10 +644,10 @@
         "current": {
           "selected": true,
           "text": "All",
-          "value": "All"
+          "value": ""
         },
         "includeAll": true,
-        "allValue": "All",
+        "allValue": "",
         "label": "Model",
         "multi": true,
         "name": "model",
@@ -667,10 +667,10 @@
         "current": {
           "selected": true,
           "text": "All",
-          "value": "All"
+          "value": ""
         },
         "includeAll": true,
-        "allValue": "All",
+        "allValue": "",
         "label": "Label",
         "multi": true,
         "name": "label",
@@ -718,7 +718,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "ASK Token Usage",
+  "title": "AskMe Token Usage",
   "uid": "ask-token-usage",
   "version": 1
 }

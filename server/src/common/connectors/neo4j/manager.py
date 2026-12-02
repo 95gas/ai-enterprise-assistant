@@ -6,15 +6,13 @@ from llama_index.vector_stores.neo4jvector import Neo4jVectorStore
 from llama_index.tools.neo4j import Neo4jQueryToolSpec
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 NEO4J_URL = settings.neo4j.url
 NEO4J_USERNAME = settings.neo4j.username
 NEO4J_PASSWORD = settings.neo4j.password
 NEO4J_DATABASE = settings.neo4j.database
-MODELS_INFO_DICT = settings.models_info.model_dump()
-
-
 class Neo4jDBManager:
     """
     Manages configuration and creation of Neo4j graph/vector stores.
@@ -63,7 +61,7 @@ class Neo4jDBManager:
         self.password = password or NEO4J_PASSWORD
         self.database = database or NEO4J_DATABASE
         self.model_manager = ModelManager()
-        self.llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["helper_model"])
+        self.llm = self.model_manager.get_model_from_config(settings.llm_helper)
         self.RunQueryTool = Neo4jQueryToolSpec(
             url=self.url,
             user=self.username,
@@ -75,9 +73,7 @@ class Neo4jDBManager:
         self.logger.info("Establishing new Neo4J connection...")
         self._validate_password()
 
-        self.logger.success(
-            f"Neo4jDBManager connected with URL: '{self.url}', Database: '{self.database}'."
-        )
+        self.logger.success("Neo4j connection established.")
 
         # Set flag to indicate initialization is complete
         self._initialized = True

@@ -13,9 +13,18 @@ type ConfirmDialogProps = PropsWithChildren & {
   onSubmit: () => Promise<Response>
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  revalidateOnSuccess?: boolean
 }
 
-function ConfirmDialog({ action, objectName, onSubmit, children, open, onOpenChange }: ConfirmDialogProps) {
+function ConfirmDialog({
+  action,
+  objectName,
+  onSubmit,
+  children,
+  open,
+  onOpenChange,
+  revalidateOnSuccess = true,
+}: ConfirmDialogProps) {
   const revalidator = useRevalidator()
 
   function getActionText(action: ConfirmDialogProps["action"], objectName: ConfirmDialogProps["objectName"]) {
@@ -30,7 +39,7 @@ function ConfirmDialog({ action, objectName, onSubmit, children, open, onOpenCha
       case "logout": 
         return {
           title: t`Log out user '${objectName}'`,
-          subtitle: t`Are you sure you want to log out of ASK?`,
+          subtitle: t`Are you sure you want to log out of AskMe?`,
           success: t`Log out user '${objectName}' completed correctly.`
         }
     }
@@ -45,13 +54,20 @@ function ConfirmDialog({ action, objectName, onSubmit, children, open, onOpenCha
   const handleSubmit = async () => {
     setLoading(true)
     setError(undefined)
-    const req = await onSubmit()
-    setLoading(false)
-
-    if (!req.ok) {
-      setError({code: req.status, message: req.statusText})
-    } else {
-      setSuccess(true)
+    try {
+      const req = await onSubmit()
+      if (!req.ok) {
+        setError({code: req.status, message: req.statusText})
+      } else {
+        setSuccess(true)
+      }
+    } catch (submitError) {
+      setError({
+        code: undefined,
+        message: submitError instanceof Error ? submitError.message : t`The request failed.`,
+      })
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -60,7 +76,7 @@ function ConfirmDialog({ action, objectName, onSubmit, children, open, onOpenCha
       setLoading(false)
       setSuccess(false)
       setError(undefined)
-    } else if (success) {
+    } else if (success && revalidateOnSuccess) {
       revalidator.revalidate()
     }
 
@@ -68,20 +84,22 @@ function ConfirmDialog({ action, objectName, onSubmit, children, open, onOpenCha
     if (onOpenChange) {
       onOpenChange(open)
     }
-  }, [onOpenChange, revalidator, success])
+  }, [onOpenChange, revalidateOnSuccess, revalidator, success])
 
   useEffect(() => {
-    if (open) {
+    if (open !== undefined) {
       setInternalOpen(open)
-      handleDialog(open)
+      if (open) {
+        setLoading(false)
+        setSuccess(false)
+        setError(undefined)
+      }
     }
-  }, [open, handleDialog])
+  }, [open])
 
   return (
     <AlertDialog open={internalOpen} onOpenChange={handleDialog}>
-      <AlertDialogTrigger asChild>
-        {children}
-      </AlertDialogTrigger>
+      {children && <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>

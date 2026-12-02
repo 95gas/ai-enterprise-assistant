@@ -5,8 +5,6 @@ export type User = {
   groups: string[]
   domain: string
   permissions: {
-    web_search: boolean
-    doc_search: boolean
     upload_common: boolean
     upload_private: boolean
     app_name: boolean

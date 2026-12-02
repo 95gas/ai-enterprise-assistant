@@ -23,9 +23,9 @@ x-backend-common-env: &backend-common-env
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo}
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@postgres:5432/${POSTGRES_DB:-demo}
     NEO4J_URL: bolt://neo4j:7687
-    NEO4J_USERNAME: ${NEO4J_USERNAME:-demo}
-    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-demo}
-    NEO4J_DATABASE: ${NEO4J_DATABASE:-demo}
+    NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4jdemo}
+    NEO4J_DATABASE: ${NEO4J_DATABASE:-neo4j}
     S3_URL: http://seaweedfs:8333
     S3_USERNAME: ${S3_USERNAME:-demo}
     S3_PASSWORD: ${S3_PASSWORD:-demo}
@@ -36,13 +36,13 @@ x-backend-common-env: &backend-common-env
     REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     JWT_SECRET: ${JWT_SECRET:-ask-local-demo-jwt-secret-change-before-deployment}
     SECRET: ${SECRET:-ask-local-demo-microservices-secret}
-    OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     OTEL_ENABLED: ${OTEL_ENABLED:-false}
     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     TEMPORAL_ENABLED: ${TEMPORAL_ENABLED:-true}
     TEMPORAL_ADDRESS: temporal:7233
     TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
     TEMPORAL_MICROSERVICES_TASK_QUEUE: ${TEMPORAL_MICROSERVICES_TASK_QUEUE:-demo-microservices}
+    SEARXNG_URL: http://searxng:8080
 
 services:
 
@@ -72,14 +72,17 @@ services:
         image: neo4j:5.26-community
         container_name: neo4j
         environment:
-            NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-demo}
+            NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-neo4jdemo}
+            NEO4J_PLUGINS: '["apoc"]'
+            NEO4J_dbms_security_procedures_allowlist: "apoc.*"
+            NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
         ports:
             - "${NEO4J_HTTP_PORT:-7474}:7474"
             - "${NEO4J_BOLT_PORT:-7687}:7687"
         volumes:
             - neo4jdata:/data
         healthcheck:
-            test: [ "CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-demo} 'RETURN 1' || exit 1" ]
+            test: [ "CMD-SHELL", "cypher-shell -u ${NEO4J_USERNAME:-neo4j} -p ${NEO4J_PASSWORD:-neo4jdemo} 'RETURN 1' || exit 1" ]
             interval: 10s
             timeout: 10s
             retries: 20
@@ -124,6 +127,19 @@ services:
         volumes:
             - redisdata:/data
 
+    searxng:
+        image: docker.io/searxng/searxng:latest
+        container_name: searxng
+        environment:
+            SEARXNG_BASE_URL: http://localhost:${SEARXNG_PORT:-8088}/
+            SEARXNG_SECRET: ${SEARXNG_SECRET:-ask-local-demo-searxng-secret-change-before-deployment}
+        ports:
+            - "${SEARXNG_HOST:-127.0.0.1}:${SEARXNG_PORT:-8088}:8080"
+        volumes:
+            - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+            - searxng_cache:/var/cache/searxng
+        restart: unless-stopped
+
     temporal:
         image: temporalio/temporal:latest
         container_name: temporal
@@ -136,6 +152,31 @@ services:
             - temporaldata:/var/lib/temporal
         restart: unless-stopped
 
+    code-runner:
+        build:
+            context: ./code-sandbox
+        container_name: code-runner
+        environment:
+            CODE_SANDBOX_WORKDIR: ${CODE_SANDBOX_WORKDIR:-/tmp/code-sandbox}
+        volumes:
+            - code_sandbox_jobs:/sandbox_jobs
+        network_mode: none
+        read_only: true
+        tmpfs:
+            - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+        security_opt:
+            - no-new-privileges:true
+        cap_drop:
+            - ALL
+        cap_add:
+            - CHOWN
+            - SETUID
+            - SETGID
+        pids_limit: 64
+        mem_limit: 768m
+        cpus: 1.0
+        restart: unless-stopped
+
     # =========================================================================
     # MICROSERVICES
     # =========================================================================
@@ -143,17 +184,20 @@ services:
         <<: *common-env-file
         container_name: chat-service
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.chat.app"]
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_URL: http://auth-service:8000
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
-            NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
+            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
+            NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
             NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
+            OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
+            OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+        volumes:
+            - code_sandbox_jobs:/sandbox_jobs
         ports:
             - "${CHAT_SERVICE_PORT:-8001}:8000"
         extra_hosts:
@@ -163,6 +207,10 @@ services:
                 condition: service_healthy
             auth-service:
                 condition: service_started
+            searxng:
+                condition: service_started
+            code-runner:
+                condition: service_started
             redis:
                 condition: service_healthy
         restart: unless-stopped
@@ -171,9 +219,7 @@ services:
         <<: *common-env-file
         container_name: auth-service
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.authentication.app"]
         environment:
             <<: *backend-common-env
@@ -190,9 +236,7 @@ services:
         <<: *common-env-file
         container_name: rag-service
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.rag.app"]
         environment:
             <<: *backend-common-env
@@ -225,9 +269,7 @@ services:
         <<: *common-env-file
         container_name: md-maker
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "uvicorn", "src.services.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
@@ -249,9 +291,7 @@ services:
         <<: *common-env-file
         container_name: md-ingestor
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "uvicorn", "src.services.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
@@ -277,9 +317,7 @@ services:
         <<: *common-env-file
         container_name: temporal-worker
         image: demo-backend-services:latest
-        build:
-            context: ../
-            dockerfile: docker/services/Dockerfile
+        pull_policy: never
         command: ["python", "-m", "src.services.temporal.worker"]
         environment:
             <<: *backend-common-env
@@ -302,9 +340,8 @@ services:
     server:
         <<: *common-env-file
         container_name: server
-        build:
-            context: ../
-            dockerfile: docker/server/Dockerfile
+        image: demo-backend-services:latest
+        pull_policy: never
         command: >
             bash -c '
             export ENV_FLAG="docker";
@@ -316,13 +353,14 @@ services:
             <<: *backend-common-env
             OTEL_SERVICE_NAME: demo-server
             TEMPORAL_ENABLED: "true"
-            MCP_SERVERS_JSON: ${MCP_SERVERS_JSON:-[]}
+            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
             NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
         ports:
             - "${SERVER_PORT:-8080}:8080"
         volumes:
             - documentstaging:/tmp/demo-document-staging
+            - code_sandbox_jobs:/sandbox_jobs
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
@@ -334,10 +372,42 @@ services:
                 condition: service_started
             temporal-worker:
                 condition: service_started
+            code-runner:
+                condition: service_started
             neo4j:
                 condition: service_healthy
             seaweedfs:
                 condition: service_started
+        restart: unless-stopped
+
+    # =========================================================================
+    # LLM EVALUATION SERVICE
+    # =========================================================================
+    evaluation:
+        <<: *common-env-file
+        image: demo-backend-services:latest
+        # Build the shared backend image once; the other backend services reuse it.
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile
+        container_name: evaluation
+        command: >
+            uvicorn src.services.evaluation.app:app
+            --host 0.0.0.0 --port 8012 --log-level info --loop asyncio
+        environment:
+            # NeMo Evaluator endpoint (set to running NeMo instance or leave default)
+            NEMO_EVALUATOR_URL: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
+            NEMO_EVALUATOR_API_KEY: "${NEMO_EVALUATOR_API_KEY:-}"
+            # Evaluation storage
+            EVAL_STORAGE_BACKEND: "${EVAL_STORAGE_BACKEND:-json}"
+            EVAL_JSON_DIR: "/app/data/eval_results"
+        ports:
+            - "8012:8012"
+        volumes:
+            - eval_results:/app/data/eval_results
+        depends_on:
+            postgres:
+                condition: service_healthy
         restart: unless-stopped
 
     # =========================================================================
@@ -348,6 +418,9 @@ services:
         build:
             context: ../
             dockerfile: docker/client/Dockerfile
+        environment:
+            VITE_NAME: ${VITE_NAME:-AskMe}
+            VITE_LOCALE: ${VITE_LOCALE:-en}
         command: >
             sh -c '
             export ENV_FLAG="docker";
@@ -457,6 +530,12 @@ volumes:
     tempodata:
         driver: local
     lokidata:
+        driver: local
+    eval_results:
+        driver: local
+    code_sandbox_jobs:
+        driver: local
+    searxng_cache:
         driver: local
     grafanadata:
         driver: local

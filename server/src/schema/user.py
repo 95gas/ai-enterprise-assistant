@@ -5,8 +5,6 @@ from pydantic import BaseModel
 
 
 class UserPermissions(BaseModel):
-    web_search: bool = False
-    doc_search: bool = False
     upload_common: bool = False
     upload_private: bool = False
     app_name: bool = False

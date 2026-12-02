@@ -10,14 +10,13 @@ from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.core.utils import get_tqdm_iterable
 from llama_index.core.llms import ChatMessage
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 
 from src.schema.knowledge_graph import SchemaHandler
-from src.core.models.manager import ModelManager
+from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers
 DEVICE = settings.system.device
 
@@ -33,7 +32,7 @@ class MetadataExtraction(TransformComponent):
         pass
 
     @staticmethod
-    def run(nodes: Sequence[BaseNode], llm: Union[OpenAI, AzureOpenAI, Ollama], show_progress: bool = True, in_place: bool = False) \
+    def run(nodes: Sequence[BaseNode], llm: Union[OpenAI, AzureOpenAI], show_progress: bool = True, in_place: bool = False) \
             -> Sequence[BaseNode]:
         """
         Static method to run metadata extraction on given nodes.
@@ -61,7 +60,7 @@ class MetadataExtraction(TransformComponent):
             raise e
 
     @staticmethod
-    def _initialize_extractors(llm: Union[OpenAI, AzureOpenAI, Ollama]) -> List[TransformComponent]:
+    def _initialize_extractors(llm: Union[OpenAI, AzureOpenAI]) -> List[TransformComponent]:
         """
         Initialize metadata extractors with required configurations.
         :return: List of configured metadata extractors.
@@ -78,14 +77,14 @@ class MetadataExtraction(TransformComponent):
 
 class LLMEntityExtractor(BaseExtractor):
 
-    llm: Union[OpenAI, AzureOpenAI, Ollama] = Field(
-        default=ModelManager().get_model(MODELS_INFO_DICT["doc_model"]),
+    llm: Union[OpenAI, AzureOpenAI] = Field(
+        default=ModelManager().get_model_from_config(settings.llm_doc),
         description="The llm instance to use.",
     )
 
     def __init__(
             self,
-            llm: Union[OpenAI, AzureOpenAI, Ollama],
+            llm: Union[OpenAI, AzureOpenAI],
             **kwargs: Any,
     ) -> None:
         """Init params."""

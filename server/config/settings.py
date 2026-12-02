@@ -2,8 +2,9 @@ from pathlib import Path
 import os
 import yaml
 import logging
+from threading import Lock
 from multiprocessing import cpu_count
-from typing import List, Dict, Any, Optional, Literal, Tuple, Type
+from typing import ClassVar, List, Dict, Any, Optional, Literal, Tuple, Type
 from dotenv import load_dotenv
 from pydantic_settings import (BaseSettings,
                                SettingsConfigDict,
@@ -37,30 +38,18 @@ PIPELINE_CONFIGS = (
     "system.yaml",
     "chat.yaml",
     "ingestion.yaml",
-    "models.yaml",
     "users.yaml",
-    "tickets.yaml",
     "microservices.yaml",
-    "prompts.yaml",
-    "storage.yaml",
 )
 
 logger = logging.getLogger(__name__)
 
 
 # --- System ---
-class SingleModelConfig(BaseModel):
+class EmbedderConfig(BaseModel):
+    model_name: str
     provider: str
-    custom_name: str
-
-
-class ModelsInfoSettings(BaseModel):
-    model_config = ConfigDict(extra='allow')
-    chat_models: List[SingleModelConfig] = Field(default_factory=list)
-    embedder_model: Optional[SingleModelConfig] = None
-    helper_model: Optional[SingleModelConfig] = None
-    doc_model: Optional[SingleModelConfig] = None
-    vision_model: Optional[SingleModelConfig] = None
+    embedding_dimensions: int = Field(gt=0)
 
 
 class DefaultUserValues(BaseModel):
@@ -83,11 +72,6 @@ class CredentialsSettings(BaseModel):
     default_values: DefaultUserValues = Field(default_factory=DefaultUserValues)
     groups: Dict[str, UserGroupConfig] = Field(default_factory=dict)
     permissions: Dict[str, UserPermissionsConfig] = Field(default_factory=dict)
-
-
-class DockerSettings(BaseModel):
-    db_name: Optional[str] = Field(None)
-    server_name: Optional[str] = Field(None)
 
 
 class SystemSettings(BaseSettings):
@@ -291,18 +275,6 @@ class OpenAISettings(BaseSettings):
                                    validation_alias="OPENAI_API_KEY")
 
 
-class OllamaSettings(BaseSettings):
-    model_config = SettingsConfigDict(
-        extra="ignore",
-        case_sensitive=True,
-        env_file=ENV_FILES,
-    )
-    base_url: str = Field(
-        "http://localhost:11434",
-        validation_alias="OLLAMA_BASE_URL",
-    )
-
-
 class OpenRouterSettings(BaseSettings):
     model_config = SettingsConfigDict(
         extra="ignore",
@@ -316,6 +288,79 @@ class OpenRouterSettings(BaseSettings):
     )
     site_url: Optional[str] = Field(None, validation_alias="OPENROUTER_SITE_URL")
     app_name: Optional[str] = Field(None, validation_alias="OPENROUTER_APP_NAME")
+
+
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+
+class LLMConfig(BaseModel):
+    model_name: str = Field(
+        default="openrouter:openrouter/free",
+        description=(
+            "PydanticAI model identifier (e.g. 'openrouter:openrouter/free' or "
+            "'openrouter:nvidia/nemotron-3-nano-30b-a3b:free')."
+        ),
+    )
+    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=2048, gt=0)
+    provider: Optional[str] = None
+    context_window: Optional[int] = Field(default=None, gt=0)
+    base_url: Optional[str] = None
+    device: Optional[str] = None
+    torch_dtype: Optional[str] = None
+    load_in_4bit: bool = False
+    reasoning_enabled: Optional[bool] = Field(
+        default=None,
+        description="Enable or disable reasoning/thinking tokens (e.g. on OpenRouter models).",
+    )
+    reasoning_effort: Optional[ReasoningEffort] = Field(
+        default=None,
+        description="OpenRouter/OpenAI-style reasoning effort level.",
+    )
+    reasoning_max_tokens: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Optional reasoning token budget; cannot be combined with reasoning_effort.",
+    )
+    reasoning_exclude: Optional[bool] = Field(
+        default=None,
+        description="Exclude reasoning text from the response when supported by the provider.",
+    )
+    system_prompt: str = Field(
+        default="You are a helpful assistant.",
+        description="System prompt for this LLM configuration.",
+    )
+    user_prompt: str = Field(
+        default="{query}",
+        description="User prompt template for this LLM configuration.",
+    )
+
+    @model_validator(mode="after")
+    def validate_reasoning_options(self) -> "LLMConfig":
+        if self.reasoning_max_tokens is not None and self.reasoning_effort is not None:
+            raise ValueError(
+                "reasoning_max_tokens cannot be combined with reasoning_effort."
+            )
+        return self
+
+    def get_reasoning_config(self) -> Optional[Dict[str, Any]]:
+        """Return provider-compatible reasoning options when configured."""
+        reasoning: Dict[str, Any] = {}
+        if self.reasoning_enabled is False:
+            reasoning["enabled"] = False
+        elif self.reasoning_max_tokens is not None:
+            reasoning["max_tokens"] = self.reasoning_max_tokens
+        elif self.reasoning_effort is not None:
+            reasoning["effort"] = self.reasoning_effort
+        elif self.reasoning_enabled is not None:
+            reasoning["enabled"] = self.reasoning_enabled
+
+        if self.reasoning_exclude is not None:
+            reasoning["exclude"] = self.reasoning_exclude
+        return reasoning or None
+
+
+AgentLLMSettings = LLMConfig
 
 
 class HuggingFaceSettings(BaseSettings):
@@ -333,7 +378,6 @@ class ModelsSettings(BaseSettings):
     azure: Optional[AzureSettings] = Field(default_factory=AzureSettings)
     google: Optional[GoogleSettings] = Field(default_factory=GoogleSettings)
     openai: Optional[OpenAISettings] = Field(default_factory=OpenAISettings)
-    ollama: Optional[OllamaSettings] = Field(default_factory=OllamaSettings)
     openrouter: Optional[OpenRouterSettings] = Field(default_factory=OpenRouterSettings)
     huggingface: Optional[HuggingFaceSettings] = Field(default_factory=HuggingFaceSettings)
 
@@ -374,10 +418,9 @@ class Settings(BaseSettings):
                                       populate_by_name=True,
                                       env_file=ENV_FILES)
 
-    theme: str = Field("mirai", validation_alias="THEME")
+    theme: str = Field("askme", validation_alias="THEME")
 
     system: SystemSettings = Field(default_factory=SystemSettings)
-    docker: DockerSettings = Field(default_factory=DockerSettings)
     postgres: PostgresSettings = Field(default_factory=PostgresSettings)
     neo4j: Neo4jSettings = Field(default_factory=Neo4jSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)
@@ -388,21 +431,40 @@ class Settings(BaseSettings):
 
     microservices: MicroservicesSettings = Field(default_factory=MicroservicesSettings)
     models_secrets: ModelsSettings = Field(default_factory=ModelsSettings)
-
     CHAT_HISTORY_BUFFER_SIZE: int = 8192
-    CHAT_NOTES_MAX_SIZE: int = 4096
+    WEB_SEARCH_TOP_PAGES: int = Field(default=3, ge=1, le=10)
+    SEARXNG_URL: str = "http://localhost:8088"
+    CHAT_ATTACHMENT_MAX_FILES: int = Field(default=5, ge=1, le=10)
+    CHAT_ATTACHMENT_MAX_FILE_BYTES: int = Field(default=10_000_000, ge=1)
+    CHAT_ATTACHMENT_MAX_TOTAL_BYTES: int = Field(default=20_000_000, ge=1)
+    CHAT_ATTACHMENT_MAX_PDF_PAGES: int = Field(default=20, ge=1, le=100)
     CHUNK_SIZE: int = 256
     CHUNK_OVERLAP: int = 0
     DATE_FORMAT: str = "%Y/%m/%d %H:%M:%S"
     MAX_PRIVATE_DOCS_PER_USER: int = 10
     storage_path: Optional[Path] = Field(None, validation_alias="STORAGE_PATH")
 
-    # --- Pipeline configuration loaded from YAML ---
+    # --- Typed YAML configuration ---
     credentials: CredentialsSettings = Field(default_factory=CredentialsSettings)
-    models_info: ModelsInfoSettings = Field(default_factory=ModelsInfoSettings)
-    prompts_keys: Dict[str, str] = Field(default_factory=dict)
-    step_streaming: Dict[str, Dict[str, str]] = Field(default_factory=dict)
-    ticket_structure: Dict[str, Any] = Field(default_factory=dict)
+
+    llm_chat: LLMConfig = Field(default_factory=LLMConfig)
+    llm_helper: LLMConfig = Field(default_factory=LLMConfig)
+    llm_doc: LLMConfig = Field(default_factory=LLMConfig)
+    embedder: EmbedderConfig = Field(
+        default_factory=lambda: EmbedderConfig(
+            model_name="openrouter/free",
+            provider="openrouter",
+            embedding_dimensions=4096,
+        )
+    )
+    llm_intent: LLMConfig = Field(default_factory=LLMConfig)
+    llm_searchweb: LLMConfig = Field(default_factory=LLMConfig)
+    llm_searchdocs: LLMConfig = Field(default_factory=LLMConfig)
+    llm_readfiles: LLMConfig = Field(default_factory=LLMConfig)
+    llm_vision: LLMConfig = Field(default_factory=LLMConfig)
+    llm_markdown: LLMConfig = Field(default_factory=LLMConfig)
+    llm_code: LLMConfig = Field(default_factory=LLMConfig)
+    llm_synthesis: LLMConfig = Field(default_factory=LLMConfig)
 
     @computed_field
     def STORAGE_PATH(self) -> Path:
@@ -467,11 +529,40 @@ class Settings(BaseSettings):
         )
 
 
-try:
-    settings = Settings()
-    logger.info(f"Loaded configuration for Theme: {settings.theme}")
-    logger.info(f"Active Port: {settings.system.port} | Workers: {settings.system.num_workers}")
+class SettingsManager:
+    """Thread-safe singleton that loads and provides application settings once."""
 
-except Exception as e:
-    logger.exception("Failed to load configuration")
-    raise
+    _instance: ClassVar[Optional["SettingsManager"]] = None
+    _settings: ClassVar[Optional[Settings]] = None
+    _lock: ClassVar[Lock] = Lock()
+
+    def __new__(cls) -> "SettingsManager":
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+        return cls._instance
+
+    @classmethod
+    def get_instance(cls) -> "SettingsManager":
+        return cls()
+
+    def get_settings(self) -> Settings:
+        cls = type(self)
+        if cls._settings is None:
+            with cls._lock:
+                if cls._settings is None:
+                    try:
+                        cls._settings = Settings()
+                    except Exception:
+                        logger.exception("Failed to load configuration")
+                        raise
+                    logger.info(f"Loaded configuration for Theme: {cls._settings.theme}")
+                    logger.info(
+                        "Active Port: %s | Workers: %s",
+                        cls._settings.system.port,
+                        cls._settings.system.num_workers,
+                    )
+        settings = cls._settings
+        assert settings is not None
+        return settings

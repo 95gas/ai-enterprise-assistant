@@ -1,16 +1,12 @@
 import { PropsWithChildren, useCallback, useEffect, useState } from "react";
-import ErrorAlert, { BasicError } from "../ui/custom/error-alert";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
 import useAuth from "@/lib/hooks/useAuth";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "../ui/form";
 import { Input } from "../ui/input";
-import SuccessAlert from "../ui/custom/success-alert";
 import { Button } from "../ui/button";
-import LoadingButton from "../ui/custom/loading-button";
-import { MultiSelect } from "../ui/custom/multi-select";
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -18,48 +14,13 @@ import { Calendar } from "../ui/calendar";
 import { ChevronDown } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 
-const visibility_groups = [
-    "hr italy",
-    "share-commonit-rw",
-    "share-financedogane-rw",
-    "share-qualitydepartment-ro",
-    "share-corporateimage-rw",
-    "share-globalsourcng-auditors-ro",
-    "share-lo-rw",
-    "share-supplychainarea-rw",
-    "share-budrivelinedrivers-rw",
-    "share-crlogistica-rw",
-    "share-globalsourcing-rw",
-    "share-csr-rw",
-    "share-engineering_and_innovation-rw",
-    "agritalia-all",
-    "argentina-all",
-    "carraro-all",
-    "carrarochina-all-users",
-    "carrarona-all",
-    "cil-all-users",
-    "ctl-all-users",
-    "poggiofiorito-all",
-    "ricambi-all",
-    "siap-all",
-    "research-and-development",
-    "user-support",
-    "temp_finance-hq",
-    "temp_hr-corporate",
-    "temp_ricambi-sp",
-    "temp_test",
-].map(v => v.toLowerCase())
-
 function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren & {
   open?: boolean,
   onOpenChange?: (open: boolean) => void
 }) {
   const { i18n } = useLingui()
-  const { user, update } = useAuth()
+  const { user } = useAuth()
   const [internalOpen, setInternalOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [success, setSuccess] = useState(false)
-  const [error, setError] = useState<BasicError>()
   
   const formSchema = z.object({
     email: z.string().min(1, { message: t`E-mail required` }).email({ message: t`E-mail is not valid` }),
@@ -67,8 +28,6 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
     groups: z.string().array().min(1, { message: t`Select at least one group` }),
     domain: z.string().min(1, { message: t`Domain required` }),
     permissions: z.object({
-      web_search: z.boolean(),
-      doc_search: z.boolean(),
       upload_common: z.boolean(),
       upload_private: z.boolean(),
       app_name: z.boolean()
@@ -96,9 +55,6 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
 
   const handleDialog = useCallback((open: boolean) => {
     if (open) {
-      setLoading(false)
-      setSuccess(false)
-      setError(undefined)
       form.reset()
     }
 
@@ -115,22 +71,6 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
     }
   }, [open, handleDialog])
 
-  async function onSubmit(values: z.infer<typeof formSchema>) {
-    setLoading(true)
-    const res = await update({
-      ...values,
-      expiring_date_trial: values.expiring_date_trial.toUTCString()
-    })
-    setLoading(false)
-
-    if (!res.ok) {
-      setError({ code: res.status, message: res.statusText })
-    } else {
-      setSuccess(true)
-      form.reset()
-    }
-  }
-
   // TODO: decide what is disabled based on the domain and env
   return (
     <Dialog open={internalOpen} onOpenChange={handleDialog}>
@@ -143,7 +83,7 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
           <DialogDescription><Trans>Access your user profile details</Trans></DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form id="user_profile" onSubmit={form.handleSubmit(onSubmit)} className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <FormField
               control={form.control}
               name="email"
@@ -173,40 +113,6 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
             <div className="col-span-2 space-y-2">
               <p>Permissions</p>
               <div className="border rounded-md p-3 space-y-2">
-                <FormField
-                  control={form.control}
-                  name="permissions.web_search"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center space-y-0 space-x-2">
-                      <FormControl>
-                        <Checkbox
-                          disabled
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormLabel><Trans>Web search</Trans></FormLabel>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="permissions.doc_search"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center space-y-0 space-x-2">
-                      <FormControl>
-                        <Checkbox
-                          disabled
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormLabel><Trans>Document search</Trans></FormLabel>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
                 <FormField
                   control={form.control}
                   name="permissions.upload_common"
@@ -267,28 +173,7 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
                 <FormItem className="flex flex-col col-span-2">
                   <FormLabel><Trans>Groups</Trans></FormLabel>
                   <FormControl>
-                    <MultiSelect
-                      disabled
-                      searchable
-                      items={visibility_groups.map(p => ({id: p, label: p}))}
-                      objectName={t`Groups`}
-                      values={field.value.map(v => ({id: v, label: v}))}
-                      onValuesChange={(values) => {field.onChange(values.map(v => v.id))}}
-                      
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="domain"
-              render={({ field }) => (
-                <FormItem className="col-span-2">
-                  <FormLabel><Trans>Domain</Trans></FormLabel>
-                  <FormControl>
-                    <Input {...field} disabled />
+                    <Input value={field.value.join(", ")} disabled />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -352,16 +237,8 @@ function UserProfileDialog({ children, open, onOpenChange }: PropsWithChildren &
                 </FormItem>
               )}
             />
-          </form>
+          </div>
         </Form>
-        {success && <SuccessAlert><Trans>Profile correctly updated</Trans></SuccessAlert>}
-        <ErrorAlert className="mt-4" error={error} />
-        <DialogFooter>
-          {success
-            ? <Button onClick={() => handleDialog(false)}><Trans>Continue</Trans></Button>
-            : <LoadingButton loading={loading} form="user_profile" type="submit" disabled><Trans>Submit</Trans></LoadingButton>
-          }
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

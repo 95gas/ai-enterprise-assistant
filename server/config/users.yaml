@@ -3,12 +3,11 @@ credentials:
     tot_token_limit: 10000
     expiring_date_trial: "2100/12/31 00:00:00"
     tot_limit_reset_period: day
-  roles:
-    editor:
-      - editoruser@demo.com
-    viewer:
-      - vieweruser@demo.com
   groups:
+    demo-full@gmail.com:
+      mode: extend
+      groups:
+        - demo-full-access
     demoextend@gmail.com:
       mode: extend
       groups:

@@ -1,6 +1,6 @@
 # Privacy Policy 
 
-Carraro S.p.A., in its capacity as **Data Controller** of your personal data (hereinafter also referred to as the "Data Controller") provides you with the information, pursuant to **Article 13 of the EU Regulation** on the protection of personal data ("Regulation"), when browsing the artificial intelligence portal made available by the Data Controller and called **"ASK"** (the "Portal"). 
+AskMe, in its capacity as **Data Controller** of your personal data (hereinafter also referred to as the "Data Controller") provides you with the information, pursuant to **Article 13 of the EU Regulation** on the protection of personal data ("Regulation"), when browsing the artificial intelligence portal made available by the Data Controller and called **"AskMe"** (the "Portal").
 
 > This information is provided only for the Portal and not for other websites that may be consulted through links proposed by the tool. 
 
@@ -8,9 +8,9 @@ Carraro S.p.A., in its capacity as **Data Controller** of your personal data (he
 
 ## 1. Personal data controller 
 
-The Data Controller of your personal data is **Carraro S.p.A.**, with registered office in **Campodarsego (PD), via Olmo 37**,  
+The Data Controller of your personal data is **AskMe**, with registered office in **Campodarsego (PD), via Olmo 37**,  
 **VAT number 05253180284** (hereinafter also referred to as the "Data Controller"),  
-**PEC:** carraro.group@legalmail.it, **tel.:** 0499219111. 
+**PEC:** privacy@askme.local, **tel.:** 0499219111. 
 
 ---
 
@@ -63,7 +63,7 @@ Specifically, the data will be transferred according to:
 - **Article 46** – Transfer subject to appropriate safeguards (including with contractual clauses and the other provisions of Article 46(3));  
 - **Article 49** – Exceptions in specific situations.  
 
-> You can obtain information about the guarantees for data transfer by writing an email to: **carraro.group@legalmail.it**. 
+> You can obtain information about the guarantees for data transfer by writing an email to: **privacy@askme.local**. 
 
 ---
 

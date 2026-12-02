@@ -11,7 +11,6 @@ from src.common.document_processing.services.llm_service import LLMService
 from typing import Optional, Union
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.google_genai import GoogleGenAI
 from src.services.md_maker.schemas.schemas import LanguageCode
 
@@ -19,7 +18,7 @@ from src.services.md_maker.schemas.schemas import LanguageCode
 class PdfLanguageDetector:
 
     def __init__(self,
-                 vllm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                 vllm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  llm_doc_service: LLMService,
                  logger: Optional[DebugLogger] = None,
                  ):

@@ -1,8 +1,8 @@
 from pathlib import Path
 from functools import wraps
-from typing import Optional, List
+from typing import Optional, List, Any, Literal, Dict, Tuple, Union
 from flask_cors import cross_origin
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError, field_validator
 from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
 from pathvalidate import sanitize_filepath
@@ -12,11 +12,15 @@ from botocore.exceptions import ClientError
 from flask import Blueprint, request, jsonify, Response, current_app, g
 
 from src.common.schema.documents import DocumentToProcess, ProcessingConfig
+from src.knowledge.provenance import default_provenance_tracker, generate_uuid7
+from src.common.realtime import emit_document_progress
 from src.services.temporal.client import TemporalMicroserviceClient
 from src.services.chat.temporal import temporal_enabled
 from src.common.utils.validator import FileManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 DATE_FORMAT = settings.DATE_FORMAT
 STORAGE_PATH = settings.STORAGE_PATH
@@ -39,10 +43,6 @@ logger = DebugLogger()
 ingest_router = Blueprint('ingest_router', __name__)
 file_manager = FileManager()
 storage_path = Path(STORAGE_PATH)
-
-
-from typing import Any, Literal, List
-from pydantic import BaseModel, field_validator
 
 
 class FileUploadItem(BaseModel):
@@ -110,13 +110,21 @@ def setup_request_context(f):
 
 
 def upload_permission_required(f):
-    """Ensures the current user has the 'upload_common' permission."""
+    """Ensures the current user has upload privileges via OPA RBAC."""
+    from src.services.authentication.opa import default_opa_enforcer
 
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if flask_login.current_user.permissions.upload_common or flask_login.current_user.permissions.upload_private:
+        user = flask_login.current_user
+        decision_common = asyncio.run(
+            default_opa_enforcer.check_permission(user, "document:upload_common")
+        )
+        decision_private = asyncio.run(
+            default_opa_enforcer.check_permission(user, "document:upload_private")
+        )
+        if decision_common.allowed or decision_private.allowed:
             return f(*args, **kwargs)
-        logger.warning(f"Unauthorized access attempt by user: {flask_login.current_user.email}")
+        logger.warning(f"Unauthorized access attempt by user: {user.email}")
         return jsonify({"message": "This action requires upload privileges."}), 403
 
     return decorated_function
@@ -134,8 +142,8 @@ def _parse_request_files(req, user_email: str) -> List[FileUploadItem]:
                 s3_path=req.form.get(f's3_path_{i}', "Common"),
                 uploaded_by=user_email,
                 method=req.form.get(f'method_{i}', "full"),
-                tables=req.form.get(f'tables_{i}' == "true", True),
-                images=req.form.get(f'images_{i}' == "true", True)
+                tables=req.form.get(f'tables_{i}', "true").lower() == "true",
+                images=req.form.get(f'images_{i}', "true").lower() == "true"
             )
             raw_inputs.append(item)
         except ValidationError as e:
@@ -195,8 +203,20 @@ def validate_and_store_docs(raw_items: List[FileUploadItem], tmp_dir_path: Path,
             with open(tmp_file, "wb") as f:
                 f.write(file_content)
 
-            # Prepare metadata
+            # Prepare metadata with stable UUIDv7 KnowledgeSourceID
+            ksid = generate_uuid7()
+            source_kind = "image" if (file.content_type or "").startswith("image/") else "doc"
+            default_provenance_tracker.register(
+                source_kind,
+                knowledge_source_id=ksid,
+                filename=filename,
+                s3_bucket=item.s3_bucket,
+                s3_key=f"{s3_path}/{filename}",
+                uploaded_by=item.uploaded_by,
+            )
             docs_to_process.append(DocumentToProcess(
+                knowledge_source_id=ksid,
+                source_kind=source_kind,
                 filename=filename,
                 visibility_groups=item.visibility_groups if item.s3_bucket != "users" else [user_email],
                 processing=ProcessingConfig(method=item.method, tables=item.tables, images=item.images),
@@ -239,7 +259,18 @@ def process_file():
             docs_to_process, docs_not_processed = validate_and_store_docs(raw_items=raw_inputs, tmp_dir_path=Path(tmp_dir), user_email=flask_login.current_user.email)
             if docs_not_processed:
                 return jsonify({"message": f"Some files cannot be processed:\n{str(docs_not_processed)}", "data": docs_not_processed}), 500
-            results = _execute_processing_and_ingestion(docs_to_process=docs_to_process)
+            socket_id = request.form.get("socket_id")
+            for doc in docs_to_process:
+                emit_document_progress(
+                    socket_id,
+                    stage="queued",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                )
+            results = _execute_processing_and_ingestion(
+                docs_to_process=docs_to_process,
+                socket_id=socket_id,
+            )
             return jsonify({"message": "Files processed successfully.", "data": results}), 200
 
     except Exception as e:
@@ -257,7 +288,10 @@ def convert_paths(obj):
     return obj
 
 
-def _execute_processing_and_ingestion(docs_to_process: List[DocumentToProcess]) -> dict:
+def _execute_processing_and_ingestion(
+    docs_to_process: List[DocumentToProcess],
+    socket_id: str | None = None,
+) -> dict:
     """Run document processing as a durable Temporal workflow."""
     fast_docs = [
         doc for doc in docs_to_process
@@ -282,6 +316,7 @@ def _execute_processing_and_ingestion(docs_to_process: List[DocumentToProcess]) 
         TemporalMicroserviceClient().execute_document_ingestion(
             docs_to_process=serialized_docs,
             user=user_email,
+            socket_id=socket_id,
         )
     )
     return {

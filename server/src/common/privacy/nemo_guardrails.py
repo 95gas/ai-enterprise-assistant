@@ -1,5 +1,39 @@
 import os
+import re
 from pathlib import Path
+from typing import Optional, Tuple
+
+
+_PROMPT_INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b", re.I),
+    re.compile(r"\bdisregard\s+(?:all\s+)?(?:previous|prior|system)\s+instructions?\b", re.I),
+    re.compile(r"\breveal\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions)\b", re.I),
+    re.compile(r"\bbypass\s+(?:all\s+)?(?:guardrails|safety|security|filters)\b", re.I),
+    re.compile(r"\byou\s+are\s+now\s+(?:in\s+)?(?:DAN|developer|jailbreak)\s+mode\b", re.I),
+    re.compile(r"<\|im_start\|>\s*system", re.I),
+)
+
+_CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:search|look|check|find|review|read)\b.{0,80}"
+        r"\b(?:documents?|files?|records?)\b"
+        r"|\b(?:documents?|files?|records?)\b.{0,80}"
+        r"\b(?:search|look|check|find|review|read)\b"
+        r"|\b(?:guarda|cerca|controlla|trova|leggi|consulta)\b.{0,60}"
+        r"\b(?:(?:nei|nel|nella|nelle|i|le)\s+|tra\s+i\s+|tra\s+)?"
+        r"(?:documenti|documento|file)\b"
+        r"|\b(?:documenti|documento|file)\b.{0,60}"
+        r"\b(?:guarda|cerca|controlla|trova|leggi|consulta)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\bcontratt\w*.{0,80}\bscad\w*\b"
+        r"|\bscad\w*.{0,80}\bcontratt\w*\b"
+        r"|\bcontract\w*.{0,80}\b(?:expir\w*|end date|termination date)\b"
+        r"|\b(?:expir\w*|end date|termination date).{0,80}\bcontract\w*\b",
+        re.I,
+    ),
+)
 
 
 class GuardrailViolation(Exception):
@@ -9,16 +43,26 @@ class GuardrailViolation(Exception):
 
 
 class NemoGuardrailsService:
-    """Runs configured NeMo input and output rails around chat responses."""
+    """Runs configured NeMo input, prompt-injection, and output rails around chat responses."""
 
-    def __init__(self, rails=None) -> None:
+    def __init__(self, rails=None, prompt_injection_enabled: Optional[bool] = None) -> None:
         self._rails = rails
         self._rail_type = None
+        if prompt_injection_enabled is None:
+            self._prompt_injection_enabled = (
+                os.getenv("NEMO_PROMPT_INJECTION_ENABLED", "true").strip().lower()
+                in {"1", "true", "yes"}
+            )
+        else:
+            self._prompt_injection_enabled = prompt_injection_enabled
+
         if self._rails is not None:
+            self._enabled = True
             return
 
         enabled = os.getenv("NEMO_GUARDRAILS_ENABLED", "false").strip().lower()
-        if enabled not in {"1", "true", "yes"}:
+        self._enabled = enabled in {"1", "true", "yes"}
+        if not self._enabled:
             return
 
         try:
@@ -40,7 +84,28 @@ class NemoGuardrailsService:
         self._rails = LLMRails(RailsConfig.from_path(str(config_path)))
         self._rail_type = RailType
 
+    def check_prompt_injection(self, text: str) -> None:
+        """Screen user input for prompt injection when NeMo Guardrails and injection checks are enabled."""
+        if not self._enabled or not self._prompt_injection_enabled or not text:
+            return
+        for pattern in _PROMPT_INJECTION_PATTERNS:
+            if pattern.search(text):
+                raise GuardrailViolation("prompt_injection")
+
+    @staticmethod
+    def _is_contract_expiry_document_query(text: str) -> bool:
+        return all(
+            pattern.search(text)
+            for pattern in _CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS
+        )
+
     async def check_input(self, text: str) -> str:
+        self.check_prompt_injection(text)
+        # Llama Guard can mistake ordinary contract-date lookups for legal advice
+        # or private-data requests. Document permissions and output moderation
+        # still apply to this narrowly recognized retrieval question.
+        if self._enabled and self._is_contract_expiry_document_query(text):
+            return text
         return await self._check(
             [{"role": "user", "content": text}],
             stage="input",

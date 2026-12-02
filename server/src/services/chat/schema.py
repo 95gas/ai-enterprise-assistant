@@ -1,12 +1,18 @@
-from typing import Dict, Optional, Literal, List
+from typing import Optional, Literal, List
 from pydantic import BaseModel, Field
 from dataclasses import dataclass
 
+from src.knowledge.provenance import generate_uuid7
+
 class Source(BaseModel):
-    type: Literal["docs", "web", "provided", "produced"] = Field(description="- 'docs' for retrieved sources from the Neo4J database; "
-                                                                             "- 'web' for sources retrieved using DDGS; "
+    type: Literal["docs", "web", "provided", "produced", "image", "external_kb"] = Field(description="- 'docs' for retrieved sources from the Neo4J database; "
+                                                                             "- 'web' for sources retrieved using SearXNG; "
                                                                              "- 'provided' for sources provided in input by the user; "
-                                                                             "- 'produced' for sources produced by the Assistant during the current interaction.")    
+                                                                             "- 'produced' for sources produced by the Assistant during the current interaction; "
+                                                                             "- 'image' for image sources; "
+                                                                             "- 'external_kb' for external knowledge base chunks.")    
+    knowledge_source_id: str = Field(default_factory=generate_uuid7, description="Stable UUIDv7 provenance identifier traced from upload through retrieval through citation.")
+    source_kind: Optional[Literal["doc", "image", "web", "external_kb"]] = Field(default=None, description="Canonical provenance kind for the knowledge source.")
     filename: str = Field(description="The name of the document or the web page.")
     text: Optional[str] = Field(default=None, description="The content of the Source.")
     chunk_number: Optional[int] = Field(default=1, description="Number of the chunk in the document.")
@@ -31,7 +37,6 @@ class Response(BaseModel):
     response: str
     sources: List[Source]
     metadata: Metadata
-    recorded_notes: Dict[str, str] | None
 
 
 @dataclass(frozen=True)
@@ -43,3 +48,4 @@ class AgentProgress:
     message: str
     language: Literal["en", "it", "zh"]
     duration_ms: Optional[int] = None
+    detail: Optional[str] = None

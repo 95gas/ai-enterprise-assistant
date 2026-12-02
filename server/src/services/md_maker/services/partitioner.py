@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import IO, Any, List, Union, Optional
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.google_genai import GoogleGenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.openai import OpenAI
 from src.common.document_processing.parser.table import TableHelper
 from src.common.document_processing.services.llm_service import LLMService
@@ -14,7 +13,8 @@ from src.services.md_maker.services.parser.pdf import PDFHelper
 from src.services.md_maker.services.parser.office import OfficeHelper
 from src.services.md_maker.services.parser.generic import GeneralFileTypeHelper
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
 
@@ -24,8 +24,8 @@ class FilePartitioner:
     Orchestrates the partitioning pipeline by validating, processing, and partitioning files.
     """
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                 main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  lang_detector: PdfLanguageDetector,
                  table_manager: TableHelper,
                  llm_doc_service: LLMService,

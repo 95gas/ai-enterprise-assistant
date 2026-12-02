@@ -2,6 +2,10 @@ import { Chat, ChatWithMessages, Invoke } from "@/lib/types/Chat"
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message"
 import RequestError from "@/lib/types/RequestError";
 
+export function isPlaceholderChatName(name: string | null | undefined): boolean {
+  return name?.trim().toLowerCase() === "conversation title generation request"
+}
+
 async function chatCompletion(
   chatId: string,
   action: "regenerate" | "expand" | "chat",
@@ -10,52 +14,115 @@ async function chatCompletion(
   // The alias stays in the union for one phase of soft-deprecation.
   // Phase 59.C — `General` is the new default (user-scoped orchestrator).
   workflow: "ExampleQuestions" | "FocusMode" | "UserSupport" | "QA" | "Report" | "DeepResearch" | "AllForOne" | "AdminAssistant" | "General",
-  doc_search: boolean,
-  web_search: boolean,
   internal_knowledge: boolean,
   checkpoint: number | null,
-  pageNumbers: string[],
-  chunkNumbers: number[],
   assistantAnswer: AssistantMessage | null,
   chatName: string | null,
   socketId: string | undefined,
+  workspaceFiles: Record<string, string> = {},
+  uploadedFiles: File[] = [],
+  signal?: AbortSignal,
+  approvalId: string | null = null,
+  approvalAttempts = 0,
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
+  const uploadedFilePayload = await Promise.all(uploadedFiles.map(async (file) => {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    let binary = ""
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+    }
+    return {
+      filename: file.name,
+      media_type: file.type || "application/octet-stream",
+      content_base64: btoa(binary),
+    }
+  }))
 
-  await new Promise(res => setTimeout(res, 5000))
   const response = await fetch(`/api/general/v0/chats/${chatId}/invoke` , {
     method: "POST",
     credentials: 'same-origin',
     body: JSON.stringify({
       invoke: action,
       selected_language: locale,
-      provider: userMessage.provider,
-      llm_model: userMessage.llm_model,
       workflow: workflow,
       user_question: userMessage.content,
-      doc_search: doc_search,
-      web_search: web_search,
       internal_knowledge: internal_knowledge,
       checkpoint: checkpoint,
-      selected_documents: userMessage.documents,
-      selected_page_numbers: pageNumbers,
-      selected_chunk_numbers: chunkNumbers,
       assistant_answer: assistantAnswer,
       chat_name: chatName,
-      socket_id: socketId
+      socket_id: socketId,
+      workspace_files: workspaceFiles,
+      uploaded_files: uploadedFilePayload,
+      approval_id: approvalId,
     }),
+    signal,
     headers: {
       'Content-Type': "application/json; charset=UTF-8",
     },
   })
 
   const valueResponse = await response.json()
+
+  if (response.status === 202 && valueResponse.status === "approval_required") {
+    if (approvalAttempts >= 3) {
+      throw new Error("The agent requested too many code execution approvals.")
+    }
+    if (typeof valueResponse.approval_id !== "string") {
+      throw new Error("The approval response did not include an approval ID.")
+    }
+
+    const args = valueResponse.arguments ?? {}
+    const language = String(args.language ?? "code")
+    const preview = typeof args.code === "string"
+      ? args.code
+      : Object.entries(args.files ?? {})
+        .map(([name, content]) => `${name}\n${String(content)}`)
+        .join("\n\n")
+    const truncated = preview.length > 1200 ? `${preview.slice(0, 1200)}\n\n[preview truncated]` : preview
+    const confirmed = window.confirm(
+      `The assistant wants to run ${language} ${args.run_tests ? "tests" : "code"} in an isolated temporary workspace. ` +
+      "Networking is disabled; only supplied workspace files are available.\n\n" +
+      (truncated || "(No source preview available)"),
+    )
+    const resolution = await resolveApproval(
+      chatId,
+      valueResponse.approval_id,
+      confirmed,
+    )
+    if (!resolution.resolved) {
+      throw new Error("The code execution approval could not be resolved.")
+    }
+    if (!confirmed) {
+      return {
+        answer: "Code execution was not approved, so the code was not run.",
+        sources: [],
+        metadata: { input_tokens: 0, output_tokens: 0, llm_model: "None" },
+      }
+    }
+
+    return chatCompletion(
+      chatId,
+      action,
+      userMessage,
+      workflow,
+      internal_knowledge,
+      checkpoint,
+      assistantAnswer,
+      chatName,
+      socketId,
+      workspaceFiles,
+      uploadedFiles,
+      signal,
+      valueResponse.approval_id,
+      approvalAttempts + 1,
+    )
+  }
   
   if (!response.ok) {
     return {
       answer: valueResponse.error.message,
       sources: [],
-      recorded_notes: {},
       metadata: {
         input_tokens: 0,
         output_tokens: 0,
@@ -82,25 +149,45 @@ async function newChat(chat_name: string | null) {
 }
 
 async function getChats() {
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 2000)
+  const maxAttempts = 3
 
-  const response = await fetch('/api/general/v0/chats', {
-    method: 'GET',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': "application/json; charset=UTF-8",
-    },
-    signal: controller.signal
-  })
-  clearTimeout(timeoutId)
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 15_000)
 
-  if (!response.ok) {
-    throw new RequestError(response.status, response.statusText)
+    try {
+      const response = await fetch('/api/general/v0/chats', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': "application/json; charset=UTF-8",
+        },
+        signal: controller.signal
+      })
+
+      if (!response.ok) {
+        const error = new RequestError(response.status, response.statusText)
+        if (response.status < 500 || attempt === maxAttempts - 1) {
+          throw error
+        }
+      } else {
+        return await response.json() as Chat[]
+      }
+    } catch (error) {
+      const retryable =
+        error instanceof TypeError ||
+        (error instanceof DOMException && error.name === "AbortError")
+      if (!retryable || attempt === maxAttempts - 1) {
+        throw error
+      }
+    } finally {
+      clearTimeout(timeoutId)
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)))
   }
 
-  const value_response = await response.json() as Chat[]
-  return value_response
+  throw new Error("Unable to load chats.")
 }
 
 async function getChatWithMessages(chatId: string) {
@@ -125,9 +212,27 @@ async function getChatWithMessages(chatId: string) {
   return value_response as ChatWithMessages
 }
 
-async function saveChatWithMessages(chatName: string | null, chatId: string, conversation: Message[]) {
-  const payload = {"chat_name": chatName, "conversation": conversation}
-  const response = fetch('/api/general/v0/chats/' + chatId, {
+async function getChatFile(chatId: string, filename: string, signal?: AbortSignal) {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/files/${encodeURIComponent(filename)}`,
+    {
+      credentials: 'same-origin',
+      signal,
+    },
+  )
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+  return response.text()
+}
+
+function getChatFileDownloadUrl(chatId: string, filename: string) {
+  return `/api/general/v0/chats/${encodeURIComponent(chatId)}/files/${encodeURIComponent(filename)}?download=1`
+}
+
+async function saveChatWithMessages(chatId: string, conversation: Message[], chatName?: string) {
+  const payload = { conversation, ...(chatName ? { chat_name: chatName } : {}) }
+  return fetch('/api/general/v0/chats/' + chatId, {
     method: 'PATCH',
     credentials: 'same-origin',
     body: JSON.stringify(payload),
@@ -136,16 +241,34 @@ async function saveChatWithMessages(chatName: string | null, chatId: string, con
     },
   })
 
-  return response
+}
+
+async function chatMutation(url: string, init: RequestInit) {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 10_000)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timeoutId)
+  }
 }
 
 async function deleteChat(chat: Chat) {
-  const response = fetch('/api/general/v0/chats/' + chat.id, {
+  return chatMutation('/api/general/v0/chats/' + encodeURIComponent(chat.id), {
     credentials: 'same-origin',
     method: 'DELETE',
   })
+}
 
-  return response
+async function renameChat(chatId: string, chatName: string) {
+  return chatMutation('/api/general/v0/chats/' + encodeURIComponent(chatId), {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    body: JSON.stringify({ chat_name: chatName }),
+    headers: {
+      'Content-Type': "application/json; charset=UTF-8",
+    },
+  })
 }
 
 async function chatFeedback(chatId: string, feedBack: {
@@ -202,5 +325,30 @@ async function resolveApproval(
   return { resolved: ok, status: response.status }
 }
 
+async function cancelChatAnswer(chatId: string): Promise<void> {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/cancel`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+    },
+  )
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+}
+
 export default chatCompletion
-export { newChat, getChats, getChatWithMessages, saveChatWithMessages, deleteChat, chatFeedback, resolveApproval }
+export {
+  newChat,
+  getChats,
+  getChatWithMessages,
+  getChatFile,
+  getChatFileDownloadUrl,
+  saveChatWithMessages,
+  deleteChat,
+  renameChat,
+  chatFeedback,
+  resolveApproval,
+  cancelChatAnswer,
+}

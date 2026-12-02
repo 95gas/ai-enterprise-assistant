@@ -31,6 +31,7 @@
  */
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trans } from "@lingui/react/macro";
 import { PersistedAgentActionFrame } from "@/lib/types/Message";
@@ -39,12 +40,12 @@ import {
   AlertTriangle,
   Brain,
   CheckCircle2,
-  ChevronRight,
   Clock,
+  Info,
   LoaderCircle,
   Settings2,
 } from "lucide-react";
-import { ReactNode, useState } from "react";
+import { ReactNode } from "react";
 
 function PhaseIcon({
   phase,
@@ -53,7 +54,7 @@ function PhaseIcon({
   phase: PersistedAgentActionFrame["phase"];
   tool_name: string;
 }): ReactNode {
-  if (tool_name === "reasoning") {
+  if (tool_name === "reasoning" && phase !== "complete") {
     return <Brain className="size-3" aria-hidden />;
   }
   switch (phase) {
@@ -104,16 +105,29 @@ function collapseFrames(
   frames: PersistedAgentActionFrame[],
 ): PersistedAgentActionFrame[] {
   const latestById = new Map<string, PersistedAgentActionFrame>();
+  const firstSeenAt = new Map<string, string>();
   for (const frame of frames) {
+    if (!firstSeenAt.has(frame.id)) firstSeenAt.set(frame.id, frame.ts);
     latestById.set(frame.id, frame);
   }
-  return Array.from(latestById.values());
+  return Array.from(latestById.values()).sort((a, b) => {
+    const aFirstSeen = firstSeenAt.get(a.id) ?? a.ts;
+    const bFirstSeen = firstSeenAt.get(b.id) ?? b.ts;
+    return aFirstSeen.localeCompare(bFirstSeen);
+  });
 }
 
-function compactDuration(ms: number): string {
-  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)} min`;
-  if (ms >= 1000) return `${(ms / 1000).toFixed(1)} s`;
-  return `${ms} ms`;
+function isRedactedFrame(frame: PersistedAgentActionFrame): boolean {
+  const marker = /<REDACTED>/i;
+  return [frame.tool_name, frame.label, frame.message, frame.detail].some(
+    (value) => typeof value === "string" && marker.test(value),
+  );
+}
+
+function isOverallCompletionFrame(frame: PersistedAgentActionFrame): boolean {
+  return frame.tool_name === "orchestrator"
+    && frame.phase === "complete"
+    && frame.message === "Response completed";
 }
 
 function compactTokens(n: number): string {
@@ -121,11 +135,32 @@ function compactTokens(n: number): string {
   return String(n);
 }
 
+function formatDuration(ms: number): string {
+  if (ms >= 60_000) {
+    const minutes = Math.floor(ms / 60_000);
+    const seconds = ((ms % 60_000) / 1000).toFixed(1);
+    return `${minutes} min ${seconds} s`;
+  }
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
+  return `${ms} ms`;
+}
+
+function getTotalDuration(
+  frames: PersistedAgentActionFrame[],
+  steps: PersistedAgentActionFrame[],
+): number {
+  const timestamps = frames
+    .filter((frame) => frame.phase === "start" || frame.phase === "complete" || frame.phase === "error")
+    .map((frame) => Date.parse(frame.ts))
+    .filter(Number.isFinite);
+  if (timestamps.length >= 2) {
+    return Math.max(...timestamps) - Math.min(...timestamps);
+  }
+  return steps.reduce((total, frame) => total + (frame.duration_ms ?? 0), 0);
+}
+
 function TelemetryBadge({ frame }: { frame: PersistedAgentActionFrame }) {
   const parts: string[] = [];
-  if (frame.duration_ms !== null && frame.duration_ms !== undefined) {
-    parts.push(compactDuration(frame.duration_ms));
-  }
   if (
     (frame.tokens_in !== null && frame.tokens_in !== undefined && frame.tokens_in > 0) ||
     (frame.tokens_out !== null && frame.tokens_out !== undefined && frame.tokens_out > 0)
@@ -211,14 +246,14 @@ function ChipBadge({
     <Badge
       variant="outline"
       className={cn(
-        "px-2 py-1 text-xs font-normal inline-flex items-center gap-1.5 max-w-full",
+        "px-2 py-1 text-xs font-normal inline-flex items-center gap-1.5 min-w-0 max-w-full",
         phaseClassname(frame.phase, frame.tool_name),
       )}
       data-phase={frame.phase}
       data-tool={frame.tool_name || "summary"}
     >
       <PhaseIcon phase={frame.phase} tool_name={frame.tool_name} />
-      <span className="truncate" style={{ overflowWrap: "anywhere" }}>
+      <span className="min-w-0 whitespace-normal break-words" style={{ overflowWrap: "anywhere" }}>
         {frame.message}
       </span>
       <TelemetryBadge frame={frame} />
@@ -238,44 +273,7 @@ function ChipBadge({
   );
 }
 
-/**
- * Headline summary line shown in the collapsed `<summary>` element.
- * Formula matches `docs/guides/agent-trace-replay.md` § Cumulative
- * summary line:
- *   Trace — N steps · X.X s · A in / B out · M reasoning stages
- *
- * Token totals come from the chat envelope's
- * `metadata.{input,output}_tokens` since per-tool token attribution
- * is engine-dependent (Phase 45.C accumulates on `TranslatedRun`
- * but per-frame `tokens_in/out` stay null today). Duration is the
- * sum of per-frame `duration_ms` values (null skipped).
- */
-function buildSummaryLine(
-  frames: PersistedAgentActionFrame[],
-  tokensIn: number,
-  tokensOut: number,
-): string {
-  const nonSummary = frames.filter((f) => f.phase !== "summary");
-  const reasoning = nonSummary.filter((f) => f.tool_name === "reasoning");
-  const actions = nonSummary.filter((f) => f.tool_name !== "reasoning");
-  const totalMs = frames.reduce((acc, f) => acc + (f.duration_ms ?? 0), 0);
-
-  const parts: string[] = [];
-  parts.push(`${actions.length} step${actions.length === 1 ? "" : "s"}`);
-  if (totalMs > 0) parts.push(compactDuration(totalMs));
-  if (tokensIn > 0 || tokensOut > 0) {
-    parts.push(
-      `${compactTokens(tokensIn)} in / ${compactTokens(tokensOut)} out`,
-    );
-  }
-  if (reasoning.length > 0) {
-    parts.push(
-      `${reasoning.length} reasoning stage${reasoning.length === 1 ? "" : "s"}`,
-    );
-  }
-  return parts.join(" · ");
-}
-
+/** Displays per-turn token usage, runtime, and ordered agent steps. */
 export function PersistentTraceBlock({
   frames,
   tokensIn,
@@ -285,56 +283,72 @@ export function PersistentTraceBlock({
   tokensIn: number;
   tokensOut: number;
 }) {
-  const [open, setOpen] = useState(false);
   if (!frames || frames.length === 0) return null;
 
-  const collapsed = collapseFrames(frames);
-  const reasoningFrames = collapsed.filter((f) => f.tool_name === "reasoning");
-  const actionFrames = collapsed.filter((f) => f.tool_name !== "reasoning");
-  const summaryLine = buildSummaryLine(collapsed, tokensIn, tokensOut);
+  const visibleFrames = frames.filter(
+    (frame) => !isRedactedFrame(frame) && !isOverallCompletionFrame(frame),
+  );
+  if (visibleFrames.length === 0) return null;
+  const collapsed = collapseFrames(visibleFrames);
+  const steps = collapsed.filter((frame) => frame.phase !== "summary");
+  const totalTokens = tokensIn + tokensOut;
+  const totalDuration = getTotalDuration(visibleFrames, steps);
 
   return (
-    <details
-      className="mt-2 group border rounded-md text-xs"
+    <div
+      className="inline-flex"
       data-testid="persistent-trace-block"
-      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
     >
-      <summary className="cursor-pointer select-none px-2 py-1.5 inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-        <ChevronRight
-          className={cn(
-            "size-3 transition-transform",
-            open && "rotate-90",
-          )}
-          aria-hidden
-        />
-        <Trans>Trace</Trans> — {summaryLine}
-      </summary>
-      <div className="px-2 pb-2 pt-1 flex flex-col gap-2">
-        <TooltipProvider delayDuration={150}>
-          {reasoningFrames.length > 0 && (
-            <div
-              className="flex flex-row flex-wrap gap-2"
-              aria-label="agent reasoning trace"
-              data-testid="persistent-reasoning-row"
-            >
-              {reasoningFrames.map((frame) => (
-                <ChipBadge key={frame.id} frame={frame} totalTokensOut={tokensOut} />
-              ))}
+      <TooltipProvider delayDuration={250}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-muted-foreground"
+            aria-label="Show response trace"
+            data-testid="trace-info-button"
+          >
+            <Info className="size-4" aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start" className="max-h-[70vh] w-fit max-w-[min(32rem,calc(100vw-2rem))] overflow-y-auto p-4 text-left text-xs">
+          <div className="mb-3">
+            <div className="font-medium"><Trans>Response details</Trans></div>
+            <div className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-1 gap-y-1 text-muted-foreground">
+              <span><Trans>Total tokens</Trans>:</span>
+              <span className="min-w-0 font-medium text-foreground">{totalTokens.toLocaleString()} ({tokensIn.toLocaleString()} in · {tokensOut.toLocaleString()} out)</span>
+              <span><Trans>Total running time</Trans>:</span>
+              <span className="font-medium text-foreground">{totalDuration > 0 ? formatDuration(totalDuration) : <Trans>Not available</Trans>}</span>
+              <span><Trans>Steps</Trans>:</span>
+              <span className="font-medium text-foreground">{steps.length}</span>
             </div>
-          )}
-          {actionFrames.length > 0 && (
-            <div
-              className="flex flex-row flex-wrap gap-2"
-              aria-label="agent action trace"
-              data-testid="persistent-action-row"
-            >
-              {actionFrames.map((frame) => (
-                <ChipBadge key={frame.id} frame={frame} totalTokensOut={tokensOut} />
-              ))}
-            </div>
-          )}
-        </TooltipProvider>
-      </div>
-    </details>
+          </div>
+          <div className="flex flex-col gap-2">
+              {steps.length > 0 && (
+                <ol
+                  className="list-none space-y-2 p-0"
+                  aria-label="agent execution trace"
+                  data-testid="persistent-action-row"
+                >
+                  {steps.map((frame, index) => (
+                    <li key={frame.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-1">
+                      <span className="text-muted-foreground">{index + 1}.</span>
+                      <div className="flex min-w-0 flex-wrap items-center gap-1">
+                        <ChipBadge frame={frame} totalTokensOut={tokensOut} />
+                        {frame.duration_ms !== null && frame.duration_ms !== undefined && (
+                          <span className="text-muted-foreground">· {formatDuration(frame.duration_ms)}</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+      </TooltipProvider>
+    </div>
   );
 }

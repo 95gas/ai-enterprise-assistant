@@ -8,6 +8,9 @@ from src.common.connectors.postgres.models import Base
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.connectors.postgres.user import UserRepo
 from src.schema.user import User, UserPermissions
+from config.settings import LLMConfig, SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 @pytest.fixture
@@ -29,7 +32,7 @@ def test_user_repository_saves_and_loads_user(db_manager):
         name="Person",
         groups=["research"],
         domain="example",
-        permissions=UserPermissions(doc_search=True),
+        permissions=UserPermissions(upload_common=True),
         last_login="2026/01/01 00:00:00",
         tot_token_limit=5000,
         tot_limit_reset_period="day",
@@ -42,7 +45,7 @@ def test_user_repository_saves_and_loads_user(db_manager):
     loaded = repository.get("person@example.com")
     assert loaded.email == user.email
     assert loaded.groups == ["research"]
-    assert loaded.permissions.doc_search is True
+    assert loaded.permissions.upload_common is True
     assert loaded.tot_token_limit == 5000
 
 
@@ -62,24 +65,50 @@ def test_chat_repository_enforces_owner_on_read_and_delete(db_manager):
     ]
     assert repository.delete("other@example.com", created["_id"]) == {"deleted": 0}
     with pytest.raises(ValueError):
+        repository.save(
+            "other@example.com",
+            created["_id"],
+            {"chat_name": "Unauthorized"},
+        )
+    with pytest.raises(ValueError):
         repository.get("other@example.com", created["_id"])
+    assert repository.delete("owner@example.com", created["_id"]) == {"deleted": 1}
+    with pytest.raises(ValueError):
+        repository.get("owner@example.com", created["_id"])
+
+
+def test_chat_repository_renames_without_replacing_conversation(db_manager):
+    repository = ChatRepo(db_manager)
+    created = repository.add({
+        "user": "owner@example.com",
+        "chat_name": "Before",
+        "conversation": [{"role": "user", "content": "keep this"}],
+        "creation_date": "2026/01/01 00:00:00",
+        "last_edit": "2026/01/01 00:00:00",
+    })
+
+    repository.save(
+        "owner@example.com",
+        created["_id"],
+        {"chat_name": "After", "last_edit": "2026/01/02 00:00:00"},
+    )
+
+    saved = repository.get("owner@example.com", created["_id"])
+    assert saved["name"] == "After"
+    assert saved["messages"] == [{"role": "user", "content": "keep this"}]
 
 
 def test_token_usage_and_model_limits_are_persisted(db_manager):
     repository = TokenRepo(db_manager)
     repository.save("person@example.com", 3, 5, "model-a", "openai", "CHAT")
-    models = {
-        "chat_models": [{"provider": "openai", "custom_name": "default"}],
-        "providers": {
-            "openai": {
-                "default": {
-                    "actual_model_name": "model-a",
-                    "default_tokens_limit": 100,
-                    "limit_reset_period": "day",
-                }
-            }
-        },
-    }
+    models = [
+        {
+            "provider": "openai",
+            "model_name": "model-a",
+            "default_tokens_limit": 100,
+            "limit_reset_period": "day",
+        }
+    ]
 
     limits = repository.get_limits_info_per_model("person@example.com", models)
     usage = repository.get_overall_tokens_usage_per_model("person@example.com", limits)
@@ -87,3 +116,37 @@ def test_token_usage_and_model_limits_are_persisted(db_manager):
     assert limits["model-a"]["openai"]["tokens_limit"] == 100
     assert usage["model-a"]["openai"]["tot_tokens"] == 8
     assert usage["model-a"]["openai"]["tot_tokens_timeframe"] == 8
+
+
+def test_chat_model_status_uses_configured_chat_model_and_aggregates_task_usage(
+    db_manager, monkeypatch
+):
+    monkeypatch.setattr(
+        settings,
+        "llm_chat",
+        LLMConfig(model_name="model-a", provider="openai", context_window=8192),
+    )
+    monkeypatch.setattr(
+        settings,
+        "llm_helper",
+        LLMConfig(model_name="model-b", provider="openrouter"),
+    )
+    repository = TokenRepo(db_manager)
+    repository.save("person@example.com", 3, 5, "model-a", "openai", "CHAT")
+    repository.save("person@example.com", 4, 3, "model-b", "openrouter", "CHAT")
+
+    status = repository.get_chat_model_status("person@example.com")
+
+    assert status["chat_model"]["model"] == "model-a"
+    assert status["chat_model"]["context_window"] == 8192
+    assert status["chat_model"]["tot_tokens_timeframe"] == 8
+    assert status["total_tokens_timeframe"] == 15
+    assert any(model["model"] == "model-a" for model in status["models"])
+    assert any(model["model"] == "model-b" for model in status["models"])
+
+
+def test_model_limit_defaults_to_user_token_quota_when_not_configured():
+    limit = TokenRepo._new_limit({"actual_model_name": "model-a"})
+
+    assert limit["tokens_limit"] == 10000
+    assert limit["limit_reset_period"] == "day"

@@ -1,0 +1,76 @@
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from src.common.errors import FileProcessingError
+from src.services.md_ingestor.services.pipeline.embedder import Embedder
+
+
+class FakeLogger:
+    user = None
+
+    def time(self, *_args, **_kwargs):
+        pass
+
+    def info(self, *_args, **_kwargs):
+        pass
+
+    def warning(self, *_args, **_kwargs):
+        pass
+
+    def success(self, *_args, **_kwargs):
+        pass
+
+    def error(self, *_args, **_kwargs):
+        pass
+
+
+class FakeEmbeddingEngine:
+    model_name = "test-embedding-model"
+
+    def __init__(self, result=None, error=None):
+        self.result = result
+        self.error = error
+
+    async def aget_text_embedding(self, _text):
+        if self.error:
+            raise self.error
+        return self.result
+
+
+def make_embedder(engine):
+    embedder = object.__new__(Embedder)
+    embedder.logger = FakeLogger()
+    embedder.embedding_engine = engine
+    embedder._provider = "test"
+    embedder.token_repo = SimpleNamespace(save=lambda **_kwargs: None)
+    return embedder
+
+
+def test_run_embedder_propagates_embedding_failures():
+    embedder = make_embedder(FakeEmbeddingEngine(error=ValueError("provider failed")))
+
+    with pytest.raises(FileProcessingError, match="provider failed") as error:
+        asyncio.run(embedder.run_embedder([{"text": "document text"}], "document.md"))
+
+    assert error.value.error_type == "EmbeddingError"
+    assert isinstance(error.value.__cause__, ValueError)
+
+
+def test_run_embedder_skips_empty_chunks_and_embeds_remaining_chunks():
+    embedder = make_embedder(FakeEmbeddingEngine(result=[0.1, 0.2]))
+    elements = [{"text": "  "}, {"text": "document text"}]
+
+    result = asyncio.run(embedder.run_embedder(elements, "document.md"))
+
+    assert len(result) == 1
+    assert result[0]["text"] == "document text"
+    assert result[0]["embeddings"] == [0.1, 0.2]
+
+
+def test_run_embedder_rejects_documents_with_only_empty_chunks():
+    embedder = make_embedder(FakeEmbeddingEngine(result=[0.1, 0.2]))
+
+    with pytest.raises(FileProcessingError, match="No non-empty chunks"):
+        asyncio.run(embedder.run_embedder([{"text": ""}], "document.md"))

@@ -1,4 +1,4 @@
-import re, asyncio, nest_asyncio
+import re
 from typing import Any, List, Callable, Optional, Union
 
 from llama_index.core.llms.llm import LLM
@@ -20,13 +20,8 @@ from llama_index.core.graph_stores.types import (
 from src.knowledge.base import KnowledgeManager
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
-
-MODELS_INFO_DICT = settings.models_info.model_dump()
-
-
-nest_asyncio.apply()
-
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 class GraphRAGExtractor(TransformComponent):
     """Extract triples from a graph.
@@ -158,7 +153,7 @@ class GraphManager(KnowledgeManager):
         :param storage_context: Context or configuration settings for storage management.
         """
         super().__init__(store, storage_context, logger)
-        self.logger.info("GraphManager initialized with a graph store.")
+        self.logger.info("Graph storage backend initialized.")
 
     def load_index(self) -> bool:
         """
@@ -195,7 +190,7 @@ class GraphManager(KnowledgeManager):
         Configures and returns the knowledge graph extractors.
         :return: List of knowledge graph extractors.
         """
-        llm = ModelManager().get_model(model_data=MODELS_INFO_DICT["doc_model"])
+        llm = ModelManager().get_model_from_config(settings.llm_doc)
 
         KG_TRIPLET_EXTRACT_TMPL = """
         -Goal-

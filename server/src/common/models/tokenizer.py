@@ -100,34 +100,6 @@ class GoogleTokenizer(TokenizerStrategy):
             raise e
 
 
-class OllamaTokenizer(TokenizerStrategy):
-    """
-    Tokenizer for models served by an Ollama instance.
-    """
-
-    def __init__(self, model_name: str, host: str = "http://localhost:11434", logger: DebugLogger = DebugLogger()):
-        """
-        Initializes the OllamaTokenizer.
-
-        :param model_name: The name of the model served by Ollama.
-        :param host: The URL of the Ollama server.
-        """
-        super().__init__()
-        self.logger = logger
-        self.model_name = model_name
-        self.encoding = lambda x: int(len(x) / 4) * "a"
-        self.logger.info(f"Initialized Ollama tokenizer for model '{model_name}'")
-
-    def count_tokens(self, text: str) -> int:
-        """
-        Counts tokens by the 4-character rule.
-
-        :param text: The input string to tokenize.
-        :return: The number of tokens
-        """
-        return len(self.encoding(text))
-
-
 class HuggingFaceTokenizer(TokenizerStrategy):
     """Token counter backed by the configured local Hugging Face tokenizer."""
 
@@ -160,9 +132,6 @@ class TokenCounter:
 
         if provider_low == "google":
             key_parts.append(kwargs.get("api_key") or os.environ.get("GOOGLE_API_TOKENIZER"))
-        elif provider_low == "ollama":
-            key_parts.append(kwargs.get("host"))
-
         instance_key = tuple(key_parts)
 
         if instance_key not in cls._instances:
@@ -181,7 +150,7 @@ class TokenCounter:
         :param provider: The configured LLM provider.
         :param model_name: The name of the model to use for tokenization.
         :param kwargs: Additional keyword arguments for specific tokenizers,
-                       e.g., `api_key` for 'google' or `host` for 'ollama'.
+                       e.g., `api_key` for 'google'.
         """
         # Check if this instance has already been initialized
         if getattr(self, '_initialized', False):
@@ -213,28 +182,8 @@ class TokenCounter:
             return GoogleTokenizer(model_name=self.model_name,
                                    api_key=api_key,
                                    logger=self.logger)
-        elif self.provider == "ollama":
-            host = kwargs.get("host")
-            return OllamaTokenizer(model_name=self.model_name,
-                                   host=host,
-                                   logger=self.logger) if host else OllamaTokenizer(model_name=self.model_name,
-                                                                                    logger=self.logger)
         elif self.provider == "huggingface":
-            from config.settings import settings
-
-            model_config = settings.models_info.model_dump()["providers"].get("huggingface", {}).get(
-                self.model_name
-            )
-            if model_config is not None:
-                try:
-                    model_name = model_config["actual_model_name"]
-                except KeyError as exc:
-                    raise ValueError(
-                        f"Hugging Face model '{self.model_name}' has no actual_model_name configured."
-                    ) from exc
-            else:
-                model_name = self.model_name
-            return HuggingFaceTokenizer(model_name=model_name, logger=self.logger)
+            return HuggingFaceTokenizer(model_name=self.model_name, logger=self.logger)
         else:
             raise ValueError(f"Unsupported provider: '{self.provider}'. "
                              "Choose a provider supported by the model configuration.")

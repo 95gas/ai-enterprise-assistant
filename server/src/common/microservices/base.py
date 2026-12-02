@@ -11,16 +11,17 @@ from src.common.microservices.schemas import InputT, OutputT, TaskSubmission, Ta
 from src.services.authentication.jwt_manager import jwt_manager
 from src.common.logging.logger import DebugLogger
 from src.common.telemetry import configure_fastapi_metrics
-from config.settings import settings
+from config.settings import SettingsManager
+
+import redis.asyncio as aioredis
+from fakeredis import aioredis as fake_aioredis
+
+settings = SettingsManager.get_instance().get_settings()
 
 SECRET_KEY_PATH = settings.SECRET_KEY_PATH
 TASK_TTL = settings.microservices.task_ttl
 ALGORITHM = settings.jwt.algorithm
 DATE_FORMAT = settings.DATE_FORMAT
-
-import redis.asyncio as aioredis
-from fakeredis import aioredis as fake_aioredis
-
 
 class Microservice(abc.ABC, Generic[InputT, OutputT]):
     
@@ -33,7 +34,7 @@ class Microservice(abc.ABC, Generic[InputT, OutputT]):
     def __init__(self, input_model: Type[InputT], output_model: Type[OutputT]):
         self.logger = DebugLogger(class_name=self.__class__.__name__, 
                                   main_feature="MAIN", 
-                                  user="undefined")
+                                  user="system")
         self.app = FastAPI(title=self.__class__.__name__)
 
         @self.app.exception_handler(RequestValidationError)

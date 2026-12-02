@@ -13,13 +13,13 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Trans } from "@lingui/react/macro"
 import { DocumentSource } from "@/lib/types/Chat"
 
-function getDocumentSources(messages: Message[]) {
+export function getDocumentSources(messages: Message[]) {
   const documentsGroup = new Map<string, DocumentSource>()
 
   for (const message of messages) {
     if (message.role === MessageRole.Assistant && message.sources) {
       for (const source of message.sources) {
-        if (source.type === "docs") {
+        if (source.type === "docs" && source.references.length > 0) {
           const filename = source.filename
           const type = source.type
           const references = source.references
@@ -37,6 +37,10 @@ function getDocumentSources(messages: Message[]) {
   }
 
   return Array.from(documentsGroup.values())
+}
+
+export function hasDocumentSources(messages: Message[]) {
+  return getDocumentSources(messages).length > 0
 }
 
 function DocumentList({ messages, onDocumentClick }: {
@@ -125,6 +129,8 @@ function ChatDocuments({ messages, openDocument, setOpenDocument, initialReferen
   setOpenDocument: (value: DocumentSource | undefined) => void
   initialReferenceId?: number
 }) {
+  if (!hasDocumentSources(messages)) return null
+
   return (
     <Card className="w-[calc(100%-2rem)] h-[calc(100%-2rem)] max-w-full m-4 absolute right-0 lg:static lg:max-w-[40rem]">
       <CardHeader>

@@ -1,6 +1,6 @@
 # Informativa Privacy
 
-Carraro S.p.A., in qualità di Titolare del trattamento dei Suoi dati personali (di seguito anche “Titolare”) Le fornisce l’informativa, ex articolo 13 del Regolamento UE in materia di protezione dei dati personali (“Regolamento”), in occasione della navigazione sul portale di intelligenza artificiale messo a disposizione dal Titolare e denominato “ASK” (il “Portale”). 
+AskMe, in qualità di Titolare del trattamento dei Suoi dati personali (di seguito anche “Titolare”) Le fornisce l’informativa, ex articolo 13 del Regolamento UE in materia di protezione dei dati personali (“Regolamento”), in occasione della navigazione sul portale di intelligenza artificiale messo a disposizione dal Titolare e denominato “AskMe” (il “Portale”).
 
 La presente informativa è resa solo per il Portale e non anche per altri siti web eventualmente consultabili tramite links proposti dallo strumento. 
 
@@ -8,8 +8,8 @@ La presente informativa è resa solo per il Portale e non anche per altri siti w
 
 ## 1. Titolare del trattamento dei dati personali  
 
-Il Titolare del trattamento dei Suoi dati personali è **Carraro S.p.A.**, con sede legale in Campodarsego (PD), via Olmo 37, P.IVA 05253180284 (di seguito anche solo il “Titolare”),  
-PEC: carraro.group@legalmail.it, tel. 0499219111.  
+Il Titolare del trattamento dei Suoi dati personali è **AskMe**, con sede legale in Campodarsego (PD), via Olmo 37, P.IVA 05253180284 (di seguito anche solo il “Titolare”),  
+PEC: privacy@askme.local, tel. 0499219111.  
 
 ---
 
@@ -55,7 +55,7 @@ I dati di natura personale forniti potranno essere trasferiti in Paesi non appar
 
 Nello specifico i dati saranno trasferiti in base all’**Articolo 44 - Principio generale per il trasferimento; Articolo 45 - Trasferimento sulla base di una decisione di adeguatezza; Articolo 46 - Trasferimento soggetto a garanzie adeguate** (anche con clausole contrattuali e le altre disposizioni di cui all’articolo 46, paragrafo 3); **Articolo 49 - Deroghe in specifiche situazioni**.  
 
-Potrà ottenere informazioni circa le garanzie per il trasferimento dati scrivendo una mail all’indirizzo: carraro.group@legalmail.it.  
+Potrà ottenere informazioni circa le garanzie per il trasferimento dati scrivendo una mail all’indirizzo: privacy@askme.local.  
 
 ---
 

@@ -2,9 +2,11 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupConte
 import { Route } from "@/lib/types/Route"
 import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
-import { Link, NavLink, useMatches, useNavigate, useRevalidator } from "react-router-dom"
+import { Link, NavLink, useLocation, useNavigate, useRevalidator } from "react-router-dom"
 import { AppSummary, getVisibleApps } from "@/api/apps"
-import { LayoutGrid } from "lucide-react"
+import { getChats } from "@/api/chat"
+import { Chat } from "@/lib/types/Chat"
+import { BookOpen, LayoutGrid, Settings, ShieldUser } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import useAuth from "@/lib/hooks/useAuth"
 import { ChevronsUpDown, Fuel, Languages, Laptop, LogOut, Moon, Sun, SunMoon, User } from "lucide-react"
@@ -17,6 +19,7 @@ import { Select, Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
 import { dynamicActivate } from "@/i18n"
 import TokenUsageDialog from "@/components/sections/TokenUsageDialog"
+import RecentChatsGroup from "./chats/RecentChatsGroup"
 
 function getRouteLiks(routes: Route[]): {
   path: string,
@@ -40,15 +43,25 @@ function getRouteLiks(routes: Route[]): {
 function AppSidebar() {
   const { user, logout } = useAuth()
   const { setTheme } = useTheme()
+  const visibleGroups = user?.groups.filter(
+    (group) => group.toLowerCase() !== user.email.toLowerCase(),
+  ) ?? []
 
-  const matches = useMatches()
   const revalidator = useRevalidator()
   const navigate = useNavigate()
+  const location = useLocation()
   const { isMobile } = useSidebar()
 
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
+  const [recentChats, setRecentChats] = useState<Chat[] | Promise<Chat[]>>([])
+
+  useEffect(() => {
+    if (revalidator.state === "idle") {
+      setRecentChats(getChats())
+    }
+  }, [location.pathname, revalidator.state])
 
   // Phase 59.G — Apps sidebar: fetch vertical-app manifests visible
   // to the caller. The /apps endpoint is gated by visibility_groups
@@ -65,21 +78,6 @@ function AppSidebar() {
     }
   }, [])
   
-  const currentPageActions = useMemo(() => {
-    const currentMatch = matches
-      .slice()
-      .reverse()
-      .find(match => (match.handle as Route["handle"] | undefined)?.getPageActions)
-
-    const getPageActions = (currentMatch?.handle as Route["handle"] | undefined)?.getPageActions
-
-    if (getPageActions) {
-      return getPageActions(currentMatch?.data, true, revalidator.state)
-    }
-
-    return undefined
-  }, [matches, revalidator.state])
-
   const links = useMemo(() => {
     const routeLinks = getRouteLiks([AppRoute])
     const groupedLinks = new Map<string, typeof routeLinks>()
@@ -162,7 +160,7 @@ function AppSidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {currentPageActions}
+        <RecentChatsGroup chats={recentChats} open />
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
@@ -183,12 +181,12 @@ function AppSidebar() {
                         groups so a user can self-diagnose "why
                         don't I see app X?" — the orchestrator + the
                         apps list both filter by these. */}
-                    {user?.groups && user.groups.length > 0 && (
+                    {visibleGroups.length > 0 && (
                       <span
                         className="truncate text-[10px] opacity-60"
-                        title={user.groups.join(", ")}
+                        title={visibleGroups.join(", ")}
                       >
-                        {user.groups.join(", ")}
+                        {visibleGroups.join(", ")}
                       </span>
                     )}
                   </div>
@@ -202,7 +200,7 @@ function AppSidebar() {
                 sideOffset={4}
               >
                 <DropdownMenuLabel>
-                  <Trans>Settings</Trans>
+                  <Trans>User settings</Trans>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuSub>
@@ -246,6 +244,20 @@ function AppSidebar() {
                     </DropdownMenuSubContent>
                   </DropdownMenuPortal>
                 </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => navigate("/settings")}>
+                  <Settings className="mr-2 h-4 w-4" />
+                  <Trans>Settings</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate("/manual")}>
+                  <BookOpen className="mr-2 h-4 w-4" />
+                  <Trans>Manual</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate("/privacy")}>
+                  <ShieldUser className="mr-2 h-4 w-4" />
+                  <Trans>Privacy Policy</Trans>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <UserProfileDialog open={profileOpen} onOpenChange={setProfileOpen}>
                   <DropdownMenuItem onClick={(e) => { setProfileOpen(!profileOpen); e.preventDefault() }}>
                     <User className="mr-2 h-4 w-4" />
@@ -253,7 +265,7 @@ function AppSidebar() {
                   </DropdownMenuItem>
                 </UserProfileDialog>
                 <TokenUsageDialog open={usageOpen} onOpenChange={setUsageOpen}>
-                  <DropdownMenuItem onClick={(e) => { setUsageOpen(!profileOpen); e.preventDefault() }}>
+                  <DropdownMenuItem onClick={(e) => { setUsageOpen(!usageOpen); e.preventDefault() }}>
                     <Fuel className="mr-2 h-4 w-4" />
                     <span><Trans>Tokens Consumption</Trans></span>
                   </DropdownMenuItem>

@@ -10,7 +10,6 @@ import AskRoute from "./ask/AskPage"
 import AppSidebar from "./AppSidebar"
 import ManualRoute from "./pages/ManualPage"
 import PrivacyRoute from "./pages/PrivacyPage"
-import ChangelogsRoute from "./pages/ChangelogsPage"
 import SettingsRoute from "./settings/SettingsPage"
 
 
@@ -49,8 +48,7 @@ const AppRoute: Route = {
     DocumentRoute,
     SettingsRoute,
     ManualRoute,
-    PrivacyRoute,
-    ChangelogsRoute
+    PrivacyRoute
   ]
 }
 

@@ -6,8 +6,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.10 /uv /uvx /bin/
 
 # Set working directory and copy the content in it
 WORKDIR /demo/server
-COPY /server /demo/server
-COPY /docker/server/DB_initialization.py /demo/server
+COPY /server/pyproject.toml /server/uv.lock ./
 
 # install curl and GnuPG 
 RUN apt-get -y update && apt-get -y install curl && apt-get -y install gnupg
@@ -43,6 +42,9 @@ RUN python -c "from unstructured.nlp.tokenize import download_nltk_packages; dow
 RUN apt-get -y install poppler-utils
 RUN apt install -y tesseract-ocr
 RUN apt install -y libtesseract-dev
+
+COPY /server/ /demo/server/
+COPY /docker/server/DB_initialization.py /demo/server
 
 # Set port to use
 EXPOSE 8080

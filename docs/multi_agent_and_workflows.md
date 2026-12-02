@@ -1,103 +1,31 @@
-# Multi-Agent Orchestration, MCP Tools & Workflows
+# Chat Agent and Tools
 
-The conversational intelligence of **`ai-multiagents-assistant`** lives inside `server/src/services/chat/`. Rather than relying on a single monolithic prompt, the platform decomposes user requests across **specialized domain agents**, **structured execution workflows**, and **Model Context Protocol (MCP) tools**.
+Each chat turn runs through an orchestrator in `server/src/services/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
 
----
+## Orchestrator and specialists
 
-## Multi-Agent Execution Flow
+- **Intent router** selects web search, authorized document retrieval, uploaded-file reading, Markdown creation, and/or code generation. Search actions are filtered against the server's OPA decision for the current user.
+- **Web researcher** queries the configured SearXNG JSON API, summarizes up to `WEB_SEARCH_TOP_PAGES` results, and retains citations to the returned pages.
+- **Document researcher** searches the existing group-scoped retriever, then summarizes relevant passages. The chat UI does not offer per-turn document selection; access remains policy- and group-enforced.
+- **File reader** extracts text from PDF, TXT, CSV, XLS, and XLSX files, and uses the configured vision-capable chat model to describe uploaded raster images. It summarizes the extracted content and cites the uploaded files.
+- **Markdown writer** creates a `.md` file in the current chat's storage directory and adds a preview link to the response.
+- **Code specialist** generates or reviews Python, JavaScript, or TypeScript. When the request asks to run or test code, the user must explicitly approve that exact workspace before it runs.
+- **Answer synthesizer** returns a direct answer, incorporating specialist findings and their citations. If the model returns no text, the orchestrator falls back to the specialist summaries instead of silently returning only sources.
 
-```mermaid
-sequenceDiagram
-    actor User
-    participant GW as API Gateway & Guardrails
-    participant QA as QAManager (chat/qa_manager.py)
-    participant WF as Workflow Engine (workflows/)
-    participant Router as Agent Router / ChatAgent
-    participant SubAgents as Domain Agents<br/>(Research / Notes / Report / Ticket / Support)
-    participant RAG as Hybrid RAG Service
-    participant MCP as MCP Tools (mcp_tools.py)
-    participant Ans as AnswerAgent
+## Configuration and uploads
 
-    User->>GW: Send Message + Selected Docs + Mode
-    GW->>GW: PII Redaction & Input Guardrails
-    GW->>QA: Dispatch Turn (chat_id, user_context)
-    QA->>WF: Initialize Workflow (Default or Focus)
-    WF->>Router: Analyze Intent & Plan Execution
-    
-    alt Deep Knowledge Query
-        Router->>SubAgents: Delegate to ResearchAgent
-        SubAgents->>RAG: Hybrid Vector + Graph Query (with Filters)
-        RAG-->>SubAgents: Ranked Citations & Graph Context
-    else Operational / Action Query
-        Router->>SubAgents: Delegate to TicketAgent / UserSupportAgent
-        SubAgents->>MCP: Invoke External Tool (e.g., Create Ticket)
-        MCP-->>SubAgents: Tool Execution Result
-    else Synthesis / Deliverable Query
-        Router->>SubAgents: Delegate to NotesAgent / ReportAgent
-    end
+`server/config/chat.yaml` gives intent routing, web/document research, file reading, vision, Markdown writing, code generation, and answer synthesis separate `llm_*` settings. Each agent can independently select its model, provider, temperature, token limit, and reasoning configuration. Docker Compose starts a SearXNG container and points the chat service to it at `http://searxng:8080`; its JSON API is enabled in `docker/searxng/settings.yml`. The instance is exposed on `http://localhost:8088` by default; configure `SEARXNG_HOST`, `SEARXNG_PORT`, and a strong `SEARXNG_SECRET` in `server/config/secrets.env` before deployment. For a backend running outside Compose, set `SEARXNG_URL` to the instance base URL. The file also sets `WEB_SEARCH_TOP_PAGES` (default `5`) and upload bounds: up to five files, 10 MB per file, 20 MB total, and 20 pages per PDF. Independent retrieval, file-reading, and code-generation specialists run concurrently; code waits for uploaded-file findings when those are needed, and execution requests wait for approval. Markdown creation waits for specialist findings, and answer synthesis runs last. The supported uploaded formats are PDF, TXT, CSV, XLS, XLSX, PNG, JPG/JPEG, WEBP, and BMP. Uploaded content is treated as untrusted data, extracted content is bounded before summarization, and code execution only receives validated text workspace files.
 
-    SubAgents-->>Ans: Intermediate Findings & Evidence
-    Ans->>Ans: Synthesize Grounded Response + Citations
-    Ans-->>QA: Final Response + AgentAction Trace
-    QA->>WF: Generate Example Follow-Up Questions
-    QA-->>GW: Stream Tokens & PersistentTraceBlock
-    GW->>GW: Output Guardrails Check
-    GW-->>User: Real-Time Streamed Answer + Trace + Suggestions
-```
+The web and document actions are granted by the configured OPA policy: `web-search-enabled` grants web search, `document-search-enabled` grants document search, and `demo-full-access` grants both. The local fallback policy is implemented in `server/src/services/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. Document visibility remains enforced by the retriever and the user's groups.
 
----
+## Progress and approvals
 
-## Agent Architecture (`server/src/services/chat/agents/`)
+The UI receives concise status updates for intent routing, specialist work, and final answer generation. These updates describe observable work and do not expose private chain-of-thought. The final answer itself streams as cumulative text from the tool-free synthesizer.
 
-### Base Agent (`base_agent.py`)
-All agents inherit from `BaseAgent`, which provides:
-- **Standardized Lifecycle**: `plan()`, `execute()`, and `stream()` hooks.
-- **Telemetry & Action Emission**: Emits structured `AgentAction` events (mapped to `client/src/lib/types/AgentAction.ts`) so the frontend `AgentActionRow` and `PersistentTraceBlock` components can render step-by-step reasoning in real time.
-- **Token & Cost Accounting**: Tracks prompt and completion tokens per agent invocation via `common/models/tokenizer.py` and persists usage to PostgreSQL (`common/connectors/postgres/token.py`).
-- **Prompt Binding**: Dynamically resolves agent-specific system instructions from `common/prompt_manager.py`.
+Every code run requires explicit user approval, regardless of automatic-approval settings. Approved code executes in the separate `code-runner` container, with no network, host/repository mounts, or application credentials. Workspaces are temporary; Python uses pytest, JavaScript uses Node's test runner, and TypeScript uses `tsx`.
 
-### Catalog of Specialized Agents
+## Running the sandbox
 
-| Agent | Module | Primary Responsibility | Key Integrations |
-| :--- | :--- | :--- | :--- |
-| **Chat Agent** | `chat_agent.py` | Handles general conversational turns, intent classification, lightweight follow-ups, and delegation to specialist agents. | `LLMManager`, `ChatHistory` |
-| **Research Agent** | `research_agent.py` | Performs multi-step query decomposition, iterative retrieval, and cross-document synthesis for complex analytical questions. | `Hybrid RAG Service`, `RetrieverFilters` |
-| **Answer Agent** | `answer_agent.py` | Acts as the final synthesis and grounding stage—merging retrieved chunks, graph facts, and tool outputs into a coherent, citation-backed answer. | `PromptManager`, `LLMManager` |
-| **Notes Agent** | `notes_agent.py` | Extracts structured bullet points, meeting minutes, key takeaways, and executive summaries from conversations or attached documents. | `ChatHistory`, `DocumentSchema` |
-| **Report Agent** | `report_agent.py` | Generates formal, multi-section structured reports (Markdown tables, executive summaries, findings, recommendations) from retrieved corpus evidence. | `Hybrid RAG Service`, `LLMManager` |
-| **Ticket Agent** | `ticket_agent.py` | Automates IT/enterprise support ticket creation, triage, classification, and status lookups based on user issues and knowledge base procedures. | `tickets.yaml`, `MCP Tools` |
-| **User Support Agent** | `usersupport_agent.py` | Provides guided troubleshooting, onboarding assistance, and system manual Q&A tailored to end-user workflows. | `Hybrid RAG Service`, `Manual Docs` |
+The Docker Compose stack builds and starts `code-runner` automatically. It uses a private shared job volume for requests/results and runs with `network_mode: none`, a read-only root filesystem, dropped Linux capabilities except those required for the worker to drop privileges for child processes, and explicit resource limits. Do not mount host files or credentials into the runner.
 
----
-
-## Execution Workflows (`server/src/services/chat/workflows/`)
-
-Workflows define the deterministic or semi-deterministic state machines governing how agents collaborate during a session:
-
-1. **Base Workflow (`base.py`)**:
-   - Defines the core execution context, state transitions, cancellation signals, and step-level error recovery.
-   - Records execution spans in OpenTelemetry (`common/telemetry.py`) for visualization in Tempo and Grafana (`ask-runtime.json`).
-2. **Focus Workflow (`focus.py`)**:
-   - Constrains agent reasoning and retrieval strictly to a user-selected subset of documents (`DocumentSelectorDialog.tsx` in the UI) or a specific domain scope.
-   - Prevents hallucination from out-of-scope corpus documents by injecting strict `RetrieverFilters` into every sub-agent call.
-3. **Example Questions Workflow (`example_questions.py`)**:
-   - Runs asynchronously or post-answer to analyze the conversation history and retrieved context, generating 3–4 contextually relevant follow-up questions displayed in the chat UI.
-
----
-
-## Model Context Protocol (`mcp_tools.py`)
-
-`server/src/services/chat/mcp_tools.py` implements an extensible **Model Context Protocol (MCP)** tool layer that allows agents to safely interact with external APIs and internal services:
-
-- **Schema-Validated Tool Definitions**: Every MCP tool exposes typed input/output Pydantic schemas so LLMs generate valid JSON tool arguments.
-- **Sandboxed Execution**: Enforces timeouts, permission checks against the authenticated user's JWT claims, and structured audit logging.
-- **Trace Visibility**: Every MCP tool invocation and response payload is captured as an `AgentAction` step in the conversation trace (`MessageInfoDialog.tsx` / `PersistentTraceBlock.tsx`).
-
----
-
-## Durable Chat Execution with Temporal (`chat/temporal.py`)
-
-For long-running multi-agent tasks (such as generating comprehensive reports across dozens of documents), `chat/temporal.py` offloads execution to the Temporal cluster (`server/src/services/temporal/`):
-- Prevents HTTP gateway timeouts.
-- Survives worker restarts without losing intermediate agent research state.
-- Publishes progress updates back to the client via the real-time socket channel.
+Legacy workflow names remain accepted at the API boundary for compatibility, but all chat turns use the same orchestrator and specialist set. The former one-agent tool-selection implementation and LaTeX report capability have been removed.

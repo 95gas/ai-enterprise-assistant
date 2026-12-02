@@ -6,7 +6,6 @@ from llama_index.core.base.llms.types import ChatMessage
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 
 from src.services.chat.chat_history import ChatHistoryManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
@@ -16,7 +15,8 @@ from src.services.chat.qa_manager import QAManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
 from src.services.rag.graph_rag import GraphRAG
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 CHAT_HISTORY_BUFFER_SIZE = settings.CHAT_HISTORY_BUFFER_SIZE
 
@@ -30,7 +30,7 @@ class ChatManager:
     graph_rag: GraphRAG
     db_manager_neo4j: Neo4jDBManager
     db_manager: PostgresManager
-    helper_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI]
+    helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI]
     similarity_postprocessor: SimilarityPostprocessor = field(
         default_factory=lambda: SimilarityPostprocessor(similarity_cutoff=0))
     chat_history_manager: Optional[ChatHistoryManager] = field(init=False, default=None)
@@ -87,7 +87,7 @@ class ChatManager:
     
 
     async def get_answer(self,
-                         llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                         llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                          req_info: Dict = None,
                          ) -> AsyncGenerator[Any, None]:
         """
@@ -111,7 +111,6 @@ class ChatManager:
                     yield {
                         "answer": str(response.response),
                         "sources": self.format_sources(response.sources),
-                        "recorded_notes": response.recorded_notes,
                         "metadata": response.metadata,
                     }, 200
                 else:

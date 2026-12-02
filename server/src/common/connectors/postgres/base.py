@@ -5,8 +5,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
 from src.common.connectors.postgres.models import Base
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 class PostgresManager:

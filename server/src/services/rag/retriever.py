@@ -9,7 +9,6 @@ import re, json
 from llama_index.graph_stores.neo4j import Neo4jPropertyGraphStore
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.postprocessor.types import BaseNodePostprocessor
 from llama_index.core.callbacks import CallbackManager
@@ -35,7 +34,7 @@ class CustomRetriever(BaseRetriever):
             logger: Optional[DebugLogger] = None,
             embed_model: Optional[BaseEmbedding] = None,
             ## text-to-cypher params
-            llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI] = None,
+            llm: Union[OpenAI, AzureOpenAI, GoogleGenAI] = None,
             node_postprocessors: Optional[List[BaseNodePostprocessor]] = None,
             user: Optional[str] = None
     ) -> None:

@@ -31,12 +31,12 @@ export default defineConfig({
     },
   },
   server: {
-    allowedHosts: ["test.kami.mir-ai.it", "ask_test.carraro.net"],
+    allowedHosts: ["askme.local", "askme.local"],
     proxy: {
       '/api': {
         target: URL,
         changeOrigin: true,
-        // rewrite: (path) => path.replace(/^\/api/, '')
+        rewrite: (path) => path.replace(/^\/api/, '')
       },
       '/socket.io': {
         target: URL,

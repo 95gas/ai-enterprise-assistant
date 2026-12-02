@@ -21,9 +21,17 @@ class ChatRepo:
             ).all()
             return [{"_id": row.id, "_source": self._to_dict(row)} for row in records]
 
-    def save(self, chat_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def save(
+        self,
+        user_email: str,
+        chat_id: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
         with self.db_manager.session() as session:
-            record = session.get(ChatRecord, chat_id)
+            record = session.scalar(select(ChatRecord).where(
+                ChatRecord.id == chat_id,
+                ChatRecord.user_email == user_email,
+            ))
             if record is None:
                 raise ValueError(f"No conversation found for chat_id: {chat_id}")
             for key in ("conversation", "chat_name", "last_edit"):

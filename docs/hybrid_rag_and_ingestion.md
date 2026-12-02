@@ -1,6 +1,12 @@
 # Hybrid RAG Engine & Document Ingestion Pipeline
 
-`ai-multiagents-assistant` implements a **two-stage decoupled ingestion pipeline** (`md_maker` $\rightarrow$ `md_ingestor`) paired with a **Hybrid Retrieval-Augmented Generation (`rag`) service** that fuses dense vector similarity search with Neo4j Knowledge Graph traversal and neural/LLM reranking.
+`ai-enterprise-assistant` implements a **Temporal-orchestrated ingestion pipeline** (`raw → Markdown (md-converter / md_maker) → S3 → chunk → embed → Neo4j`) with **UUIDv7 `KnowledgeSourceID` provenance tracing** (`server/src/knowledge/provenance.py`) paired with a **Hybrid Retrieval-Augmented Generation (`rag`) service** that fuses dense vector similarity search with Neo4j Knowledge Graph traversal and neural/LLM reranking.
+
+Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
+
+### Live document processing status
+
+The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed states. The gateway and worker services share the configured Redis Socket.IO message queue so updates are delivered across process boundaries. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
 
 ---
 
@@ -111,4 +117,4 @@ When a user or agent submits a query, `rag/app.py` delegates to `rag/orchestrato
 
 ### 4. Fusion & Neural/LLM Reranking (`orchestrator.py` & `reranker.py`)
 - Deduplicates and merges candidate chunks from `VectorRAG` and `GraphRAG` using Reciprocal Rank Fusion (RRF) or weighted score normalization.
-- Passes the merged top-$N$ candidates through `reranker.py` (Cross-Encoder or LLM relevance scorer) to select the highest-precision top-$k$ context passages returned to `ResearchAgent` and `AnswerAgent`.
+- Passes the merged top-$N$ candidates through `reranker.py` (Cross-Encoder or LLM relevance scorer) to select the highest-precision top-$k$ context passages returned to the chat agent's document-search tool.

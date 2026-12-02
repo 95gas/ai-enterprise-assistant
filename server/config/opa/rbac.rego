@@ -1,0 +1,59 @@
+package askme.rbac
+
+import rego.v1
+
+default allow := false
+
+# Admins are allowed to perform any action
+allow if {
+    "admin" in input.user.groups
+}
+
+# Chat actions
+allow if {
+    input.action in {"chat:invoke", "chat:read", "chat:write", "chat:delete"}
+    input.user.email != ""
+}
+
+# Tool access is granted by policy groups, not by client-supplied flags.
+allow if {
+    input.action == "tool:web_search"
+    some group in input.user.groups
+    group in {"web-search-enabled", "demo-full-access"}
+}
+
+allow if {
+    input.action == "tool:doc_search"
+    some group in input.user.groups
+    group in {"document-search-enabled", "demo-full-access"}
+}
+
+# Document upload actions
+allow if {
+    input.action == "document:upload_common"
+    input.user.permissions.upload_common == true
+}
+
+allow if {
+    input.action == "document:upload_private"
+    input.user.permissions.upload_private == true
+}
+
+# Document read/delete actions with visibility_groups intersection
+allow if {
+    input.action in {"document:read", "document:delete"}
+    some group in input.user.groups
+    group in input.resource.visibility_groups
+}
+
+# HITL approval actions
+allow if {
+    input.action in {"hitl:approve", "hitl:reject"}
+    some group in input.user.groups
+    group in {"admin", "hitl_approvers", "approvers"}
+}
+
+allow if {
+    input.action in {"hitl:approve", "hitl:reject"}
+    input.resource.requested_by == input.user.email
+}

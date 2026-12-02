@@ -2,11 +2,13 @@ import argparse
 from datetime import datetime, timezone
 from getpass import getpass
 
-from src.services.authentication.hashing import PasswordHasher
 from src.common.connectors.postgres.base import get_postgres_manager
 from src.common.connectors.postgres.user import UserRepo
-from config.settings import settings
 from src.schema.user import User, UserPermissions
+from src.services.authentication.hashing import PasswordHasher
+from config.settings import SettingsManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 def main():
@@ -15,6 +17,16 @@ def main():
     parser.add_argument("--name", required=True)
     parser.add_argument("--domain", default="")
     parser.add_argument("--groups", default="")
+    parser.add_argument(
+        "--upload-common",
+        action="store_true",
+        help="Grant permission to upload documents to the common collection.",
+    )
+    parser.add_argument(
+        "--upload-private",
+        action="store_true",
+        help="Grant permission to upload documents to the private collection.",
+    )
     args = parser.parse_args()
 
     password = getpass("Password: ")
@@ -23,12 +35,15 @@ def main():
     defaults = settings.credentials.default_values
     user = User(
         id=args.email,
-        password=password, #PasswordHasher.hash_password(password),
+        password=PasswordHasher.hash_password(password),
         email=args.email,
         name=args.name,
         groups=[group.strip() for group in args.groups.split(",") if group.strip()],
         domain=args.domain,
-        permissions=UserPermissions(),
+        permissions=UserPermissions(
+            upload_common=args.upload_common,
+            upload_private=args.upload_private,
+        ),
         last_login=datetime.now(timezone.utc).strftime(settings.DATE_FORMAT),
         tot_token_limit=defaults.tot_token_limit,
         tot_limit_reset_period=defaults.tot_limit_reset_period,

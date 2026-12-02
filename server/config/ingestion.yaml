@@ -2,3 +2,15 @@ CHUNK_SIZE: 256
 CHUNK_OVERLAP: 0
 DATE_FORMAT: "%Y/%m/%d %H:%M:%S"
 MAX_PRIVATE_DOCS_PER_USER: 10
+llm_doc:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 1500
+  context_window: 200000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+embedder:
+  model_name: "qwen/qwen3-embedding-8b"
+  provider: "openrouter"
+  embedding_dimensions: 4096

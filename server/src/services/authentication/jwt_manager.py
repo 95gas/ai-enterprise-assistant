@@ -7,7 +7,8 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 SECRET_KEY_PATH = settings.SECRET_KEY_PATH
 ALGORITHM = settings.jwt.algorithm

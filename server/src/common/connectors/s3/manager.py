@@ -7,7 +7,8 @@ from mypy_boto3_s3 import S3ServiceResource
 from typing import IO, Any, Union, Optional, Literal, List, Dict
 
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 S3_STRUCTURE_CONFIG = settings.s3.structure_config
 
@@ -50,7 +51,7 @@ class S3DBManager:
         # Initialize buckets and folders defined in YAML
         self._init_structure()
 
-        self.logger.success(f"S3DBManager connected with URL: '{self.url}'.")
+        self.logger.success("Object storage connection established.")
 
     def _load_config(self) -> list[str]:
         """Loads folder structure from YAML file."""

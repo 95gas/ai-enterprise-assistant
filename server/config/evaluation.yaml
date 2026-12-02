@@ -1,0 +1,65 @@
+# ============================================================
+# AskMe — Evaluation Pipeline Configuration
+# ============================================================
+
+# ----------------------------------------------------------
+# Default LLM / embedding model for evaluation
+# (overridden per request via API)
+# ----------------------------------------------------------
+model:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  base_url: "https://openrouter.ai/api/v1"
+  temperature: 0.0
+  max_tokens: 2048
+  reasoning_enabled: false
+
+# ----------------------------------------------------------
+# Ragas evaluator settings
+# ----------------------------------------------------------
+ragas:
+  enabled: true
+  # Metrics to run. Supported values map to MetricName enum.
+  metrics:
+    - faithfulness
+    - answer_relevancy
+    - context_precision
+    - context_recall
+
+# ----------------------------------------------------------
+# NeMo Evaluator microservice settings
+# NeMo Evaluator runs as a separate REST service.
+# Set NEMO_EVALUATOR_URL env-var to point to the live endpoint.
+# ----------------------------------------------------------
+nemo_evaluator:
+  enabled: true
+  base_url: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
+  timeout_seconds: 300
+  # Benchmarks to run when NeMo eval is triggered
+  benchmarks:
+    - name: custom_qa
+      task: qa
+    - name: mmlu
+      task: mmlu
+      num_few_shot: 5
+
+# ----------------------------------------------------------
+# Test datasets
+# Each dataset is a YAML file under config/evaluation/datasets/
+# ----------------------------------------------------------
+datasets:
+  default:
+    path: "config/evaluation/datasets/default.yaml"
+
+# ----------------------------------------------------------
+# Storage — where evaluation results are persisted
+# ----------------------------------------------------------
+storage:
+  backend: json              # json | postgres
+  json_dir: "data/eval_results"
+  # postgres table is 'evaluation_runs' (created automatically)
+
+# ----------------------------------------------------------
+# Flag metric drops larger than this value against the previous run.
+# ----------------------------------------------------------
+regression_threshold: 0.05

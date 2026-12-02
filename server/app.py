@@ -1,5 +1,5 @@
 import os, logging, warnings
-from flask import Flask, json, render_template, request
+from flask import Flask, json, request
 from flask_cors import CORS
 from flask_socketio import SocketIO
 from werkzeug.exceptions import HTTPException
@@ -14,10 +14,12 @@ from src.common.logging.logger import DebugLogger
 from src.common.privacy.pii_redactor import get_default_redactor
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService
 from src.common.telemetry import configure_telemetry
+from src.common.realtime import _redis_url
 from src.services.chat.temporal import TemporalAgentLoopClient, temporal_enabled
 from src.common.models.llama_config import LIConfig
 from src.services.rag.orchestrator import get_main_agent
-from config.settings import settings
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
 ORIGINS = settings.system.allowed_origins
 PORT = settings.system.port
@@ -55,7 +57,7 @@ logging.getLogger("gunicorn.access").addFilter(MetricsCheckFilter())
 socketio = SocketIO()
 
 # Initialize DebugLogger
-logger = DebugLogger(user="undefined", class_name="app", main_feature="SYSTEM")
+logger = DebugLogger(user="system", class_name="app", main_feature="SYSTEM")
 disable_external_loggers()
 
 # --- Application Factory Function ---
@@ -100,8 +102,8 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     )
     
     # Set CORS
-    CORS(app, origins=ORIGINS, methods=["GET", "POST", "OPTIONS", "DELETE"])
-    socketio.init_app(app, cors_allowed_origins=ORIGINS)
+    CORS(app, origins=ORIGINS, methods=["GET", "POST", "OPTIONS", "PATCH", "DELETE"])
+    socketio.init_app(app, cors_allowed_origins=ORIGINS, message_queue=_redis_url())
     configure_telemetry(app)
 
     # --- Error Handlers ---
@@ -119,11 +121,7 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
 
     @app.errorhandler(500)
     async def internal_server_error(e):
-        return render_template("500.html"), 500
-
-    @app.errorhandler(404)
-    async def page_not_found(e):
-        return render_template("404.html"), 404
+        return {"error": {"code": 500, "message": "Internal server error."}}, 500
 
     @login_manager.unauthorized_handler
     def unauthorized_handler():

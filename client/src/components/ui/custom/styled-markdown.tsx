@@ -20,6 +20,7 @@ import { visit, SKIP } from "unist-util-visit";
 import { PropsWithChildren } from "react";
 import { TypographyA } from "../typography/a";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../tooltip";
+import { cn } from "@/lib/utils";
 
 // This is a simplified conceptual representation, not directly usable code.
 function remerkHighlight({ highlight }: {
@@ -99,11 +100,51 @@ function remerkHighlight({ highlight }: {
 
 function TableWrapper({ children }: PropsWithChildren) {
   return (
-    <div className="overflow-x-scroll border rounded-md"> 
-      <Table>
+    <div className="my-4 w-full overflow-x-auto rounded-lg border bg-card shadow-sm">
+      <Table className="w-max min-w-full border-separate border-spacing-0">
         {children}
       </Table>
     </div>
+  )
+}
+
+function MarkdownTableHeader(props: React.ComponentProps<typeof TableHeader>) {
+  return <TableHeader {...props} className={cn("[&_tr]:border-b-0", props.className)} />
+}
+
+function MarkdownTableRow(props: React.ComponentProps<typeof TableRow>) {
+  return (
+    <TableRow
+      {...props}
+      className={cn(
+        "border-b border-border/70 odd:bg-background even:bg-muted/30 hover:bg-accent/60",
+        props.className,
+      )}
+    />
+  )
+}
+
+function MarkdownTableHead(props: React.ComponentProps<typeof TableHead>) {
+  return (
+    <TableHead
+      {...props}
+      className={cn(
+        "h-auto whitespace-nowrap border-b border-border bg-muted/70 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground",
+        props.className,
+      )}
+    />
+  )
+}
+
+function MarkdownTableCell(props: React.ComponentProps<typeof TableCell>) {
+  return (
+    <TableCell
+      {...props}
+      className={cn(
+        "whitespace-nowrap border-b border-border/70 px-4 py-3 align-middle leading-6",
+        props.className,
+      )}
+    />
   )
 }
 
@@ -120,32 +161,28 @@ function TableWrapper({ children }: PropsWithChildren) {
  * preserving the legacy zero-overhead path for static markdown
  * (manual page, privacy notice, changelog).
  */
-const CITE_TOKEN_RE = /\[(\d{1,3})\]/g
-
 function wrapInlineCitations(
   source: string,
   knownIds: Set<number>,
+  hideCitations = false,
 ): string {
-  if (knownIds.size === 0) return source
+  if (knownIds.size === 0 && !hideCitations) return source
 
-  // Walk the source detecting code-block / inline-code regions and
-  // replace `[N]` only outside of them.
   let out = ""
   let i = 0
   let inFence = false
   while (i < source.length) {
     if (source.startsWith("```", i)) {
-      const end = source.indexOf("```", i + 3)
-      if (end === -1) {
-        out += source.slice(i)
-        break
-      }
-      out += source.slice(i, end + 3)
-      i = end + 3
+      out += "```"
+      i += 3
       inFence = !inFence
       continue
     }
-    // Inline-code: backticks with non-newline content.
+    if (inFence) {
+      out += source[i]
+      i += 1
+      continue
+    }
     if (source[i] === "`") {
       const end = source.indexOf("`", i + 1)
       if (end !== -1 && source.slice(i + 1, end).indexOf("\n") === -1) {
@@ -154,20 +191,26 @@ function wrapInlineCitations(
         continue
       }
     }
+    if (source[i] === "[") {
+      const citation = /^\[(\d{1,3})\]/.exec(source.slice(i))
+      if (citation) {
+        const id = Number(citation[1])
+        if (hideCitations && (knownIds.size === 0 || knownIds.has(id))) {
+          i += citation[0].length
+          continue
+        }
+        if (knownIds.has(id)) {
+          out += `<cite data-ref="${id}">${citation[0]}</cite>`
+          i += citation[0].length
+          continue
+        }
+      }
+    }
     out += source[i]
     i += 1
   }
 
-  // Now apply citation replacement on the assembled non-code-block
-  // string. Code-block regions are already in `out`; we run the
-  // regex globally here. False positives inside indented blocks are
-  // rare in chat answers and acceptable for the demo path; a stricter
-  // walk lives in 28.C.b if needed.
-  return out.replace(CITE_TOKEN_RE, (match, idStr: string) => {
-    const id = Number(idStr)
-    if (!knownIds.has(id)) return match
-    return `<cite data-ref="${id}">${match}</cite>`
-  })
+  return out
 }
 
 export type CitationReference = {
@@ -175,6 +218,8 @@ export type CitationReference = {
   text?: string | null
   s3_page?: string | null
   chunk_number?: number | null
+  uri?: string | null
+  onClick?: () => void
 }
 
 function CitationToken({
@@ -186,19 +231,37 @@ function CitationToken({
   reference?: CitationReference
   children: React.ReactNode
 }) {
-  if (!reference?.text) {
-    return <span className="text-primary font-medium">{children}</span>
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className="cursor-help rounded bg-primary/10 px-1 text-primary font-medium hover:bg-primary/20"
-          aria-label={`Citation ${refId}`}
+  const className =
+    "rounded bg-primary/10 px-1 font-medium text-primary hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  const target = reference?.onClick
+    ? (
+      <button
+        type="button"
+        className={`${className} cursor-pointer`}
+        onClick={reference.onClick}
+        aria-label={`Open document citation ${refId}`}
+      >
+        {children}
+      </button>
+    )
+    : reference?.uri
+      ? (
+        <a
+          href={reference.uri}
+          target="_blank"
+          rel="noreferrer"
+          className={`${className} cursor-pointer`}
+          aria-label={`Open web citation ${refId} in a new tab`}
         >
           {children}
-        </span>
-      </TooltipTrigger>
+        </a>
+      )
+      : <span className="text-primary font-medium">{children}</span>
+  if (!reference?.text) return target
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{target}</TooltipTrigger>
       <TooltipContent side="top" className="max-w-md text-xs whitespace-pre-line">
         {reference.text}
       </TooltipContent>
@@ -206,9 +269,10 @@ function CitationToken({
   )
 }
 
-export function StyledMarkdown({ children, highlight, references }: {
+export function StyledMarkdown({ children, highlight, references, hideCitations = false }: {
   children: string,
   highlight?: [number, number],
+  hideCitations?: boolean,
   /**
    * Optional citation references for inline `[N]` hover preview
    * (Phase 28.C). When supplied, every `[N]` whose `N` matches a
@@ -223,8 +287,8 @@ export function StyledMarkdown({ children, highlight, references }: {
     for (const r of references) refsById.set(r.reference_id, r)
   }
   const knownIds = new Set(refsById.keys())
-  const transformed = knownIds.size > 0
-    ? wrapInlineCitations(children, knownIds)
+  const transformed = knownIds.size > 0 || hideCitations
+    ? wrapInlineCitations(children, knownIds, hideCitations)
     : children
 
   return (
@@ -245,12 +309,17 @@ export function StyledMarkdown({ children, highlight, references }: {
         ol: TypographyOl,
         a: TypographyA,
         table: TableWrapper,
-        thead: TableHeader,
+        thead: MarkdownTableHeader,
         tbody: TableBody,
         tfoot: TableFooter,
-        tr: TableRow,
-        th: TableHead,
-        td: TableCell,
+        tr: MarkdownTableRow,
+        th: MarkdownTableHead,
+        td: MarkdownTableCell,
+        mark: ({ children }) => (
+          <mark className="rounded-sm bg-primary/20 px-0.5 text-foreground decoration-primary/50 ring-1 ring-inset ring-primary/30">
+            {children}
+          </mark>
+        ),
         // Phase 28.C: render `<cite data-ref="N">[N]</cite>` (injected
         // by `wrapInlineCitations`) as a Tooltip-wrapped span carrying
         // the chunk-text preview. When `references` is empty, the

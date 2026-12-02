@@ -52,13 +52,29 @@ export type DocumentSource = {
   }[]
 }
 
-export type Source = WebSource | DocumentSource
+export type UploadedFileSource = {
+  filename: string
+  type: "provided" | "image"
+  references: {
+    id: string
+    reference_id: number
+    type: "provided" | "image"
+    reference_index: null
+    chunk_number: number
+    s3_bucket: null
+    s3_path: null
+    s3_page: null
+    uri: null
+    text?: string | null
+  }[]
+}
+
+export type Source = WebSource | DocumentSource | UploadedFileSource
 
 //TODO: add other invoke data
 export type Invoke = {
     answer: string
     sources: Source[]
-    recorded_notes: Record<string, string>
     metadata: {
       input_tokens: number
       output_tokens: number

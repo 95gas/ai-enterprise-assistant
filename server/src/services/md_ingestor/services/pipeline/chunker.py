@@ -8,10 +8,8 @@ from copy import deepcopy
 from llama_index.core.schema import BaseNode
 from pathlib import Path
 from llama_index.core.node_parser import SentenceSplitter
-import tiktoken
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.utils import get_tqdm_iterable
 from src.common.models.tokenizer import TokenCounter
@@ -19,9 +17,10 @@ from src.common.document_processing.utils.utils import merge_lists_without_empty
 from src.common.errors import FileProcessingError
 from src.common.document_processing.parser.table import TableHelper
 from src.common.logging.logger import DebugLogger
-from config.settings import settings
+from src.common.privacy.pii_redactor import get_default_redactor, redact_document_chunks
+from config.settings import SettingsManager
+settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers
 STORAGE_PATH = settings.STORAGE_PATH
 CHUNK_SIZE = settings.CHUNK_SIZE
@@ -35,8 +34,8 @@ class FileChunker:
     """
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                 main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  table_manager: TableHelper,
                  logger: DebugLogger = None,
                  ) -> None:
@@ -52,8 +51,10 @@ class FileChunker:
         self.helper_llm = helper_llm
         self.debug_folder = STORAGE_PATH / ".." / "debug"
 
-        self.tokenizer = TokenCounter(provider=MODELS_INFO_DICT["doc_model"]["provider"],
-                                      model_name=MODELS_INFO_DICT["doc_model"]["custom_name"])
+        self.tokenizer = TokenCounter(
+            provider=settings.llm_doc.provider or "openai",
+            model_name=settings.llm_doc.model_name,
+        )
         self.logger.success("Chunker ready.")
 
 
@@ -70,7 +71,8 @@ class FileChunker:
     async def run_chunker(self,
                           md_pages: List[Dict[str, Any]],
                           filename: str,
-                          process_tables: bool) -> Optional[List[Dict[str, Any]]]:
+                          process_tables: bool,
+                          progress_callback=None) -> Optional[List[Dict[str, Any]]]:
         """
         Executes the chunking pipeline on the provided elements.
         :param filename: Name of the file being processed.
@@ -82,16 +84,39 @@ class FileChunker:
         """
         self.logger.info(f"Chunking pipeline started for file: {filename}")
         try:
+            if progress_callback and process_tables:
+                progress_callback("analyzing_tables")
             elements = self.get_elements(md_pages=md_pages, process_tables=process_tables)
+            redactor = get_default_redactor()
+            for element in elements:
+                table_text = element["metadata"].get("markdown_table")
+                if isinstance(table_text, str):
+                    element["metadata"]["markdown_table"] = redactor.redact(table_text)
             if process_tables:
-                elements = await self.descr_tables(elements=elements, filename=filename, max_workers=NUM_WORKERS)
+                elements = await self.descr_tables(
+                    elements=elements,
+                    filename=filename,
+                    max_workers=NUM_WORKERS,
+                    progress_callback=progress_callback,
+                )
+            if progress_callback:
+                progress_callback("chunking")
             elements = self.tokenize(filename, md_pages, elements)
             elements = self.text_merger(elements)
+            elements = redact_document_chunks(elements, redactor)
+            for element in elements:
+                metadata = element["metadata"]
+                metadata["tokens"] = self.tokenizer.count(element["text"])
+                table_text = metadata.get("markdown_table")
+                if isinstance(table_text, str):
+                    metadata["table_tokens"] = self.tokenizer.count(table_text)
+            if progress_callback:
+                progress_callback("chunking", chunks_count=len(elements))
             self.logger.success(f"Chunking pipeline finished for file: {filename}")
             return elements
 
         except Exception as e:
-            raise FileProcessingError(str(e), filename, "ChunkingError")
+            raise FileProcessingError(str(e), filename, "ChunkingError") from e
 
 
     def write_to_file(self,
@@ -126,7 +151,8 @@ class FileChunker:
                      filename: str,
                      header_rows: int = 10,
                      max_token_table: int = 4096,
-                     max_workers: int = 5) -> List[Dict[str, Any]]:
+                     max_workers: int = 5,
+                     progress_callback=None) -> List[Dict[str, Any]]:
         """
         Orchestrates the parallel processing of tables.
         """
@@ -138,6 +164,8 @@ class FileChunker:
 
         sub_table_elements = []
         text_elements, table_elements = self.separate_elements(elements)
+        if table_elements and progress_callback:
+            progress_callback("describing_tables")
         indexed_tables = list(enumerate(table_elements))
 
         # Execute Parallel
@@ -333,7 +361,7 @@ class FileChunker:
                  chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Splits the content of chunks into sentences using SentenceSplitter."""
         sentence_splitter = SentenceSplitter(chunk_size=self.chunk_size,
-                                             tokenizer=tiktoken.encoding_for_model(self.main_llm.model).encode,
+                                             tokenizer=self.tokenizer.get_encoding(),
                                              chunk_overlap=self.chunk_overlap,
                                              include_prev_next_rel=False,
                                              include_metadata=False)

@@ -1,28 +1,16 @@
-import { Model } from "@/lib/types/Model"
+import { ChatModelStatus } from "@/lib/types/ChatModelStatus"
 
-async function getModels(): Promise<Model[]> {
+async function getChatModelStatus(): Promise<ChatModelStatus> {
   const response = await fetch('/api/general/v0/user_token', {
     method: 'GET',
     credentials: 'same-origin'
   })
 
-  const jsonData = await response.json()
-  const models: Model[] = []
-
-  for (const item of jsonData) {
-    for (const model of Object.keys(item)) {
-      for (const provider of Object.keys(item[model])) {
-        models.push({
-          model,
-          provider,
-          ...item[model][provider]
-        })
-      }
-    }
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText}`)
   }
 
-  // TODO: handle errors
-  return models
+  return response.json() as Promise<ChatModelStatus>
 }
 
-export { getModels }
+export { getChatModelStatus }
