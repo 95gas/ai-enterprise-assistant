@@ -1,5 +1,9 @@
 # Backend standardization: FastAPI migration
 
+> **Status:** This document is an implementation migration plan. The primary browser
+> gateway remains Flask/Flask-SocketIO; standalone FastAPI services have also been
+> added. It describes the target migration, not a completed replacement of Flask.
+
 ## Goal
 
 Standardize HTTP APIs on FastAPI while preserving the existing browser
@@ -9,7 +13,7 @@ verified, then remove Flask after no production traffic depends on it.
 
 ## Current state
 
-- `server/app.py` creates the primary Flask application.
+- `server/app.py` creates the primary Flask application. This remains the browser-facing gateway.
 - `server/api/login.py`, `conversation.py`, and `ingest.py` define Flask
   blueprints.
 - Flask-Login and Flask's signed session cookie authenticate the browser.

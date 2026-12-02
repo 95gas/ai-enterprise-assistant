@@ -50,12 +50,12 @@ docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml
 
 ---
 
-## 2. Legacy Elasticsearch to PostgreSQL Migration
+## 2. Legacy Elasticsearch Migration
 
-For deployments upgrading from earlier Elasticsearch-backed versions of the platform, `server/scripts/migrate_elasticsearch_to_postgres.py` provides an automated, idempotent migration utility:
-- Extracts historical users, chat sessions, messages, feedback records, and token usage logs from Elasticsearch (`common/connectors/elastic/`).
-- Transforms and loads records into the normalized PostgreSQL schema (`common/connectors/postgres/models.py`).
-- Verified by `server/tests/test_postgres_migration.py` and `server/tests/test_postgres_repositories.py`.
+Elasticsearch migration support is not currently implemented by a checked-in
+command. The repository retains legacy connector code and migration-related test
+references, but no migration utility should be considered available until the
+missing implementation is restored and verified.
 
 ---
 
@@ -76,7 +76,7 @@ Enable the Compose `observability` profile when `OTEL_ENABLED=true`. If the prof
 
 ```mermaid
 flowchart LR
-    Services["FastAPI Gateway &<br/>Microservices<br/>(common/telemetry.py)"] -->|OTLP gRPC/HTTP| OTel["OpenTelemetry Collector<br/>(otel-collector.yml)"]
+    Services["Flask Gateway &<br/>FastAPI Microservices<br/>(common/telemetry.py)"] -->|OTLP gRPC/HTTP| OTel["OpenTelemetry Collector<br/>(otel-collector.yml)"]
     OTel -->|Metrics| Prom["Prometheus<br/>(prometheus.yml)"]
     OTel -->|Logs| Loki["Loki<br/>(loki.yml)"]
     OTel -->|Traces| Tempo["Tempo<br/>(tempo.yml)"]
@@ -124,7 +124,6 @@ The backend includes a comprehensive **Pytest** suite validating core infrastruc
 | `test_orchestrator.py` | Tests intent routing, specialists, upload extraction, final-answer streaming, and approval-gated code execution. |
 | `test_huggingface_tokenizer.py` | Validates local/HuggingFace tokenizer loading and token counting accuracy. |
 | `test_postgres_repositories.py` | Integration tests for PostgreSQL chat, user, token, and feedback repositories. |
-| `test_postgres_migration.py` | Verifies Elasticsearch-to-PostgreSQL data migration integrity. |
 | `test_temporal_config.py` | Validates Temporal client, task queue, and worker configuration. |
 | `test_telemetry.py` & `test_fastapi_metrics.py` | Verifies OpenTelemetry span emission and Prometheus `/metrics` endpoints. |
 | `test_evaluation_pipeline.py` | Tests the full LLM evaluation pipeline: Ragas metrics, NeMo Evaluator client, benchmark runner, regression detection, storage, and FastAPI evaluation endpoints. |

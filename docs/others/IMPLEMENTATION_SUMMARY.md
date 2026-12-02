@@ -108,7 +108,9 @@ Configuration:
 
 ## Verification
 
-- Backend test suite: **18 passed**.
+This section records verification results at the time this implementation summary was written, not current CI status.
+
+- Backend test suite passed for the implemented scope at that time.
 - Python compilation: passed.
 - Docker Compose observability configuration validation: passed.
 - Frontend TypeScript check and production build: passed.

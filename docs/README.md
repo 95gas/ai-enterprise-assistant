@@ -10,13 +10,13 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 
 | Document | Scope & Audience |
 | :--- | :--- |
-| **[System & Microservices Architecture](SYSTEM_ARCHITECTURE.md)** | High-level topology, service boundaries, data persistence (PostgreSQL, Neo4j, S3, SharePoint), inter-service contracts, and end-to-end request flows. |
-| **[Chat Agent and Tools](MULTI_AGENT_AND_WORKFLOWS.md)** | Intent routing, web/document/file specialists, Markdown generation, citations, and approval-gated isolated code execution. |
-| **[Vector RAG & Document Ingestion Pipeline](HYBRID_RAG_AND_INGESTION.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, vector and full-text retrieval, and metadata filtering. |
-| **[API Reference & Real-Time Streaming](API_AND_REALTIME_SPEC.md)** | Gateway REST APIs (`/login`, `/conversation`, `/ingest`), internal microservice contracts, WebSocket/Socket event protocol, and trace streaming schemas. |
-| **[Security, Privacy & Guardrails](SECURITY_PRIVACY_GUARDRAILS.md)** | Authentication (LDAP + local DB + JWT), NVIDIA NeMo Guardrails integration, automated PII redaction, RBAC document filtering, and secrets management. |
-| **[Frontend & White-Label Architecture](FRONTEND_AND_WHITELABEL.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `askme`, `askme`, `necto`). |
-| **[Deployment, Observability & Testing](DEPLOYMENT_OBSERVABILITY_TESTING.md)** | Docker Compose stack, DB initialization, Elasticsearch-to-PostgreSQL migration, Temporal workers, OpenTelemetry/Prometheus/Loki/Tempo/Grafana dashboards, and Pytest suite. |
+| **[System & Microservices Architecture](system_architecture.md)** | High-level topology, service boundaries, data persistence (PostgreSQL, Neo4j, S3, SharePoint), inter-service contracts, and end-to-end request flows. |
+| **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Intent routing, web/document/file specialists, Markdown generation, citations, and approval-gated isolated code execution. |
+| **[Vector RAG & Document Ingestion Pipeline](hybrid_rag_and_ingestion.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, vector and full-text retrieval, and metadata filtering. |
+| **[API Reference & Real-Time Streaming](api_and_realtime_spec.md)** | Gateway REST APIs (`/login`, `/general/v0/chats`, `/general/v0/docs`), internal microservice contracts, Socket.IO event protocol, and trace streaming schemas. |
+| **[Security, Privacy & Guardrails](security_privacy_guardrails.md)** | Local database authentication, JWT/session management, NVIDIA NeMo Guardrails, automated PII redaction, RBAC document filtering, and secrets management. |
+| **[Frontend & White-Label Architecture](frontend_and_whitelabel.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `askme`, `necto`). |
+| **[Deployment, Observability & Testing](deployment_observability_testing.md)** | Docker Compose stack, DB initialization, Temporal workers, OpenTelemetry/Prometheus/Loki/Tempo/Grafana dashboards, and Pytest suite. |
 
 ---
 
@@ -30,7 +30,7 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
 | **Retrieval & Knowledge** | Hybrid vector/full-text search over Neo4j, UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
-| **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (vector store), Amazon S3 / Object Storage, Microsoft SharePoint, Elasticsearch (legacy migration support) |
+| **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (vector store), S3-compatible SeaweedFS storage, Microsoft SharePoint |
 | **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, optional `rbac.rego` for a remote OPA server), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, JWT Auth |
 | **Observability & Ops** | Docker & Docker Compose, Nginx, OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana |
 
@@ -41,7 +41,7 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 ```text
 ai-enterprise-assistant/
 ├── client/                     # React + TypeScript + Vite SPA frontend
-│   ├── config/                 # Multi-tenant white-label overrides (askme, default, askme, necto)
+│   ├── config/                 # Multi-tenant white-label overrides (default, askme, necto)
 │   ├── public/                 # Static assets (logo.svg, icon.svg)
 │   └── src/
 │       ├── api/                # Typed HTTP clients (apps, chat, document, featureFlags, model, usage)
@@ -76,7 +76,7 @@ ai-enterprise-assistant/
 1. **Configure Environment & Secrets**:
    - Copy `server/config/secrets.env.example` to `server/config/secrets.env` and set database credentials, LLM API keys, JWT secrets, and connector tokens. The same file is used by Docker Compose and local PowerShell-launched services.
 2. **Start Infrastructure & Microservices**:
-   - Launch backing infrastructure (PostgreSQL, Neo4j, S3/MinIO, Temporal, Observability stack) via `docker/docker-compose.yml`.
+   - Launch backing infrastructure (PostgreSQL, Neo4j, SeaweedFS S3, Temporal, the optional Observability stack) via `docker/docker-compose.yml`.
    - On Windows environments, use `start-dev.ps1` to bootstrap local development services, or start individual FastAPI services using `uv run`.
 3. **Initialize Database & Admin User**:
    - Run `docker/server/DB_initialization.py` to create relational tables.

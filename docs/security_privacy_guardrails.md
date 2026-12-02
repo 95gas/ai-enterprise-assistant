@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    Req["Incoming User Request"] --> Auth["Layer 1: Identity & Auth<br/>(JWT + LDAP / DB Hashing)"]
+    Req["Incoming User Request"] --> Auth["Layer 1: Identity & Auth<br/>(Database + Flask Session / JWT)"]
     Auth --> InGuard["Input Guardrails<br/>(NVIDIA NeMo Guardrails)"]
     InGuard --> Agents["Multi-Agent & LLM Execution"]
     Agents --> OutGuard["Output Guardrails<br/>(Hallucination & Policy Check)"]
@@ -22,12 +22,13 @@ flowchart TD
 
 ## 1. Identity & Authentication (`services/authentication/`)
 
-- **Dual-Mode Authentication (`manager.py`)**:
-  - **LDAP / Active Directory (`ldap.py`)**: Authenticates corporate users against enterprise directory servers and maps LDAP security groups to application roles defined in `server/config/users.yaml`.
-  - **Local Database Auth (`database.py` & `hashing.py`)**: Supports standalone deployments with salted, cryptographically strong password hashes (validated by `server/tests/test_authentication_hashing.py`).
-- **Stateless JWT Session Management (`jwt_manager.py`)**:
-  - Issues signed tokens containing `sub` (user ID), `roles`, and expiration claims (`exp`).
-  - Frontend `AuthProvider.tsx` and `ProtectedRoute.tsx` manage token storage, automatic session validation, and route protection.
+- **Local Database Authentication**:
+  - The Flask gateway authenticates users with `AuthService` and stores the authenticated identity in a signed Flask session cookie.
+  - Password verification and user lookup are implemented by `server/src/services/authentication/`.
+  - The standalone Authentication FastAPI service can also verify PostgreSQL users and issue bearer JWTs.
+- **JWT Session Management (`jwt_manager.py`)**:
+  - The standalone service issues signed bearer tokens containing the user identity and configured claims.
+  - Session lifetime and token-expiration settings are configured through the shared application configuration and environment.
 
 ---
 
@@ -76,4 +77,4 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
 
 - **No Hardcoded Secrets**: API keys, database passwords, S3 secret keys, Neo4j credentials, and JWT signing secrets are loaded from the shared, git-ignored `server/config/secrets.env` or container environment variables.
 - **Service Account Credentials**: External cloud credentials (such as `server/config/google_credentials.json`) are isolated in `server/config/` and excluded from container build contexts via `.dockerignore`.
-- **In-App Privacy Documentation**: Localized GDPR/data-privacy notices are bundled directly in the client (`client/src/docs/privacy.en.md`, `privacy.it.md`, `privacy.zh.md`) and accessible via `/privacy` (`PrivacyPage.tsx`).
+- **In-App Privacy Documentation**: English and Italian GDPR/data-privacy notices are bundled directly in the client (`client/src/docs/privacy.en.md`, `privacy.it.md`) and accessible via `/privacy` (`PrivacyPage.tsx`).

@@ -71,9 +71,10 @@ The client supports full multi-language localization configured in `client/lingu
   - `it` — Italian (`client/src/locales/it/messages.po`)
   - `zh` — Chinese (`client/src/locales/zh/messages.po`)
 - **Localized In-App Documentation (`client/src/docs/`)**:
-  - User Manuals: `manual.en.md`, `manual.it.md`, `manual.zh.md` (`ManualPage.tsx`)
-  - Changelogs: `changelog.en.md`, `changelog.it.md`, `changelog.zh.md` (`ChangelogsPage.tsx`)
-  - Privacy Policies: `privacy.en.md`, `privacy.it.md`, `privacy.zh.md` (`PrivacyPage.tsx`)
+  - User Manuals: `manual.en.md`, `manual.it.md` (`ManualPage.tsx`)
+  - Changelogs: `changelog.en.md`, `changelog.it.md` (`ChangelogsPage.tsx`)
+  - Privacy Policies: `privacy.en.md`, `privacy.it.md` (`PrivacyPage.tsx`)
+  - The `zh` locale is supplied by Lingui translation catalogs; it does not currently have separate Markdown copies of these pages.
 
 ---
 
@@ -84,7 +85,6 @@ The client supports full multi-language localization configured in `client/lingu
 | Tenant Profile | Directory | Customizations Included |
 | :--- | :--- | :--- |
 | **Default** | `client/config/default/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
-| **AskMe** | `client/config/askme/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 | **AskMe** | `client/config/askme/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 | **Necto** | `client/config/necto/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 

@@ -14,13 +14,13 @@ flowchart TB
     end
 
     subgraph GatewayLayer["API Gateway (server/app.py)"]
-        GW["FastAPI Gateway<br/>/login | /conversation | /ingest"]
-        WS["WebSocket / Socket Streamer"]
+        GW["Flask Gateway<br/>/login | /conversation | /ingest"]
+        WS["Socket.IO Streamer"]
         GR["NeMo Guardrails & PII Redactor"]
     end
 
     subgraph Microservices["Backend Microservices (server/src/services/)"]
-        Auth["Authentication Service<br/>(JWT / LDAP / DB)"]
+        Auth["Authentication Service<br/>(DB + Flask Session / JWT)"]
         Chat["Chat Service<br/>(Single Tool-Using Agent)"]
         RAG["Hybrid RAG Service<br/>(Vector + Graph + Reranker)"]
         MDMaker["MD Maker Service<br/>(PDF / Office / VLM Parser)"]
@@ -90,7 +90,6 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
 ### 2. Authentication Service (`server/src/services/authentication/`)
 - **Role**: Identity verification, directory federation, and token lifecycle management.
 - **Key Modules**:
-  - `ldap.py`: Enterprise Active Directory / LDAP bind and group lookup.
   - `database.py` & `hashing.py`: Local PostgreSQL credential storage with salted cryptographic password hashing.
   - `jwt_manager.py`: Issuance, verification, and expiration handling of stateless JSON Web Tokens (JWT).
   - `client.py`: Typed internal HTTP client used by the Gateway and sibling services to validate tokens.
@@ -147,7 +146,6 @@ To prevent code duplication and enforce backend standardization (see `BACKEND_ST
   - `neo4j/manager.py`: Connection pooling and Cypher query execution.
   - `s3/manager.py`: Bucket operations for raw uploads and parsed Markdown files.
   - `sharepoint/manager.py`: Microsoft Graph / SharePoint document library synchronization.
-  - `elastic/`: Legacy Elasticsearch connectors retained for migration compatibility (`scripts/migrate_elasticsearch_to_postgres.py`).
 - **LLM & Model Management (`common/llm/` & `common/models/`)**:
   - `llm/manager.py`: Provider-agnostic chat/completion interface configured via `server/config/models.yaml`.
   - `models/manager.py`, `tokenizer.py`: PydanticAI model setup, provider embeddings, and token counting.

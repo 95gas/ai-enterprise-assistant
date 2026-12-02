@@ -1,46 +1,37 @@
 # API Reference & Real-Time Streaming Protocol
 
-The external REST surface is exposed by the FastAPI Gateway (`server/app.py`) through three primary API modules located in `server/api/`: `login.py`, `conversation.py`, and `ingest.py`. Real-time token streaming and multi-agent trace updates are delivered over WebSockets.
+The browser-facing REST surface is exposed by the Flask gateway (`server/app.py`) through three API modules in `server/api/`: `login.py`, `conversation.py`, and `ingest.py`. Real-time token streaming and multi-agent trace updates are delivered over Socket.IO. Standalone FastAPI applications also expose internal authentication, chat, RAG, and evaluation services.
 
 ---
 
 ## Authentication & Authorization Headers
 
-All endpoints except `/login` require a valid Bearer JWT issued by the Authentication Service (`server/src/services/authentication/`):
-
-```http
-Authorization: Bearer <access_token>
-Content-Type: application/json
-```
+The Flask gateway uses a signed, server-managed session cookie and Flask-Login. API routes must be called with that session cookie. The standalone Authentication FastAPI service at `/login`, `/me`, `/verify`, and `/authorize` uses Bearer JWT authentication instead.
 
 ---
 
 ## 1. Authentication API (`server/api/login.py`)
 
 ### `POST /login`
-Authenticates a user against either the local PostgreSQL user store or enterprise LDAP (`services/authentication/ldap.py`) and returns a signed JWT.
+Authenticates a user against the local PostgreSQL user store and creates a Flask session.
 
 - **Request Body**:
   ```json
   {
-    "username": "j.doe",
+    "email": "j.doe@enterprise.com",
     "password": "••••••••••••"
   }
   ```
 - **Response (`200 OK`)**:
   ```json
   {
-    "access_token": "eyJhbGciOiJIUzI1NiIs...",
-    "token_type": "bearer",
-    "user": {
       "id": "usr_98a7bc12",
-      "username": "j.doe",
       "email": "j.doe@enterprise.com",
-      "roles": ["user", "analyst"]
-    }
+      "name": "J. Doe",
+      "groups": ["document-search-enabled"]
   }
   ```
-- **Error Responses**: `401 Unauthorized` (invalid credentials), `403 Forbidden` (disabled account), `502 Bad Gateway` (LDAP upstream unreachable).
+  - **Error Responses**: `400 Bad Request` (missing fields or already authenticated), `401 Unauthorized` (invalid credentials), `403 Forbidden` (disabled account).
 
 ---
 
@@ -48,55 +39,21 @@ Authenticates a user against either the local PostgreSQL user store or enterpris
 
 Manages chat sessions, message turns, document scoping, user feedback, and token usage analytics.
 
-### `GET /conversations`
-Lists all conversations owned by the authenticated user (`common/connectors/postgres/chat.py`).
+The checked-in routes use `/general/v0/chats` as the conversation namespace:
 
-### `POST /conversations`
-Creates a new conversation session with optional initial document attachments and workflow configuration.
-- **Request Body**:
-  ```json
-  {
-    "title": "Q3 Gearbox Maintenance Analysis",
-    "model": "gpt-4o",
-    "document_ids": ["doc_101", "doc_102"],
-    "workflow": "focus"
-  }
-  ```
+- `GET /general/v0/chats` — lists chats owned by the authenticated user.
+- `POST /general/v0/chats` — creates a chat; the payload commonly contains `chat_name`.
+- `GET /general/v0/chats/{chat_id}` — retrieves a chat and its persisted messages.
+- `PATCH /general/v0/chats/{chat_id}` — updates `chat_name` and/or the conversation array.
+- `DELETE /general/v0/chats/{chat_id}` — deletes a chat owned by the authenticated user.
+- `POST /general/v0/chats/{chat_id}/invoke` — runs chat orchestration for the submitted prompt and streams progress over Socket.IO.
+- `POST /general/v0/chats/{chat_id}/cancel` — cancels an active response for that chat.
+- `POST /general/v0/chats/{chat_id}/feedback` — stores feedback for a chat.
+- `POST /general/v0/chats/{chat_id}/approvals/{approval_id}` — approves or rejects the exact code-execution request identified by the approval ID.
+- `GET /general/v0/chats/{chat_id}/files/{filename}` — downloads a generated Markdown file owned by that chat.
+- `GET /general/v0/user_token` — returns the authenticated user's model/token status.
 
-### `GET /conversations/{chat_id}`
-Retrieves full message history, attached documents, persisted agent execution traces, and token usage metadata for a specific chat.
-
-### `POST /conversations/{chat_id}/messages`
-Submits a user prompt to `QAManager` (`services/chat/qa_manager.py`).
-- **Request Body**:
-  ```json
-  {
-    "content": "Compare the torque specifications across the attached manuals and flag anomalies.",
-    "document_ids": ["doc_101", "doc_102"],
-    "stream": true
-  }
-  ```
-- **Behavior**:
-  - Runs input through `pii_redactor.py` and `nemo_guardrails.py` (including prompt-injection screening).
-  - Enforces OPA RBAC (`services/authentication/opa.py`) on chat, ingestion, and HITL endpoints.
-  - Triggers multi-agent execution (`pydantic_ai` `Agent` orchestration) with HITL gates on write tools (`/hitl/pending`, `/hitl/{approval_id}/approve`, `/hitl/{approval_id}/reject`).
-  - Streams incremental tokens and `AgentAction` events over the active WebSocket connection (or returns the full JSON payload if `stream: false`).
-
-### `DELETE /conversations/{chat_id}`
-Deletes a conversation and its associated message history.
-
-### `POST /conversations/{chat_id}/messages/{message_id}/feedback`
-Submits user thumbs-up/thumbs-down ratings and qualitative comments (`common/connectors/postgres/feedback.py`, wired to `ChatFeedbackDialog.tsx`).
-- **Request Body**:
-  ```json
-  {
-    "rating": "positive",
-    "comment": "Accurate citations from Section 4.2."
-  }
-  ```
-
-### `GET /usage`
-Returns historical and forecasted token consumption (`client/src/api/usage.ts` & `client/src/lib/tokens/forecast.ts`) backed by `common/connectors/postgres/token.py`.
+The invoke route runs input through PII and guardrail handling, applies OPA authorization to tool actions, executes specialists through `pydantic_ai`, and streams moderated answer prefixes plus `AgentAction` progress frames over Socket.IO.
 
 ---
 

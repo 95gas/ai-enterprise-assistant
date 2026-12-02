@@ -13,8 +13,8 @@
 - **Hybrid Vector Retrieval**: Combines semantic vector similarity and full-text search over the Neo4j-backed vector index, with pre-retrieval RBAC/metadata filtering.
 - **Two-Stage Multimodal Ingestion (`md_maker` + `md_ingestor`)**: Parses PDFs, Office suites (`.docx`, `.pptx`, `.xlsx`), and SharePoint repositories into structured Markdown enriched with VLM/LLM image, slide, and table descriptions before indexing chunks and embeddings into the vector store.
 - **Durable Workflow Execution**: Powered by **Temporal** to handle long-running ingestion pipelines, SharePoint syncs, and deep multi-agent research without HTTP timeouts or state loss.
-- **Enterprise Security, Privacy & Guardrails**: Supports LDAP/Active Directory and local JWT authentication, automated PII redaction (`pii_redactor`), programmable **NVIDIA NeMo Guardrails**, and document-level RBAC isolation.
-- **White-Label & Localized Web Client**: React + TypeScript + Tailwind/Shadcn SPA featuring live agent trace inspection, built-in PDF viewing, token usage forecasting, multi-language support (`en`, `it`, `zh` via Lingui), and white-label tenant builds (`default`, `askme`, `askme`, `necto`).
+- **Enterprise Security, Privacy & Guardrails**: Uses local database authentication and signed JWT sessions, automated PII redaction (`pii_redactor`), programmable **NVIDIA NeMo Guardrails**, and document-level RBAC isolation.
+- **White-Label & Localized Web Client**: React + TypeScript + Tailwind/Shadcn SPA featuring live agent trace inspection, built-in PDF viewing, token usage forecasting, multi-language support (`en`, `it`, `zh` via Lingui), and white-label tenant builds (`default`, `askme`, `necto`).
 - **Full-Stack Observability**: End-to-end OpenTelemetry instrumentation feeding Prometheus, Loki, Tempo, and pre-provisioned Grafana dashboards.
 
 ---
@@ -23,10 +23,10 @@
 
 ```mermaid
 flowchart TB
-    Client["React + TypeScript SPA<br/>(client/)"] --> Gateway["FastAPI Gateway & WebSockets<br/>(server/app.py)"]
+    Client["React + TypeScript SPA<br/>(client/)"] --> Gateway["Flask Gateway + Socket.IO<br/>(server/app.py)"]
     Gateway --> Guardrails["PII Redactor & NeMo Guardrails"]
 
-    Guardrails --> Auth["Authentication Service<br/>(LDAP / DB / JWT)"]
+    Guardrails --> Auth["Authentication Service<br/>(Database / JWT)"]
     Guardrails --> Chat["Chat & Multi-Agent Service<br/>(7 Agents / Workflows / MCP)"]
     Guardrails --> MDMaker["MD Maker Service<br/>(PDF / Office / VLM Parser)"]
 
@@ -48,7 +48,7 @@ flowchart TB
 ```text
 ai-enterprise-assistant/
 ├── client/                     # React + TypeScript + Vite SPA frontend
-│   ├── config/                 # White-label tenant configurations (default, askme, askme, necto)
+│   ├── config/                 # White-label tenant configurations (default, askme, necto)
 │   └── src/                    # Components, API clients, Lingui locales (en/it/zh), routes
 ├── docker/                     # Dockerfiles, docker-compose.yml & observability stack
 │   └── observability/          # OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana
@@ -126,7 +126,7 @@ Use this single file for local application runs and Docker Compose:
 - **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the configured chat and embedding models), OpenAI, Azure OpenAI, or self-hosted vLLM endpoints.
 - **Relational & Graph Databases**: PostgreSQL connection credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and Neo4j credentials (`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`). For the local Neo4j Community container, use the default database name `neo4j`, the required admin username `neo4j`, and a password of at least 8 characters. If the Neo4j data volume has already been initialized, configure the credentials already stored in that database; changing `NEO4J_AUTH` does not reset them.
 - **Object Storage & SharePoint**: SeaweedFS / S3 credentials (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) and optional Microsoft SharePoint / Graph API credentials (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`, `SHAREPOINT_SITE_URL`).
-- **Authentication & LDAP**: `JWT_SECRET`, token expiration TTL, and optional enterprise LDAP bind settings (`LDAP_SERVER_URI`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN`).
+- **Authentication**: `JWT_SECRET`, token expiration TTL, PostgreSQL user credentials, and local password-hashing settings.
 - **Temporal & Observability**: Temporal server address/namespace (`TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`) and OpenTelemetry toggles (`OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
 
 ### 2. Backend Service Configurations (`server/config/`)
@@ -144,7 +144,7 @@ configuration directly:
 | **`evaluation.yaml`** | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
 
 ### 3. Frontend & White-Label Configuration (`client/config/`)
-The React client supports multi-tenant white-labeling via profile folders under `client/config/` (`default`, `askme`, `askme`, `necto`):
+The React client supports multi-tenant white-labeling via profile folders under `client/config/` (`default`, `askme`, `necto`):
 - **`client/config/<tenant>/.env`**: Configure `VITE_API_BASE_URL`, WebSocket endpoint, default UI language (`en`, `it`, `zh`), and tenant display metadata.
 - **`client/config/<tenant>/src/index.css`**: Customize CSS color tokens, typography, and brand theme variables.
 - **`client/config/<tenant>/public/{logo.svg,icon.svg}`**: Replace brand logos and browser favicons.
@@ -317,6 +317,6 @@ For deep dives into system internals, API contracts, and operational runbooks, e
 - **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — intent routing, chat specialists, upload limits, citations, and safe code-execution approvals.
 - **[Vector RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — `md_maker`, `md_ingestor`, multimodal enrichment, vector and full-text retrieval.
 - **[API Reference & Real-Time Streaming](docs/api_and_realtime_spec.md)** — Gateway REST endpoints and WebSocket event schemas.
-- **[Security, Privacy & Guardrails](docs/security_privacy_guardrails.md)** — LDAP/JWT auth, PII redaction, NeMo Guardrails, and document-level RBAC.
+- **[Security, Privacy & Guardrails](docs/security_privacy_guardrails.md)** — Database/JWT auth, PII redaction, NeMo Guardrails, and document-level RBAC.
 - **[Frontend & White-Label Architecture](docs/frontend_and_whitelabel.md)** — React SPA architecture, Lingui i18n, and multi-tenant branding.
-- **[Deployment, Observability & Testing](docs/deployment_observability_testing.md)** — Production deployment, ES-to-Postgres migration, Grafana dashboards, and Pytest coverage.
+- **[Deployment, Observability & Testing](docs/deployment_observability_testing.md)** — Production deployment, Grafana dashboards, and Pytest coverage.
