@@ -50,6 +50,7 @@ function ChatPage() {
   
   const [latestAssistantMessage, setLatestAssistantMessage] = useState<string | undefined>()
   const [latestUserMessage, setLatestUserMessage] = useState<string | undefined>()
+  const [latestUserTimestamp, setLatestUserTimestamp] = useState<string | undefined>()
   const [hideStreamingCitations, setHideStreamingCitations] = useState(false)
   // Phase 44 — per-turn agent-action chip frames (UC-23). Append-only;
   // the AgentActionRow collapses correlated start/complete pairs by id.
@@ -83,6 +84,7 @@ function ChatPage() {
     setLoading(false)
     setLatestAssistantMessage(undefined)
     setLatestUserMessage(undefined)
+    setLatestUserTimestamp(undefined)
 
     data.chatWithMessages.then(c => {
       setMessages(c.messages)
@@ -163,6 +165,7 @@ function ChatPage() {
           {
             role: MessageRole.Assistant,
             content: res.answer,
+            timestamp: new Date().toISOString(),
             sources: res.sources,
             metadata: {
               ...res.metadata,
@@ -174,6 +177,7 @@ function ChatPage() {
         setMessages(updatedMessages)
         setLatestAssistantMessage(undefined)
         setLatestUserMessage(undefined)
+        setLatestUserTimestamp(undefined)
         // Phase 44 round-3 (EW-44.6) — clear the in-flight chip-row
         // when the closing envelope lands. The chip-row's job is to
         // narrate the agent's work DURING the stream; once the
@@ -241,13 +245,15 @@ function ChatPage() {
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
+    const timestamp = new Date().toISOString()
+    setLatestUserTimestamp(timestamp)
     setLatestAssistantMessage("")
     setAgentActions([])
     setMessage("")
 
     const oldMessages = messages
 
-    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion}, workflow)
+    callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}, workflow)
     setUploadedFiles([])
     setWorkspaceFiles({})
   }
@@ -285,7 +291,7 @@ function ChatPage() {
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage}} />}
+            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
             {(loading || latestAssistantMessage !== undefined) && (
               <AssistantMessageComponent
                 text={latestAssistantMessage ?? ""}

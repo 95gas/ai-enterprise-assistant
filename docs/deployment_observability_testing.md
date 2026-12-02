@@ -84,12 +84,24 @@ flowchart LR
 ```
 
 ### Pre-Provisioned Grafana Dashboards (`docker/observability/grafana/dashboards/`)
-1. **`ask-microservices.json` — Microservices Health & Latency**:
+1. **`ask-overview.json` — Application Overview**:
+   - Chat request and error rates, LLM token totals and rates, chat and RAG latency, HTTP traffic and p95 latency by service, 5xx errors, healthy scrape targets, and application logs.
+2. **`ask-microservices.json` — Microservices Health & Latency**:
    - Request throughput (RPS), HTTP status distributions, p50/p95/p99 latencies across Gateway, Auth, Chat, RAG, MD Maker, and MD Ingestor.
-2. **`ask-runtime.json` — Runtime & Agent Execution**:
+3. **`ask-runtime.json` — Runtime & Agent Execution**:
    - Distributed trace waterfalls from Tempo showing time spent in Guardrails, VectorRAG, GraphRAG, reranking, and the chat agent/code runner.
-3. **`ask-token-usage.json` — LLM Token & Cost Analytics**:
+4. **`ask-token-usage.json` — LLM Token & Cost Analytics**:
    - Prompt vs. completion token rates by model, agent, and user/tenant, supporting capacity planning and cost attribution.
+
+To start the application with observability, set `OTEL_ENABLED=true` in `server/config/secrets.env` and run this from the repository root:
+
+```bash
+docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
+```
+
+If using the low-memory override, add `-f docker/docker-compose.lowmem.yml` before `--profile observability`. Keep `OTEL_ENABLED=false` when the profile is off to avoid exporter retries. Standalone services expose `/metrics` for Prometheus scraping; enabling OpenTelemetry additionally sends chat/token metrics, logs, and traces through the collector.
+
+Dashboards are provisioned automatically by Grafana from this directory. Open `http://localhost:${GRAFANA_PORT:-3000}` and select **AskMe Overview** in the **AskMe** folder. Local default credentials are `demo` / `demo`; deployments can override them with `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`.
 
 ---
 

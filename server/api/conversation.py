@@ -600,6 +600,9 @@ async def _handle_chat_interaction(chat_id: str,
         model_manager = ModelManager()
         model_manager.config_log(current_user.email)
         model_config = settings.llm_chat
+        provider = model_config.provider
+        if not provider and ":" in model_config.model_name:
+            provider = model_config.model_name.split(":", 1)[0]
         _validate_user_access(current_user=current_user)
 
         doc_search_allowed = (

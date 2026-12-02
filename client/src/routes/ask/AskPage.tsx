@@ -69,6 +69,7 @@ function AskPage() {
 
   const [latestAssistantMessage, setLatestAssistantMessage] = useState<string | undefined>()
   const [latestUserMessage, setLatestUserMessage] = useState<string | undefined>()
+  const [latestUserTimestamp, setLatestUserTimestamp] = useState<string | undefined>()
   const [hideStreamingCitations, setHideStreamingCitations] = useState(false)
   // Phase 44 / UC-23 — in-flight agent-action chip frames. Same pattern
   // as `ChatPage.tsx`: the chat-{id} listener dispatches by payload
@@ -177,6 +178,7 @@ function AskPage() {
             {
               role: MessageRole.Assistant,
               content: res.answer,
+              timestamp: new Date().toISOString(),
               sources: res.sources,
               metadata: {
                 ...res.metadata,
@@ -188,6 +190,7 @@ function AskPage() {
           setMessages(updatedMessages)
           setLatestAssistantMessage(undefined)
           setLatestUserMessage(undefined)
+          setLatestUserTimestamp(undefined)
           setAgentActions([])
           setTimeout(() => revalidator.revalidate(), 3000)
 
@@ -257,6 +260,8 @@ function AskPage() {
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
+    const timestamp = new Date().toISOString()
+    setLatestUserTimestamp(timestamp)
     setLatestAssistantMessage("")
     setAgentActions([])
     setMessage("")
@@ -264,7 +269,7 @@ function AskPage() {
     const oldMessages = messages
     setUploadedFiles([])
     setWorkspaceFiles({})
-    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion}, workflow)
+    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}, workflow)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -291,7 +296,7 @@ function AskPage() {
               <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage}} />}
+                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
                 {(loading || latestAssistantMessage !== undefined) && (
                   <AssistantMessageComponent
                     text={latestAssistantMessage ?? ""}

@@ -5,7 +5,7 @@ import { MutableRefObject, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
+import { Brain, Clock3, Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
@@ -18,6 +18,28 @@ import { getChatFile, getChatFileDownloadUrl } from "@/api/chat";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+function MessageTimestamp({ timestamp }: { timestamp?: string }) {
+  if (!timestamp) return null
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return null
+
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date)
+
+  return (
+    <time
+      dateTime={timestamp}
+      title={formatted}
+      aria-label={t`Message sent ${formatted}`}
+      className="inline-flex h-8 w-8 cursor-help items-center justify-center"
+    >
+      <Clock3 className="h-4 w-4" aria-hidden />
+    </time>
+  )
+}
+
 function UserMessageComponent({ message }: { message: UserMessage }) {
   return (
     <div className="group/message w-full flex space-x-2">
@@ -29,6 +51,7 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
           {message.content}
         </Card>
         <div className="flex w-full items-center justify-end text-sm text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+          <MessageTimestamp timestamp={message.timestamp} />
           <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
             copy(message.content)
             toast.info(t`Message copied to clipboard`)
@@ -267,6 +290,7 @@ function AssistantMessageComponent(props: {
                 >
                   <Copy className="size-4" aria-hidden />
                 </Button>
+                <MessageTimestamp timestamp={msg.timestamp} />
               </div>
             )
           })()}

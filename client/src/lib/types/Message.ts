@@ -83,6 +83,7 @@ export function workflowToMode(workflow: Workflow): MessageMode {
 export type UserMessage = {
   role: MessageRole.User
   content: string
+  timestamp?: string
   llm_model: string,
   provider: string,
   mode: MessageMode,
@@ -124,6 +125,7 @@ export type PersistedAgentActionFrame = {
 export type AssistantMessage = {
   role: MessageRole.Assistant
   content: string
+  timestamp?: string
   sources?: Source[]
   metadata: {
     input_tokens: number
