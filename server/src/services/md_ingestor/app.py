@@ -11,7 +11,6 @@ from src.common.microservices.schemas import TaskSubmission
 from src.common.connectors.s3.manager import S3DBManager
 from src.services.authentication.jwt_manager import jwt_manager
 from src.common.microservices.base import Microservice
-from src.common.models.llama_config import LIConfig
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
@@ -28,12 +27,9 @@ class MdIngestor(Microservice[InputData, OutputData]):
     def __init__(self):
         super().__init__(input_model=InputData, output_model=OutputData)
 
-        # Config Llama Index
         self.logger = DebugLogger(class_name=self.__class__.__name__,
                                   main_feature="DOC",
                                   user="system")
-        self.logger.info("Configuring LlamaIndex...")
-        LIConfig()
 
         self.logger.info("Initializing DocIngestor...")
         try:

@@ -1,0 +1,33 @@
+# 🚀 Project Task Roadmap & Backlog
+
+---
+
+## 📌 General Tasks & Refactoring
+
+| Status | Task | Description / Notes |
+| :--- | :--- | :--- |
+| `[DONE]` | **Centralize Guardrail Config** | Sort out config by consolidating all guardrail settings into a single dedicated file. |
+| `[DONE]` | **Unify Framework to PydanticAI** | Remove LlamaIndex framework and `llm_chat`; unified the framework and converted everything to PydanticAI. |
+| `[DONE]` | **Set `llm_chat_name`** | Configure and define the `llm_chat_name` identifier. |
+| `[DONE]` | **Remove Knowledge Graph** | Simplified architecture by removing the knowledge graph; relying exclusively on the vector store here. |
+| `[ ]` | **Add Identity to the LLM** | Establish and configure a clear system identity/persona for the LLM. |
+| `[ ]` | **Add Descriptions to All Functions** | Add clear docstrings/descriptions to all functions to support PydanticAI tool schemas and maintainability. |
+| `[ ]` | **Rewrite Using PEP** | Refactor and format the codebase to strictly follow Python Enhancement Proposals (e.g., PEP 8 style, PEP 484 type hints). |
+| `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
+
+---
+
+## 📝 Changelog & Architectural Decisions
+
+* **Framework Unification:** Dropped LlamaIndex and `llm_chat` in favor of a single, unified **PydanticAI** implementation.
+* **Storage Simplification:** Removed the Knowledge Graph layer; vector store is now the sole retrieval backend.
+* **Configuration:** Guardrails are now isolated in a single configuration file rather than scattered across modules.
+
+---
+
+## 🔍 Key Insights & Learnings
+
+| Topic | Insight / Takeaway |
+| :--- | :--- |
+| **Function Descriptions** | With PydanticAI, clear function docstrings and type hints directly act as the tool schema and instructions for the LLM. |
+| **Framework Consolidation** | Removing overlapping abstractions (`LlamaIndex` + `llm_chat`) reduces dependency overhead and simplifies agent debugging. |

@@ -5,13 +5,8 @@ import time
 import json
 import asyncio
 from copy import deepcopy
-from llama_index.core.schema import BaseNode
 from pathlib import Path
-from llama_index.core.node_parser import SentenceSplitter
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.openai import OpenAI
-from llama_index.llms.google_genai import GoogleGenAI
-from llama_index.core.utils import get_tqdm_iterable
+from src.knowledge.nodes import BaseNode
 from src.common.models.tokenizer import TokenCounter
 from src.common.document_processing.utils.utils import merge_lists_without_empty
 from src.common.errors import FileProcessingError
@@ -34,7 +29,7 @@ class FileChunker:
     """
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 main_llm: Any,
                  table_manager: TableHelper,
                  logger: DebugLogger = None,
                  ) -> None:
@@ -247,11 +242,7 @@ class FileChunker:
         all_processed_elements = []
 
         # Progress bar for page processing
-        md_pages_queue: Iterable[int] = get_tqdm_iterable(
-            range(len(md_pages)), True, "Chunking markdown..."
-        )
-
-        for index in md_pages_queue:
+        for index in range(len(md_pages)):
             doc = md_pages[index]
             page_content = doc.get("page_content", "")
             # Deepcopy base metadata once per page to avoid mutating the original input
@@ -358,12 +349,6 @@ class FileChunker:
                  md_pages: List[Dict[str, Any]],
                  chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Splits the content of chunks into sentences using SentenceSplitter."""
-        sentence_splitter = SentenceSplitter(chunk_size=self.chunk_size,
-                                             tokenizer=self.tokenizer.get_encoding(),
-                                             chunk_overlap=self.chunk_overlap,
-                                             include_prev_next_rel=False,
-                                             include_metadata=False)
-
         new_chunks = []
         for chunk in chunks:
             raw_text = chunk.get("text", "").strip()
@@ -371,7 +356,7 @@ class FileChunker:
                 raise FileProcessingError("Cannot split no text elements!", filename, "ChunkingError")
 
             # Split the content into sentences
-            sentences = sentence_splitter.split_text(raw_text)
+            sentences = self._split_text(raw_text)
 
             # Create a new chunk for each sentence
             for sentence in sentences:
@@ -398,6 +383,28 @@ class FileChunker:
             final_chunks.append(chunk_data)
 
         return final_chunks
+
+    def _split_text(self, text: str) -> List[str]:
+        token_ids = self.tokenizer.get_encoding()(text)
+        if not token_ids:
+            return []
+        chunks = []
+        start = 0
+        while start < len(token_ids):
+            end = min(start + self.chunk_size, len(token_ids))
+            candidate = token_ids[start:end]
+            encoding = self.tokenizer.get_encoding()
+            decoder = getattr(getattr(encoding, "__self__", None), "decode", None)
+            if decoder:
+                chunks.append(decoder(candidate))
+            else:
+                # Remote tokenizers expose counts rather than reversible token IDs.
+                chunks.append(text[max(0, round(start / len(token_ids) * len(text))):
+                                   round(end / len(token_ids) * len(text))])
+            if end == len(token_ids):
+                break
+            start = max(end - self.chunk_overlap, start + 1)
+        return chunks
 
 
     def text_merger(self, chunks: List[Dict[str, Any]], token_limit: int = 256) -> List[Dict[str, Any]]:

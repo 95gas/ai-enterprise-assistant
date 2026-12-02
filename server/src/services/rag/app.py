@@ -36,7 +36,6 @@ from fastapi.encoders import jsonable_encoder
 # Project imports
 # ---------------------------------------------------------------------------
 from src.common.logging.logger import DebugLogger
-from src.common.models.llama_config import LIConfig
 from src.common.utils.validator import FileManager
 from src.common.schema.documents import DocumentToProcess, ProcessingConfig
 from src.common.realtime import emit_document_progress
@@ -106,7 +105,6 @@ def convert_paths(obj):
 async def lifespan(app: FastAPI):
     global main_agent, temporal_client
     logger.info("RAG Service starting – initializing core components...")
-    LIConfig()
     main_agent = get_main_agent()
     temporal_client = TemporalMicroserviceClient()
     logger.success("RAG Service ready.")

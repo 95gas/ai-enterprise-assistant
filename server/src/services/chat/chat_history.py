@@ -1,7 +1,6 @@
 from typing import Dict, Any, List, Optional
 
-from llama_index.core.prompts import MessageRole
-from llama_index.core.base.llms.types import ChatMessage
+from src.common.models.messages import ChatMessage, MessageRole
 
 from src.common.models.tokenizer import TokenCounter
 from src.common.logging.logger import DebugLogger

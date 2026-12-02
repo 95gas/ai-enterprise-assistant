@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
-from llama_index.core.prompts import RichPromptTemplate
 from typing import Optional, Union
 from pathlib import Path
+from src.common.prompt_template import PromptTemplate
 from src.common.logging.logger import DebugLogger
 
 
@@ -52,10 +52,10 @@ class PromptManager:
             return self.user
         return None
 
-    def get_prompt(self, prompt_name: str, **kwargs) -> RichPromptTemplate:
+    def get_prompt(self, prompt_name: str, **kwargs) -> PromptTemplate:
         try:
             prompt_md = self._fetch_prompt(prompt_name=prompt_name.lower())
-            prompt_tmpl = RichPromptTemplate(prompt_md)
+            prompt_tmpl = PromptTemplate(prompt_md)
             prompt_tmpl.metadata["prompt_name"] = prompt_name.upper()
             if kwargs:
                 params = {k: str(v) for k, v in kwargs.items()}

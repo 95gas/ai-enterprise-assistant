@@ -1,8 +1,5 @@
 from typing import AsyncGenerator, Dict, Optional, Union, Any, List
-from llama_index.core.postprocessor import SimilarityPostprocessor
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.google_genai import GoogleGenAI
-from llama_index.llms.openai import OpenAI
+from src.knowledge.nodes import SimilarityPostprocessor
 
 from src.services.chat.workflows.base import BaseWorkflow, StreamingEvent
 from src.services.chat.schema import AgentProgress, Metadata, Response
@@ -33,7 +30,7 @@ class QAManager:
 
 
     def get_retriever(self,
-                      llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                      llm: Any,
                       groups: Optional[list[str]] = None,
                       ) -> CustomRetriever:
         """Set up the retriever, restricting results to the user's groups."""
@@ -49,7 +46,7 @@ class QAManager:
     
 
     async def invoke(self,
-                     llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                     llm: Any,
                      req_info: Dict[str, Any]
                      ) -> AsyncGenerator[str, Response]:
         """

@@ -11,7 +11,7 @@ import flask_login
 from flask_socketio import emit
 from flask import Blueprint, request, jsonify, current_app, g, send_from_directory
 
-from llama_index.core.base.llms.types import ChatMessage
+from src.common.models.messages import ChatMessage
 
 from src.common.connectors.postgres.feedback import FeedbackRepo
 from src.common.connectors.postgres.token import TokenRepo

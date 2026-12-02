@@ -1,6 +1,3 @@
-from llama_index.core import StorageContext
-from llama_index.graph_stores.neo4j import Neo4jPropertyGraphStore
-
 from typing import Optional
 
 from src.knowledge.graph.manager import GraphManager
@@ -41,16 +38,14 @@ class GraphRAG(RAG):
             self.logger.info("Initializing graph manager...")
 
             # Create the graph store and its associated storage context
-            embedding_dimensions = settings.embedder.embedding_dimensions
-            graph_store = self.db_manager.create_vector_store(embedding_dimensions=embedding_dimensions)
-            graph_storage_context = StorageContext.from_defaults(graph_store=graph_store)
+            graph_store = self.db_manager.create_graph_store()
 
             # Initialize the GraphManager
-            self.knowledge_manager = GraphManager(graph_store, graph_storage_context)
+            self.knowledge_manager = GraphManager(graph_store)
 
             self.logger.success("Graph manager initialized successfully.")
         except Exception as e:
             self.logger.error(f"Failed to initialize graph manager: {e}", exc_info=True)
 
-    def get_graph_store(self) -> Neo4jPropertyGraphStore:
+    def get_graph_store(self):
         return self.knowledge_manager.store

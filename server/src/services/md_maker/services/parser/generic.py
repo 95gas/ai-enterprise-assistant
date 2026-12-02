@@ -1,4 +1,3 @@
-from llama_index.readers.file import UnstructuredReader
 import os
 from pydub.utils import make_chunks
 import math
@@ -10,7 +9,7 @@ from src.common.document_processing.parser.table import TableHelper
 from src.common.document_processing.services.llm_service import LLMService
 from src.common.document_processing.utils.utils import delete_file
 from src.common.prompt_manager import PromptManager
-from llama_index.llms.azure_openai import AzureOpenAI
+from pydantic_ai.models import Model
 from openai import OpenAI
 from audio_extract import extract_audio
 from os.path import isfile, join
@@ -26,8 +25,8 @@ class GeneralFileTypeHelper:
     """Handles the different steps of the Office family doc (xlsx, docx, csv and xml) processing for conversion to markdown."""
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI],
+                 main_llm: Model,
+                 helper_llm: Model,
                  table_helper: TableHelper,
                  llm_doc_service: LLMService,
                  logger: Optional[DebugLogger] = None,
@@ -67,18 +66,17 @@ class GeneralFileTypeHelper:
     ) -> List[dict]:
         try:
             self.logger.info(f"Processing email file '{filename}'")
-            loader = UnstructuredReader()
-            eml_documents = loader.load_data(
-                Path(full_path),
-                unstructured_kwargs={"process_attachments": False}
-            )
+            from unstructured.partition.email import partition_email
 
-            return [{"page_content": thread.text,
+            email_elements = partition_email(
+                filename=full_path,
+                process_attachments=False,
+            )
+            return [{"page_content": str(element),
                      "metadata":
                          {"filename": filename
                           }
-                     } for thread in
-                             eml_documents]
+                     } for element in email_elements if str(element).strip()]
 
         except Exception as e:
             self.logger.error(f"Failed to get markdown: {str(e)}")

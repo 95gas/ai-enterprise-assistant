@@ -10,10 +10,8 @@ from marker.converters.pdf import PdfConverter
 from marker.models import create_model_dict
 from marker.output import text_from_rendered
 from marker.config.parser import ConfigParser
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.openai import OpenAI
-from llama_index.llms.google_genai import GoogleGenAI
-from llama_index.core.utils import get_tqdm_iterable
+from pydantic_ai.models import Model
+from tqdm.auto import tqdm
 from src.common.logging.logger import DebugLogger
 from src.common.document_processing.parser.table import TableHelper
 from src.common.document_processing.services.llm_service import LLMService
@@ -30,12 +28,12 @@ class PDFHelper:
     """Handles the different steps of the PDF doc processing for conversion to markdown."""
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 main_llm: Model,
                  lang_detector: PdfLanguageDetector,
                  llm_doc_service: LLMService,
                  table_manager: TableHelper,
                  logger: Optional[DebugLogger] = None,
-                 helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI]]=None
+                 helper_llm: Optional[Model]=None
                  ):
         self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
 
@@ -151,8 +149,8 @@ class PDFHelper:
 
         doc_page_md = re.split(r'\{\d+\}-{48}\n\n|\n\n\{\d+\}-{48}\n\n', doc_md)[1:]
         tot_pages = len(doc_page_md)
-        pages_queue: Iterable[int] = get_tqdm_iterable(
-            range(tot_pages), True, "Converting pages to markdown..."
+        pages_queue: Iterable[int] = tqdm(
+            range(tot_pages), desc="Converting pages to markdown..."
         )
         results = []
         for index in pages_queue:

@@ -1,4 +1,4 @@
-"""PydanticAI model and message adapters for multi-provider LLM execution."""
+"""PydanticAI model and message helpers for multi-provider LLM execution."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any, List, Optional, Sequence
 from openai import APIStatusError, NOT_GIVEN
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
+    ImageUrl,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -23,6 +24,18 @@ settings = SettingsManager.get_instance().get_settings()
 
 class OpenRouterPydanticAIModel(OpenAIModel):
     """OpenAI-compatible model that forwards OpenRouter's reasoning body."""
+
+    default_headers: Optional[dict[str, str]] = None
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        default_headers: Optional[dict[str, str]] = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(model_name, **kwargs)
+        object.__setattr__(self, "default_headers", default_headers)
 
     async def _completions_create(
         self, messages, stream, model_settings, model_request_parameters
@@ -62,6 +75,7 @@ class OpenRouterPydanticAIModel(OpenAIModel):
                     "openai_reasoning_effort", NOT_GIVEN
                 ),
                 extra_body=model_settings.get("extra_body") or {},
+                extra_headers=self.default_headers or NOT_GIVEN,
             )
         except APIStatusError as exc:
             if exc.status_code >= 400:
@@ -74,7 +88,7 @@ class OpenRouterPydanticAIModel(OpenAIModel):
 
 
 def get_model_name(llm: Any) -> str:
-    """Extract a human-readable model name from a PydanticAI or legacy LLM object."""
+    """Extract a human-readable model name from a PydanticAI model."""
     if llm is None:
         return "unknown"
     for attr in ("model_name", "model", "name"):
@@ -92,7 +106,7 @@ def build_pydantic_ai_model(
     provider: Optional[str] = None,
     model_name: Optional[str] = None,
 ) -> Model:
-    """Convert a legacy LLM wrapper or provider/model pair into a PydanticAI Model."""
+    """Build a PydanticAI model from a provider/model pair."""
     if isinstance(llm, Model):
         return llm
 
@@ -127,11 +141,17 @@ def build_pydantic_ai_model(
             settings.models_secrets.openrouter.api_base
             or "https://openrouter.ai/api/v1"
         )
+        headers = {}
+        if settings.models_secrets.openrouter.site_url:
+            headers["HTTP-Referer"] = settings.models_secrets.openrouter.site_url
+        if settings.models_secrets.openrouter.app_name:
+            headers["X-Title"] = settings.models_secrets.openrouter.app_name
         return OpenRouterPydanticAIModel(
             resolved_name,
             base_url=base_url,
             api_key=api_key,
             system="openrouter",
+            default_headers=headers or None,
         )
 
     if resolved_provider == "azure":
@@ -147,17 +167,14 @@ def build_pydantic_ai_model(
         return OpenAIModel(deployment, openai_client=client)
 
     if resolved_provider == "google":
-        try:
-            from pydantic_ai.models.gemini import GeminiModel
+        from pydantic_ai.models.gemini import GeminiModel
 
-            api_key = (
-                getattr(llm, "api_key", None)
-                or os.getenv("GOOGLE_API_KEY")
-                or os.getenv("GEMINI_API_KEY")
-            )
-            return GeminiModel(resolved_name, api_key=api_key)
-        except Exception:
-            pass
+        api_key = (
+            getattr(llm, "api_key", None)
+            or os.getenv("GOOGLE_API_KEY")
+            or os.getenv("GEMINI_API_KEY")
+        )
+        return GeminiModel(resolved_name, api_key=api_key)
 
     api_key = (
         getattr(llm, "api_key", None)
@@ -170,7 +187,7 @@ def build_pydantic_ai_model(
 
 
 def to_pydantic_ai_messages(messages: Optional[Sequence[Any]]) -> List[ModelMessage]:
-    """Convert LlamaIndex ChatMessage or dict history into PydanticAI ModelMessage list."""
+    """Convert chat-history objects or dictionaries into PydanticAI messages."""
     if not messages:
         return []
     converted: List[ModelMessage] = []
@@ -189,5 +206,20 @@ def to_pydantic_ai_messages(messages: Optional[Sequence[Any]]) -> List[ModelMess
         if role in {"assistant", "model"}:
             converted.append(ModelResponse(parts=[TextPart(content=content)]))
         else:
-            converted.append(ModelRequest(parts=[UserPromptPart(content=content)]))
+            converted.append(
+                ModelRequest(
+                    parts=[UserPromptPart(content=get_user_prompt_content(msg, content))]
+                )
+            )
     return converted
+
+
+def get_user_prompt_content(message: Any, text: Optional[str] = None):
+    content = text if text is not None else str(getattr(message, "content", "") or "")
+    blocks = getattr(message, "blocks", None)
+    image_urls = [
+        ImageUrl(url=f"data:image/webp;base64,{block.image}")
+        for block in (blocks or [])
+        if getattr(block, "image", None)
+    ]
+    return [content, *image_urls] if image_urls else content

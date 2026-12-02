@@ -12,9 +12,7 @@ settings = SettingsManager.get_instance().get_settings()
 
 DEVICE = settings.system.device
 
-ModelType = Union[
-    "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding"
-]
+ModelType = Any
 
 class Embedder:
     """

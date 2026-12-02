@@ -150,7 +150,7 @@ To prevent code duplication and enforce backend standardization (see `BACKEND_ST
   - `elastic/`: Legacy Elasticsearch connectors retained for migration compatibility (`scripts/migrate_elasticsearch_to_postgres.py`).
 - **LLM & Model Management (`common/llm/` & `common/models/`)**:
   - `llm/manager.py`: Provider-agnostic chat/completion interface configured via `server/config/models.yaml`.
-  - `models/manager.py`, `llama_config.py`, `tokenizer.py`: Local/HuggingFace model loading and accurate token counting.
+  - `models/manager.py`, `tokenizer.py`: PydanticAI model setup, provider embeddings, and token counting.
 - **Document Processing Primitives (`common/document_processing/`)**:
   - `parser/table.py` & `prompts/table_descr.md`: Converts complex tabular layouts into structured Markdown + natural-language summaries.
 - **Prompt Management (`common/prompt_manager.py`)**:

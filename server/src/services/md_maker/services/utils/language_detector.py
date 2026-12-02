@@ -9,16 +9,14 @@ from src.common.logging.logger import DebugLogger
 from src.common.prompt_manager import PromptManager
 from src.common.document_processing.services.llm_service import LLMService
 from typing import Optional, Union
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.openai import OpenAI
-from llama_index.llms.google_genai import GoogleGenAI
+from pydantic_ai.models import Model
 from src.services.md_maker.schemas.schemas import LanguageCode
 
 
 class PdfLanguageDetector:
 
     def __init__(self,
-                 vllm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 vllm: Model,
                  llm_doc_service: LLMService,
                  logger: Optional[DebugLogger] = None,
                  ):

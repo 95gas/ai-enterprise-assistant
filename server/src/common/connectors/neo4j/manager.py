@@ -1,10 +1,7 @@
 import os
 from typing import List, Any, Optional, Dict, Literal
 
-from llama_index.graph_stores.neo4j import Neo4jPropertyGraphStore
-from llama_index.vector_stores.neo4jvector import Neo4jVectorStore
-from llama_index.tools.neo4j import Neo4jQueryToolSpec
-from src.common.models.manager import ModelManager
+from neo4j import GraphDatabase
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
@@ -60,18 +57,13 @@ class Neo4jDBManager:
         self.username = username or NEO4J_USERNAME
         self.password = password or NEO4J_PASSWORD
         self.database = database or NEO4J_DATABASE
-        self.model_manager = ModelManager()
-        self.llm = self.model_manager.get_model_from_config(settings.llm_searchdocs)
-        self.RunQueryTool = Neo4jQueryToolSpec(
-            url=self.url,
-            user=self.username,
-            password=self.password,
-            llm=self.llm,
-            database=self.database,
-        )
-
         self.logger.info("Establishing new Neo4J connection...")
         self._validate_password()
+        self.driver = GraphDatabase.driver(
+            self.url,
+            auth=(self.username, self.password),
+        )
+        self.RunQueryTool = self
 
         self.logger.success("Neo4j connection established.")
 
@@ -94,20 +86,19 @@ class Neo4jDBManager:
     def config_log(self, user: Optional[str]):
         """Set user logs for loggers"""
         self.logger.set_user(user)
-        self.model_manager.config_log(user)
 
 
-    def create_graph_store(self) -> Neo4jPropertyGraphStore:
+    def create_graph_store(self):
         """
         Creates and returns a Neo4jPropertyGraphStore instance.
 
         :return: Instance of Neo4jPropertyGraphStore.
         :rtype: Neo4jPropertyGraphStore
         """
-        return self._initialize_store(Neo4jPropertyGraphStore, "Neo4jPropertyGraphStore")
+        return self
 
 
-    def create_vector_store(self, embedding_dimensions: int = 1536, hybrid_search: bool = True) -> Neo4jVectorStore:
+    def create_vector_store(self, embedding_dimensions: int = 1536, hybrid_search: bool = True):
         """
         Creates and returns a Neo4jVectorStore instance.
         :param embedding_dimensions: Dimension of the embeddings. Defaults to 1536.
@@ -117,49 +108,34 @@ class Neo4jDBManager:
         :return: Instance of Neo4jVectorStore.
         :rtype: Neo4jVectorStore
         """
-        return self._initialize_store(
-            Neo4jVectorStore,
-            "Neo4jVectorStore",
-            embedding_dimension=embedding_dimensions,
-            hybrid_search=hybrid_search,
+        if not isinstance(embedding_dimensions, int) or embedding_dimensions <= 0:
+            raise ValueError("embedding_dimensions must be a positive integer.")
+        self.query_graph_db(
+            "CREATE VECTOR INDEX vector IF NOT EXISTS FOR (node:Chunk) "
+            f"ON (node.embedding) OPTIONS {{indexConfig: {{"
+            f"'vector.dimensions': {embedding_dimensions}, "
+            "'vector.similarity_function': 'cosine'}}}",
         )
-
-
-    def _initialize_store(self, store_class: type, store_name: str, **kwargs):
-        """
-        Initializes a store instance with the given class and parameters.
-
-        :param store_class: Class of the store to initialize.
-        :type store_class: type
-        :param store_name: Name of the store for logging purposes.
-        :type store_name: str
-        :param kwargs: Additional parameters for store initialization.
-        :return: Instance of the specified store class.
-        :rtype: Any
-        :raises RuntimeError: If store creation fails.
-        """
-        try:
-            store_instance = store_class(
-                username=self.username,
-                password=self.password,
-                url=self.url,
-                database=self.database,
-                **kwargs,
-            )
-            self.logger.success(f"{store_name} instance created successfully.")
-            return store_instance
-        except Exception as e:
-            error_message = f"Failed to create {store_name}: {e}"
-            self.logger.error(error_message)
-            raise RuntimeError(error_message) from e
+        self.query_graph_db(
+            "CREATE FULLTEXT INDEX keyword IF NOT EXISTS FOR (node:Chunk) "
+            "ON EACH [node.text]"
+        )
+        return self
         
 
     def _run_query(self, neo4j_query: str) -> List[Dict[str, Any]]:
-        resp = self.RunQueryTool.query_graph_db(neo4j_query)
+        resp = self.query_graph_db(neo4j_query)
         keys = resp[0]
         values = resp[1:]
         list_of_dicts = [dict(zip(keys, item)) for item in values]
         return list_of_dicts
+
+    def query_graph_db(self, query: str, params: Optional[Dict[str, Any]] = None):
+        """Run a parameterized Cypher query and return column names followed by rows."""
+        with self.driver.session(database=self.database) as session:
+            result = session.run(query, parameters=params or {})
+            records = list(result)
+            return [list(result.keys())] + [list(record.values()) for record in records]
 
 
     def delete_document(self, s3_bucket: str, s3_path: str, filename: str) -> None:

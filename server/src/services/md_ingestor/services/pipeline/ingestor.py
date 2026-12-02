@@ -4,7 +4,7 @@ from flask import Response
 from datetime import datetime, timezone
 from pathvalidate import sanitize_filepath
 from typing import List, Any, Dict, Union, Optional, Callable
-from llama_index.core.schema import MetadataMode, BaseNode, TextNode
+from src.knowledge.nodes import BaseNode, MetadataMode, TextNode
 
 from src.common.schema.documents import DocumentToIngest, DocumentToDelete, ProcessingConfig
 from src.knowledge.provenance import default_provenance_tracker, generate_uuid7

@@ -2,17 +2,16 @@ import PIL
 import base64
 from io import BytesIO
 from typing import Annotated, List, Union, Optional, Type
-from llama_index.core.base.llms.types import ChatMessage, ImageBlock
+from src.common.models.messages import ChatMessage, ImageBlock
 from pydantic import BaseModel
 from PIL import Image
 
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.openai import OpenAI
-from llama_index.llms.google_genai import GoogleGenAI
+from pydantic_ai.models import Model
 from src.common.logging.logger import DebugLogger
 from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.llm.manager import LLMCallManager
+from src.common.prompt_template import PromptTemplate
 from src.common.document_processing.schemas.schemas import ImageDescription
 
 
@@ -38,7 +37,7 @@ class LLMService:
         return base64.b64encode(image_bytes.getvalue()).decode("utf-8")
 
     def prepare_images(
-            self, images: Union[Image.Image, List[Image.Image]], client: Union[OpenAI, AzureOpenAI, GoogleGenAI]
+            self, images: Union[Image.Image, List[Image.Image]], client: Model
     ) -> List[ImageBlock]:
         if isinstance(images, Image.Image):
             images = [images]
@@ -51,20 +50,22 @@ class LLMService:
     async def arun(
             self,
             prompt: str,
-            client: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+            client: Model,
             image: Union[PIL.Image.Image, List[PIL.Image.Image], None] = None,
             text: str = "",
             max_retries: int = 5,
             structured: bool = False,
             output_cls: BaseModel = None,
             label: str = None,
-            helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI]] = None,
+            helper_llm: Optional[Model] = None,
             system_prompt: Optional[str] = None,
     ) -> Union[str, BaseModel]:
         """
         Main method to run a query against an LLM asynchronously, with support for retries,
         structured output, and multi-modal input. Delegates execution to LLMCallManager.
         """
+        if isinstance(prompt, PromptTemplate):
+            prompt = prompt.format()
         messages = [
             ChatMessage(
                 role="system",
@@ -105,8 +106,8 @@ class LLMService:
 
     async def adescr_img(self,
                         prompt: str,
-                        main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
-                        helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI]] = None,
+                        main_llm: Model,
+                        helper_llm: Optional[Model] = None,
                         image_path: Optional[str] = None,
                         image_pil: Optional[PIL.Image.Image] = None,
                         max_retries: int = 10,
@@ -152,19 +153,21 @@ class LLMService:
 
     def run(self,
             prompt: str,
-            client: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+            client: Model,
             image: Union[PIL.Image.Image, List[PIL.Image.Image], None] = None,
             text: str = "",
             max_retries: int = 5,
             structured: bool = False,
             output_cls: BaseModel = None,
             label: str = None,
-            helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI]] = None,
+            helper_llm: Optional[Model] = None,
     ) -> Union[str, BaseModel]:
         """
         Main method to run a query against an LLM synchronously, with support for retries,
         structured output, and multi-modal input. Delegates execution to LLMCallManager.
         """
+        if isinstance(prompt, PromptTemplate):
+            prompt = prompt.format()
         messages = [ChatMessage(role="system", content=prompt)]
         if text:
             messages.append(ChatMessage(role="user", content=text))
@@ -198,8 +201,8 @@ class LLMService:
 
     def descr_img(self,
                         prompt: str,
-                        main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
-                        helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI]] = None,
+                        main_llm: Model,
+                        helper_llm: Optional[Model] = None,
                         image_path: Optional[str] = None,
                         image_pil: Optional[PIL.Image.Image] = None,
                         max_retries: int = 10,

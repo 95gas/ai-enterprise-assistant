@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 from typing import Optional, Dict, List, Union, AsyncGenerator, Any
 
-from llama_index.core.postprocessor import SimilarityPostprocessor
-from llama_index.core.base.llms.types import ChatMessage
+from src.knowledge.nodes import SimilarityPostprocessor
+from src.common.models.messages import ChatMessage
 from src.services.chat.chat_history import ChatHistoryManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.common.connectors.postgres.base import PostgresManager
@@ -82,7 +82,7 @@ class ChatManager:
     
 
     async def get_answer(self,
-                         llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                         llm: Any,
                          req_info: Dict = None,
                          ) -> AsyncGenerator[Any, None]:
         """

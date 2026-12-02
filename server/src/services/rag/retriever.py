@@ -1,22 +1,15 @@
 from typing import List, Optional, Any, Union, Dict
-from llama_index.core import QueryBundle, Settings
-from llama_index.core.retrievers import BaseRetriever, VectorIndexRetriever
-from llama_index.core.schema import BaseNode, ImageNode, IndexNode, TextNode, NodeWithScore
-from llama_index.core.base.embeddings.base import BaseEmbedding
+from src.knowledge.nodes import (
+    BaseNode, ImageNode, IndexNode, NodeWithScore, QueryBundle, TextNode,
+)
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.common.logging.logger import DebugLogger
 import re, json
-from llama_index.graph_stores.neo4j import Neo4jPropertyGraphStore
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.openai import OpenAI
-from llama_index.llms.google_genai import GoogleGenAI
-from llama_index.core.postprocessor.types import BaseNodePostprocessor
-from llama_index.core.callbacks import CallbackManager
 from src.knowledge.graph.manager import GraphManager
 from src.services.rag.filters import build_start_query
 
 
-class CustomRetriever(BaseRetriever):
+class CustomRetriever:
     """
     Custom retriever that performs semantic and hybrid searches using a vector index and Neo4j database.
     """
@@ -24,7 +17,7 @@ class CustomRetriever(BaseRetriever):
     def __init__(
             self,
             database_manager: Neo4jDBManager,
-            graph_store: Neo4jPropertyGraphStore,
+            graph_store: Any,
             hybrid_mode: bool = True,
             similarity_top_k: int = 25,
             text_node_property: str = "text",
@@ -32,10 +25,10 @@ class CustomRetriever(BaseRetriever):
             keyword_index_name: str = "keyword",
             index_name: str = "vector",
             logger: Optional[DebugLogger] = None,
-            embed_model: Optional[BaseEmbedding] = None,
+            embed_model: Optional[Any] = None,
             ## text-to-cypher params
-            llm: Union[OpenAI, AzureOpenAI, GoogleGenAI] = None,
-            node_postprocessors: Optional[List[BaseNodePostprocessor]] = None,
+            llm: Any = None,
+            node_postprocessors: Optional[List[Any]] = None,
             user: Optional[str] = None
     ) -> None:
         """
@@ -49,7 +42,6 @@ class CustomRetriever(BaseRetriever):
         :param index_name: Name of the vector index for similarity search.
         :param logger: (Optional) Injected DebugLogger instance for easier testing.
         """
-        super().__init__()
         self.logger = logger or DebugLogger(user=user,
                                             class_name=self.__class__.__name__,
                                             main_feature="CHAT")
@@ -60,11 +52,14 @@ class CustomRetriever(BaseRetriever):
         self._similarity_top_k = similarity_top_k
         self.graph_store = graph_store
         self.llm = llm
-        self._embed_model = embed_model or Settings.embed_model
+        if embed_model is None:
+            from config.settings import SettingsManager
+
+            embed_model = database_manager.model_manager.get_model_from_config(
+                SettingsManager.get_instance().get_settings().embedder
+            )
+        self._embed_model = embed_model
         self._node_postprocessors = node_postprocessors or []
-        self.callback_manager = CallbackManager([])
-        for node_postprocessor in self._node_postprocessors:
-            node_postprocessor.callback_manager = self.callback_manager
         self.text_node_property = text_node_property
         self.embedding_node_property = embedding_node_property
         self._keyword_index_name = keyword_index_name
@@ -133,6 +128,11 @@ class CustomRetriever(BaseRetriever):
             return float("inf")
 
     @DebugLogger.profile
+    def retrieve(self, query_bundle: QueryBundle | str) -> List[NodeWithScore]:
+        if isinstance(query_bundle, str):
+            query_bundle = QueryBundle(query_bundle)
+        return self._retrieve(query_bundle)
+
     def _retrieve(self, query_bundle: QueryBundle) -> List[NodeWithScore]:
         """
         Retrieve nodes based on the given query bundle.

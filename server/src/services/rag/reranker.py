@@ -1,175 +1,142 @@
 import os
-from google.oauth2 import service_account
+from typing import List, Optional
+
 from google.cloud import discoveryengine_v1 as discoveryengine
+from google.oauth2 import service_account
+from pydantic import BaseModel, Field
+from pydantic_ai import Agent
+from pydantic_ai.models import Model
 
-from llama_index.core.llms import LLM
-from llama_index.core import QueryBundle
-from llama_index.core.schema import NodeWithScore, TextNode
-from llama_index.postprocessor.cohere_rerank import CohereRerank
-from llama_index.postprocessor.rankgpt_rerank import RankGPTRerank
-from llama_index.core.postprocessor import SentenceTransformerRerank, LLMRerank
-
-from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
+from src.common.logging.logger import DebugLogger
+from src.knowledge.nodes import NodeWithScore, QueryBundle
+
 settings = SettingsManager.get_instance().get_settings()
 
-GOOGLE_CREDENTIALS_PATH = settings.GOOGLE_CREDENTIALS_PATH
-GOOGLE_PROJECT_ID = settings.models_secrets.google.project_id
 
+class Ranking(BaseModel):
+    indices: List[int] = Field(description="Document indexes ordered by relevance.")
 
-# Reference: https://cloud.google.com/generative-ai-app-builder/docs/ranking?hl=it
 
 class Reranker:
-    def __init__(self,
-                 logger: DebugLogger):
+    def __init__(self, logger: Optional[DebugLogger] = None):
         self.logger = logger or DebugLogger()
-        self.google_credentials = service_account.Credentials.from_service_account_file(
-            GOOGLE_CREDENTIALS_PATH
-        )
-        self.client = discoveryengine.RankServiceClient(credentials=self.google_credentials)
-        self.ranking_config = self.client.ranking_config_path(
-            project=GOOGLE_PROJECT_ID,
-            location="global",
-            ranking_config="default_ranking_config",
-        )
+        credentials_path = settings.GOOGLE_CREDENTIALS_PATH
+        if credentials_path and os.path.exists(credentials_path):
+            credentials = service_account.Credentials.from_service_account_file(
+                credentials_path
+            )
+            self.client = discoveryengine.RankServiceClient(credentials=credentials)
+            self.ranking_config = self.client.ranking_config_path(
+                project=settings.models_secrets.google.project_id,
+                location="global",
+                ranking_config="default_ranking_config",
+            )
+        else:
+            self.client = None
+            self.ranking_config = None
         self.logger.info("Reranker initialized")
 
-    def run(self,
-            nodes: list[NodeWithScore],
-            query: QueryBundle | str,
-            reranker: str,
-            top: int = 10,
-            llm: LLM = None) -> list[NodeWithScore]:
+    def run(
+        self,
+        nodes: list[NodeWithScore],
+        query: QueryBundle | str,
+        reranker: str,
+        top: int = 10,
+        llm: Model = None,
+    ) -> list[NodeWithScore]:
+        mode = reranker.lower()
+        if mode == "google":
+            if not isinstance(query, str):
+                raise ValueError("Google reranker expects query as a string.")
+            return self.run_google(nodes, query, top_n=top)
+        if mode in {"cohere", "sentence_transformer"}:
+            if not isinstance(query, QueryBundle):
+                raise ValueError(f"{mode} reranker expects query as a QueryBundle.")
+            return self.run_cohere(nodes, query) if mode == "cohere" else self.run_sentence_transformer(nodes, query)
+        if mode in {"semantic_rerank", "rankgpt"}:
+            if llm is None:
+                raise ValueError("LLM must be provided for semantic reranking.")
+            if not isinstance(query, QueryBundle):
+                raise ValueError(f"{mode} reranker expects query as a QueryBundle.")
+            return self.run_semantic_rerank(nodes, query, llm)
+        raise ValueError(f"Unknown reranker type: {reranker}")
 
-        match reranker.lower():
-            case "google":
-                if not isinstance(query, str):
-                    raise ValueError("Google reranker expects query as a string.")
-                return self.run_google(nodes, query, top_n=top)
-
-            case "cohere":
-                if not isinstance(query, QueryBundle):
-                    raise ValueError("Cohere reranker expects query as a QueryBundle.")
-                return self.run_cohere(nodes, query)
-
-            case "sentence_transformer":
-                if not isinstance(query, QueryBundle):
-                    raise ValueError("SentenceTransformer reranker expects query as a QueryBundle.")
-                return self.run_sentence_transformer(nodes, query)
-
-            case "semantic_rerank":
-                if llm is None:
-                    raise ValueError("LLM must be provided for semantic_rerank.")
-                if not isinstance(query, QueryBundle):
-                    raise ValueError("Semantic reranker expects query as a QueryBundle.")
-                return self.run_semantic_rerank(nodes, query, llm)
-
-            case "rankgpt":
-                if llm is None:
-                    raise ValueError("LLM must be provided for RankGPT.")
-                if not isinstance(query, QueryBundle):
-                    raise ValueError("RankGPT reranker expects query as a QueryBundle.")
-                return self.run_rankgptrerank(nodes, query, llm)
-
-            case _:
-                raise ValueError(f"Unknown reranker type: {reranker}")
-
-    def run_google(self,
-            nodes: list[NodeWithScore],
-            query: str,
-            top_n=10)->list[NodeWithScore]:
-
-        self.logger.info("Reranking nodes with Google...")
-        records=[ discoveryengine.RankingRecord(
-                    id=index+1,
-                    content=node.text,
-                ) for index, node in enumerate(nodes)]
-
+    def run_google(self, nodes: list[NodeWithScore], query: str, top_n: int = 10):
+        if self.client is None:
+            raise RuntimeError("Google reranking requires configured service-account credentials.")
+        records = [
+            discoveryengine.RankingRecord(id=str(index), content=node.text)
+            for index, node in enumerate(nodes)
+        ]
         request = discoveryengine.RankRequest(
             ranking_config=self.ranking_config,
             model="semantic-ranker-512@latest",
             top_n=top_n,
             query=query,
-            records=[records],
+            records=records,
         )
-
         results = self.client.rank(request=request)
+        return [
+            NodeWithScore(node=nodes[int(record.id)].node, score=record.score)
+            for record in results.records
+        ]
 
-        return [NodeWithScore(node=TextNode(text=result["content"]),
-                              score=result["score"])
-                   for result in results["records"]]
+    def run_cohere(self, nodes: list[NodeWithScore], query_bundle: QueryBundle):
+        import cohere
 
-
-    def run_cohere(self,
-                     nodes: list[NodeWithScore],
-                     query_bundle: QueryBundle) \
-            -> list[NodeWithScore]:
-
-        self.logger.info("Reranking nodes with Cohere...")
-
-        api_key = ""
-        reranker = CohereRerank(api_key=api_key, top_n=30)
-
-        nodes = reranker.postprocess_nodes(
-            nodes, query_bundle
+        api_key = os.getenv("COHERE_API_KEY")
+        if not api_key:
+            raise ValueError("COHERE_API_KEY is required for Cohere reranking.")
+        result = cohere.Client(api_key).rerank(
+            model="rerank-v3.5",
+            query=query_bundle.query_str,
+            documents=[node.text for node in nodes],
+            top_n=min(30, len(nodes)),
         )
-        self.logger.success("Rerank nodes with Cohere done")
+        return [
+            NodeWithScore(node=nodes[item.index].node, score=item.relevance_score)
+            for item in result.results
+        ]
 
-        return nodes
+    def run_sentence_transformer(self, nodes: list[NodeWithScore], query_bundle: QueryBundle):
+        from sentence_transformers import CrossEncoder
 
-    def run_sentence_transformer(self,
-                     nodes: list[NodeWithScore],
-                     query_bundle: QueryBundle) \
-            -> list[NodeWithScore]:
+        model = CrossEncoder("mixedbread-ai/mxbai-rerank-large-v1")
+        pairs = [(query_bundle.query_str, node.text) for node in nodes]
+        scores = model.predict(pairs)
+        return [
+            NodeWithScore(node=node.node, score=float(score))
+            for node, score in sorted(
+                zip(nodes, scores),
+                key=lambda item: item[1],
+                reverse=True,
+            )[:30]
+        ]
 
-        self.logger.info("Reranking nodes with SentenceTransformerRerank...")
-
-        reranker = SentenceTransformerRerank(
-            model="mixedbread-ai/mxbai-rerank-large-v1", top_n=30
+    def run_semantic_rerank(
+        self,
+        nodes: list[NodeWithScore],
+        query_bundle: QueryBundle,
+        llm: Model,
+    ):
+        if not nodes:
+            return []
+        docs = "\n".join(f"{i}: {node.text}" for i, node in enumerate(nodes))
+        agent = Agent(
+            model=llm,
+            result_type=Ranking,
+            system_prompt=(
+                "Rank the supplied document indexes by relevance to the query. "
+                "Return each index at most once and do not invent indexes."
+            ),
         )
-        nodes = reranker.postprocess_nodes(
-            nodes, query_bundle
+        result = agent.run_sync(
+            f"Query: {query_bundle.query_str}\nDocuments:\n{docs}"
         )
-        self.logger.success("Rerank nodes with SentenceTransformerRerank done")
-
-        return nodes
-
-    def run_semantic_rerank(self,
-                     nodes: list[NodeWithScore],
-                     query_bundle: QueryBundle,
-                     llm: LLM) \
-            -> list[NodeWithScore]:
-        self.logger.info("Reranking nodes with LLMRerank...")
-
-        reranker = LLMRerank(
-            llm=llm,
-            choice_batch_size=5,
-            top_n=30,
-        )
-        nodes = reranker.postprocess_nodes(
-            nodes, query_bundle
-        )
-        self.logger.success("Rerank nodes with LLMRerank done")
-
-        return nodes
-
-    def run_rankgptrerank(self,
-                     nodes: list[NodeWithScore],
-                     query_bundle: QueryBundle,
-                     llm: LLM)\
-            -> list[NodeWithScore]:
-
-        self.logger.info("Reranking nodes with RankGPTRerank...")
-        # configure reranker
-        reranker = RankGPTRerank(
-            llm=llm,
-            top_n=30,
-            verbose=True,
-        )
-        nodes = reranker.postprocess_nodes(
-            nodes, query_bundle
-        )
-
-        self.logger.success("Rerank nodes with RankGPTRerank done")
-
-        return nodes
+        indexes = [
+            index for index in result.data.indices
+            if isinstance(index, int) and 0 <= index < len(nodes)
+        ]
+        indexes = list(dict.fromkeys(indexes))
+        return [nodes[index] for index in indexes[:30]]

@@ -1,46 +1,40 @@
-from llama_index.core import VectorStoreIndex, StorageContext
-from llama_index.core.vector_stores.types import VectorStore
+from typing import Sequence
 
-from src.knowledge.base import KnowledgeManager
 from src.common.logging.logger import DebugLogger
+from src.knowledge.base import KnowledgeManager
+from src.knowledge.nodes import BaseNode
+
 
 class VectorManager(KnowledgeManager):
-    """
-    Manages vector store operations, including document indexing, retrieval,
-    and querying within a vector-based storage system.
-    """
+    """Stores embedded document chunks in Neo4j."""
 
-    def __init__(self, store: VectorStore,
-                 storage_context: StorageContext,
-                 logger: DebugLogger = None
-                 ) -> None:
-        """
-        Initialize the VectorManager with a vector storage backend and context configuration.
-
-        :param store: The vector store used for managing indexed data.
-        :param storage_context: Context or configuration for managing vector storage.
-        """
-        super().__init__(store, storage_context)
+    def __init__(self, store, logger: DebugLogger = None) -> None:
+        super().__init__(store, logger)
         self.logger.info("Vector index backend initialized.")
 
-
     def load_index(self) -> bool:
-        """
-        Load the index from the vector store if available.
+        self.logger.info("Neo4j vector store is ready.")
+        return True
 
-        :return: True if the index was successfully loaded, False otherwise.
+    def insert_nodes(self, nodes: Sequence[BaseNode], filename: str) -> None:
+        if not nodes:
+            return
+        rows = [
+            {
+                "id": node.id_,
+                "text": node.text,
+                "embedding": node.embedding,
+                "metadata": node.metadata,
+            }
+            for node in nodes
+        ]
+        self.logger.info(f"Storing document {filename} in the knowledge base")
+        query = """
+        UNWIND $rows AS row
+        MERGE (node:Chunk {id: row.id})
+        SET node += row.metadata,
+            node.text = row.text,
+            node.embedding = row.embedding
         """
-
-        try:
-            self.logger.info("Attempting to load the index from the vector store.")
-            self.index = VectorStoreIndex.from_vector_store(
-                vector_store=self.store,
-                storage_context=self.storage_context,
-                show_progress=True,
-                store_nodes_override=True,
-            )
-            self.logger.success("Index loaded successfully from the vector store.")
-            return True
-        except Exception as e:
-            self.logger.error("Error occurred while loading the index:", exc_info=True)
-            return False
+        self.store.query_graph_db(query, {"rows": rows})
+        self.logger.success(f"Stored document {filename} in the knowledge base successfully.")

@@ -1,7 +1,5 @@
 from typing import Optional
 
-from llama_index.core import StorageContext
-
 from src.knowledge.vector.manager import VectorManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.services.rag.base import RAG
@@ -41,9 +39,7 @@ class VectorRAG(RAG):
 
             # Create the vector store and its associated storage context
             vector_store = self.db_manager.create_vector_store(embedding_dimensions=self.embedding_dimensions)
-            vector_storage_context = StorageContext.from_defaults(vector_store=vector_store)
-            # Initialize the VectorManager with the configured store and context
-            self.knowledge_manager = VectorManager(vector_store, vector_storage_context)
+            self.knowledge_manager = VectorManager(vector_store)
 
             self.logger.success("Vector manager initialized successfully.")
         except Exception as e:

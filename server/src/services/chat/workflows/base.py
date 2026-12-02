@@ -3,16 +3,10 @@ from openai import APITimeoutError, RateLimitError
 import re, json, asyncio, uuid, os
 from pydantic import BaseModel
 
-from llama_index.core.output_parsers import PydanticOutputParser
-from llama_index.core.program import LLMTextCompletionProgram
-from llama_index.core.base.llms.types import ChatMessage
-from llama_index.core.prompts import RichPromptTemplate
-from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.google_genai import GoogleGenAI
-from llama_index.core.workflow import Event, Workflow
-from llama_index.core.schema import NodeWithScore
-from llama_index.llms.openai import OpenAI
-from llama_index.llms.huggingface import HuggingFaceLLM
+from src.common.models.messages import ChatMessage
+from src.common.prompt_template import PromptTemplate
+from src.services.chat.workflows.runtime import Event, Workflow
+from src.knowledge.nodes import NodeWithScore
 
 from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.postgres.token import TokenRepo
@@ -110,7 +104,7 @@ class FinalAnswerEvent(Event):
 
 class BaseWorkflow(Workflow):
     def __init__(self,
-                 llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 llm: Any,
                  provider: str,
                  db_manager: PostgresManager,
                  prompt_manager: PromptManager = None,
@@ -556,10 +550,6 @@ class BaseWorkflow(Workflow):
     def get_model_name_from_llm(
             llm_client: Any
     ) -> str:
-        if isinstance(llm_client, AzureOpenAI):
-            return llm_client.engine
-        if isinstance(llm_client, HuggingFaceLLM):
-            return llm_client.model_name
         return get_model_name(llm_client)
 
     # --- LLM Processing -----------------------------------------------------------------------------------------------------------------------
@@ -828,7 +818,7 @@ class BaseWorkflow(Workflow):
 
     @DebugLogger.profile
     async def _complete(self,
-                        prompt: Union[str, RichPromptTemplate],
+                        prompt: Union[str, PromptTemplate],
                         label: Optional[str] = None,
                         streaming: bool = False,
                         output_model: BaseModel = None,
@@ -837,7 +827,7 @@ class BaseWorkflow(Workflow):
         Generates a complete operation using the LLM.
         Returns a string if streaming=False, or an AsyncGenerator if streaming=True.
         """
-        if isinstance(prompt, RichPromptTemplate):
+        if isinstance(prompt, PromptTemplate):
             if not label:
                 label = prompt.metadata["prompt_name"]
             prompt = prompt.format()
@@ -855,7 +845,7 @@ class BaseWorkflow(Workflow):
     @DebugLogger.profile
     async def _chat(self,
                     messages: List[ChatMessage],
-                    prompt: Union[str, RichPromptTemplate] = None,
+                    prompt: Union[str, PromptTemplate] = None,
                     label: Optional[str] = None,
                     streaming: bool = False,
                     output_model: BaseModel = None,
@@ -866,7 +856,7 @@ class BaseWorkflow(Workflow):
         Returns a string if streaming=False, or an AsyncGenerator if streaming=True.
         """
         if prompt:
-            if isinstance(prompt, RichPromptTemplate):
+            if isinstance(prompt, PromptTemplate):
                 if not label:
                     label = prompt.metadata["prompt_name"]
                 prompt = prompt.format()

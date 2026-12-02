@@ -42,7 +42,6 @@ from src.common.privacy.pii_redactor import get_default_redactor, redact_documen
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService, GuardrailViolation
 from src.common.telemetry import configure_fastapi_metrics
 from src.common.models.manager import ModelManager
-from src.common.models.llama_config import LIConfig
 from src.common.connectors.postgres.chat import ChatRepo
 from src.common.connectors.postgres.feedback import FeedbackRepo
 from src.common.connectors.postgres.token import TokenRepo
@@ -54,7 +53,7 @@ from src.services.chat.attachments import decode_chat_attachments
 from src.services.chat.schema import AgentProgress, Response
 from src.services.authentication.client import require_user
 from src.services.authentication.opa import default_opa_enforcer
-from llama_index.core.base.llms.types import ChatMessage
+from src.common.models.messages import ChatMessage
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
@@ -120,7 +119,6 @@ class ChatInvokeRequest(BaseModel):
 async def lifespan(app: FastAPI):
     global main_agent, pii_redactor, nemo_guardrails
     logger.info("Chat Service starting – initializing core components...")
-    LIConfig()
     main_agent = get_main_agent()
     pii_redactor = get_default_redactor()
     nemo_guardrails = NemoGuardrailsService()

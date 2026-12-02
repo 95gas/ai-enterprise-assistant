@@ -16,7 +16,6 @@ from src.common.privacy.nemo_guardrails import NemoGuardrailsService
 from src.common.telemetry import configure_telemetry
 from src.common.realtime import _redis_url
 from src.services.chat.temporal import TemporalAgentLoopClient, temporal_enabled
-from src.common.models.llama_config import LIConfig
 from src.services.rag.orchestrator import get_main_agent
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
@@ -67,10 +66,7 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     Creates and configures the Flask application.
     This pattern is safer for multiprocessing and testing.
     """
-    # Config Llama Index
     if main_agent_instance is None:
-        logger.info("Configuring Llama Index...")
-        LIConfig()
         logger.info("Initializing Main RAG Agent...")
         main_agent = get_main_agent()
     else:
