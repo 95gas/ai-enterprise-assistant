@@ -13,36 +13,24 @@ from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.logging.logger import DebugLogger
 from src.common.models.openrouter import OpenRouterLLM
-from config.settings import SettingsManager
+from config.settings import EmbedderConfig, LLMConfig, SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
 
 GOOGLE_CREDENTIALS_PATH = settings.GOOGLE_CREDENTIALS_PATH
-MODELS_INFO_DICT = settings.models_info.model_dump()
 MODELS_SECRETS = settings.models_secrets
 DEVICE = settings.system.device
-THEME = settings.theme
-
-
-def get_default_chat_model_config() -> Dict[str, Any]:
-    """Return the backend-configured chat model; the first entry is authoritative."""
-    chat_models = MODELS_INFO_DICT.get("chat_models") or []
-    if not chat_models:
-        raise ValueError("No chat model is configured in models.yaml.")
-    return chat_models[0]
 
 
 ModelType = Union[
-    "OpenAI", "AzureOpenAI", "GoogleGenAI", "HuggingFaceLLM",
+    "OpenAI", "AzureOpenAI", "GoogleGenAI", "HuggingFaceLLM", "OpenRouterLLM",
     "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding"
 ]
 
 
 class ModelManager:
     """
-    Manages the configuration and lazy initialization of LLMs and embedding models
-    for OpenAI, Azure OpenAI, and Hugging Face. Reads all configuration parameters
-    from environment variables with sensible defaults.
+    Creates configured LLM and embedding clients for supported providers.
     """
     _instance = None
 
@@ -63,9 +51,6 @@ class ModelManager:
 
         self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="SYSTEM")
 
-        # Load configuration from environment variables
-        self.models_configs = MODELS_INFO_DICT["providers"]
-
         self.azure_deployment_name = MODELS_SECRETS.azure.deployment_name
         self.azure_endpoint = MODELS_SECRETS.azure.endpoint
         self.azure_llm_api_key = MODELS_SECRETS.azure.llm_api_key
@@ -85,8 +70,6 @@ class ModelManager:
         self._openrouter_embed_model = None
         self._openrouter_embed_key = None
 
-        # Validate critical model variables
-        self._validate_model_variables()
         # Mark this instance as initialized
         self._initialized = True
 
@@ -112,25 +95,6 @@ class ModelManager:
         :param user: the user
         """
         self.logger.set_user(user)
-
-
-    def _validate_model_variables(self) -> None:
-        """
-        Validate that critical model variables are set.
-        Logs warnings for missing non-essential variables.
-        """
-        models_options = ["chat_models", "helper_model", "vision_model", "doc_model"]
-        for option in models_options:
-            if not MODELS_INFO_DICT.get(option):
-                self.logger.warning(f"Model '{option}' is not set in models_info.json for the current theme '{THEME}'.")
-            else:
-                if isinstance(MODELS_INFO_DICT[option], list):
-                    for m in MODELS_INFO_DICT[option]:
-                        if not self.models_configs.get(m["provider"]).get(m["custom_name"]):
-                            self.logger.warning(f"Model '{m}' has not been registered in models in models_info.json.")
-                else:
-                    if not self.models_configs.get(MODELS_INFO_DICT[option]["provider"]).get(MODELS_INFO_DICT[option]["custom_name"]):
-                        self.logger.warning(f"Model '{m}' has not been registered in models in models_info.json.")
 
 
     def google_llm(self,
@@ -227,39 +191,20 @@ class ModelManager:
     def get_agent_vision_model(self) -> OpenRouterLLM:
         """Create the image-reading model using its dedicated settings."""
         config = settings.llm_vision
-        model_name = config.model_name
-        provider = config.provider
-        if ":" in model_name:
-            model_provider, model_name = model_name.split(":", 1)
-            provider = provider or model_provider
-        if (provider or "").lower() != "openrouter":
+        if (config.provider or "").lower() != "openrouter":
             raise ValueError("The configured image-reading model must use OpenRouter.")
 
-        model_config = next(
-            (
-                item
-                for item in self.models_configs.get("openrouter", {}).values()
-                if self._normalize_openrouter_model_name(
-                    item.get("actual_model_name")
-                ) == model_name
-            ),
-            {},
-        )
+        model_name = config.model_name
+        if model_name.startswith("openrouter:"):
+            model_name = model_name.removeprefix("openrouter:")
         reasoning = config.get_reasoning_config()
-        additional_kwargs = {"reasoning": reasoning} if reasoning else {}
         return self.openrouter_llm(
             model_name=model_name,
-            context_window=model_config.get("context_window"),
+            context_window=config.context_window,
             temperature=config.temperature,
             max_tokens=config.max_tokens,
-            additional_kwargs=additional_kwargs,
+            additional_kwargs={"reasoning": reasoning} if reasoning else {},
         )
-
-    @staticmethod
-    def _normalize_openrouter_model_name(model_name: Optional[str]) -> Optional[str]:
-        if model_name and model_name.startswith("openrouter:"):
-            return model_name.removeprefix("openrouter:")
-        return model_name
 
     def huggingface_llm(
             self,
@@ -362,41 +307,42 @@ class ModelManager:
         return self._huggingface_embed_model
 
 
-    def get_model(self, model_data: Dict[str, str], **kwargs) -> ModelType:
-        """
-        Retrieve the desired model instance (LLM or Embedder).
+    def get_model_from_config(
+        self,
+        model_config: Union[LLMConfig, EmbedderConfig],
+        **kwargs,
+    ) -> ModelType:
+        """Create a model directly from a pipeline-specific typed config."""
+        provider = model_config.provider
+        model_name = model_config.model_name
+        if ":" in model_name:
+            model_provider, model_name = model_name.split(":", 1)
+            if provider and provider.lower() != model_provider.lower():
+                raise ValueError(
+                    f"Model provider '{model_provider}' does not match configured provider '{provider}'."
+                )
+            provider = provider or model_provider
+        if not provider:
+            raise ValueError(f"No provider configured for model '{model_name}'.")
 
-        :param model_name: The custom name of the model to retrieve.
-        :param kwargs: Additional keyword arguments (temperature, timeout, etc).
-        :return: The requested model instance.
-        """
-        custom_name = model_data["custom_name"]
-        provider = model_data["provider"]
-        self.logger.info(f"Retrieving model: {custom_name}")
-        config = self._get_model_config(provider=provider, custom_name=custom_name)
+        if isinstance(model_config, EmbedderConfig):
+            return self._create_embedder(
+                provider=provider,
+                actual_name=model_name,
+                config={"embedding_dimensions": model_config.embedding_dimensions},
+                **kwargs,
+            )
 
-        actual_name = config["actual_model_name"]
-        is_embedder = config.get("embedding_dimensions") is not None
-
-        try:
-            if is_embedder:
-                return self._create_embedder(provider, actual_name, config, **kwargs)
-            else:
-                return self._create_llm(provider, actual_name, config, **kwargs)
-        except ValueError as e:
-            self.logger.error(f"Configuration error for {custom_name}: {e}")
-            raise
-
-
-    def _get_model_config(self, provider: str, custom_name: str) -> Dict[str, Any]:
-        """Safely retrieves model configuration from the global dictionary."""
-        try:
-            model_info = self.models_configs[provider][custom_name]
-            return model_info
-        except KeyError:
-            error_msg = f"Model '{custom_name}' not found or improperly configured in models_info.json."
-            self.logger.error(error_msg)
-            raise ValueError(error_msg)
+        reasoning = model_config.get_reasoning_config()
+        return self._create_llm(
+            provider=provider,
+            actual_name=model_name,
+            config={"context_window": model_config.context_window},
+            temperature=model_config.temperature,
+            max_tokens=model_config.max_tokens,
+            additional_kwargs={"reasoning": reasoning} if reasoning else {},
+            **kwargs,
+        )
 
 
     def _create_llm(self, provider: str, actual_name: str, config: Dict, **kwargs) -> ModelType:
@@ -419,6 +365,8 @@ class ModelManager:
                 model_name=actual_name,
                 context_window=context_window,
                 temperature=temperature,
+                max_tokens=kwargs.get("max_tokens"),
+                additional_kwargs=kwargs.get("additional_kwargs"),
                 max_retries=kwargs.get("max_retries"),
                 timeout=kwargs.get("timeout"),
             )

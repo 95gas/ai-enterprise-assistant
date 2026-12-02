@@ -97,6 +97,9 @@ class OfficeHelper:
                                         keep_default_na=False)
             results = []
             for _sheet_name, df in sheets_dict.items():
+                if df.empty:
+                    continue
+
                 sheet_name = sanitize_filepath(_sheet_name)
                 self.logger.info(f"Processing excel sheet '{sheet_name}'")
 

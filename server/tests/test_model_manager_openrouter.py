@@ -1,15 +1,11 @@
 import pytest
 from llama_index.embeddings.openai import OpenAIEmbedding
 
-from src.common.models.manager import ModelManager, get_default_chat_model_config
+from src.common.models.manager import ModelManager
 from src.common.models.openrouter import OpenRouterLLM
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
-
-MODELS_INFO_CHAT = settings.models_info.chat_models[0].model_dump()
-MODELS_INFO_EMBEDDER = settings.models_info.embedder_model.model_dump()
-
 
 @pytest.fixture
 def manager():
@@ -62,26 +58,22 @@ def test_openrouter_embedder_uses_nemotron_and_requested_dimensions(manager, ope
 
 
 def test_get_model_builds_configured_free_models(manager, openrouter_credentials):
-    chat = manager.get_model(MODELS_INFO_CHAT)
-    embedder = manager.get_model(MODELS_INFO_EMBEDDER)
+    chat = manager.get_model_from_config(settings.llm_chat)
+    embedder = manager.get_model_from_config(settings.embedder)
 
     assert isinstance(chat, OpenRouterLLM)
-    expected_chat_model = settings.models_info.providers["openrouter"]["free_chat"][
-        "actual_model_name"
-    ]
-    assert chat.model == expected_chat_model
+    assert chat.model == settings.llm_chat.model_name
     assert isinstance(embedder, OpenAIEmbedding)
-    expected_embedder_model = settings.models_info.providers["openrouter"][
-        "free_embedder"
-    ]["actual_model_name"]
-    assert embedder.model_name == expected_embedder_model
-    assert embedder.dimensions == 4096
+    assert embedder.model_name == settings.embedder.model_name
+    assert embedder.dimensions == settings.embedder.embedding_dimensions
 
 
-def test_default_chat_model_is_selected_from_backend_configuration():
-    model_config = get_default_chat_model_config()
+def test_get_model_from_config_builds_the_document_llm(manager, openrouter_credentials):
+    llm = manager.get_model_from_config(settings.llm_doc)
 
-    assert model_config == settings.models_info.chat_models[0].model_dump()
+    assert isinstance(llm, OpenRouterLLM)
+    assert llm.model == settings.llm_doc.model_name
+    assert llm.metadata.context_window == settings.llm_doc.context_window
 
 
 def test_openrouter_models_require_an_api_key(manager, monkeypatch):

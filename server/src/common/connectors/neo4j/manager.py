@@ -13,9 +13,6 @@ NEO4J_URL = settings.neo4j.url
 NEO4J_USERNAME = settings.neo4j.username
 NEO4J_PASSWORD = settings.neo4j.password
 NEO4J_DATABASE = settings.neo4j.database
-MODELS_INFO_DICT = settings.models_info.model_dump()
-
-
 class Neo4jDBManager:
     """
     Manages configuration and creation of Neo4j graph/vector stores.
@@ -64,7 +61,7 @@ class Neo4jDBManager:
         self.password = password or NEO4J_PASSWORD
         self.database = database or NEO4J_DATABASE
         self.model_manager = ModelManager()
-        self.llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["helper_model"])
+        self.llm = self.model_manager.get_model_from_config(settings.llm_helper)
         self.RunQueryTool = Neo4jQueryToolSpec(
             url=self.url,
             user=self.username,

@@ -38,7 +38,6 @@ PIPELINE_CONFIGS = (
     "system.yaml",
     "chat.yaml",
     "ingestion.yaml",
-    "models.yaml",
     "users.yaml",
     "microservices.yaml",
 )
@@ -47,18 +46,10 @@ logger = logging.getLogger(__name__)
 
 
 # --- System ---
-class SingleModelConfig(BaseModel):
+class EmbedderConfig(BaseModel):
+    model_name: str
     provider: str
-    custom_name: str
-
-
-class ModelsInfoSettings(BaseModel):
-    model_config = ConfigDict(extra='allow')
-    chat_models: List[SingleModelConfig] = Field(default_factory=list)
-    embedder_model: Optional[SingleModelConfig] = None
-    helper_model: Optional[SingleModelConfig] = None
-    doc_model: Optional[SingleModelConfig] = None
-    vision_model: Optional[SingleModelConfig] = None
+    embedding_dimensions: int = Field(gt=0)
 
 
 class DefaultUserValues(BaseModel):
@@ -313,6 +304,7 @@ class LLMConfig(BaseModel):
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=2048, gt=0)
     provider: Optional[str] = None
+    context_window: Optional[int] = Field(default=None, gt=0)
     base_url: Optional[str] = None
     device: Optional[str] = None
     torch_dtype: Optional[str] = None
@@ -454,8 +446,17 @@ class Settings(BaseSettings):
 
     # --- Typed YAML configuration ---
     credentials: CredentialsSettings = Field(default_factory=CredentialsSettings)
-    models_info: ModelsInfoSettings = Field(default_factory=ModelsInfoSettings)
 
+    llm_chat: LLMConfig = Field(default_factory=LLMConfig)
+    llm_helper: LLMConfig = Field(default_factory=LLMConfig)
+    llm_doc: LLMConfig = Field(default_factory=LLMConfig)
+    embedder: EmbedderConfig = Field(
+        default_factory=lambda: EmbedderConfig(
+            model_name="openrouter/free",
+            provider="openrouter",
+            embedding_dimensions=4096,
+        )
+    )
     llm_intent: LLMConfig = Field(default_factory=LLMConfig)
     llm_searchweb: LLMConfig = Field(default_factory=LLMConfig)
     llm_searchdocs: LLMConfig = Field(default_factory=LLMConfig)

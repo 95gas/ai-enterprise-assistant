@@ -109,3 +109,30 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer utilities {
+  .upload-documents-scrollbar {
+    scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
+    scrollbar-width: thin;
+  }
+
+  .upload-documents-scrollbar::-webkit-scrollbar {
+    width: 0.5rem;
+  }
+
+  .upload-documents-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .upload-documents-scrollbar::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background: hsl(var(--muted-foreground) / 0.4);
+    background-clip: padding-box;
+  }
+
+  .upload-documents-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--primary));
+    background-clip: padding-box;
+  }
+}

@@ -15,7 +15,6 @@ from src.common.connectors.postgres.chat import ChatRepo
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 main_agent = None
 
 
@@ -92,7 +91,7 @@ class MainAgent:
         Return a new chat manager for conversational interactions.
         :return: ChatManager instance.
         """
-        helper_llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["helper_model"])
+        helper_llm = self.model_manager.get_model_from_config(settings.llm_helper)
         chat_manager = ChatRepo(self.db_manager)
         chat_manager = ChatManager(vector_rag=self.vector_rag,
                                    graph_rag=self.graph_rag,

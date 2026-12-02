@@ -93,9 +93,9 @@ cp server/config/secrets.env.example server/config/secrets.env
 ```
 
 The default model configuration uses OpenRouter's `openai/gpt-6-luna` model
-for chat and `qwen/qwen3-embedding-8b` for embeddings. The backend
-selects the first entry under `chat_models` in `server/config/models.yaml`; it
-cannot be overridden in the client. Set a free
+for chat and `qwen/qwen3-embedding-8b` for embeddings. Each task's model is
+configured in its corresponding YAML file under `server/config/`; there is no
+runtime model picker. Set a free
 `OPENROUTER_API_KEY` from https://openrouter.ai/settings/keys in
 `server/config/secrets.env` before starting the services. The gateway initializes
 its default model during startup and will exit if this key is missing.

@@ -189,14 +189,6 @@ def test_subagents_use_the_configured_intent_model_and_settings(
 def test_image_reader_uses_the_configured_file_reader_model(monkeypatch):
     manager = object.__new__(ModelManager)
     config = orchestrator.settings.llm_vision
-    manager.models_configs = {
-        "openrouter": {
-            "free_chat": {
-                "actual_model_name": f"openrouter:{config.model_name}",
-                "context_window": 200000,
-            }
-        }
-    }
     captured = {}
     monkeypatch.setattr(
         manager,

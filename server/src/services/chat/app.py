@@ -41,7 +41,7 @@ from src.common.logging.logger import DebugLogger
 from src.common.privacy.pii_redactor import get_default_redactor, redact_document_sources
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService, GuardrailViolation
 from src.common.telemetry import configure_fastapi_metrics
-from src.common.models.manager import ModelManager, get_default_chat_model_config
+from src.common.models.manager import ModelManager
 from src.common.models.llama_config import LIConfig
 from src.common.connectors.postgres.chat import ChatRepo
 from src.common.connectors.postgres.feedback import FeedbackRepo
@@ -64,7 +64,6 @@ settings = SettingsManager.get_instance().get_settings()
 # ---------------------------------------------------------------------------
 ORIGINS = settings.system.allowed_origins
 PORT = int(os.getenv("CHAT_SERVICE_PORT", "8001"))
-MODELS_INFO_DICT = settings.models_info.model_dump()
 DATE_FORMAT = settings.DATE_FORMAT
 
 logger = DebugLogger(user="system", class_name="chat-service", main_feature="SYSTEM")
@@ -208,28 +207,7 @@ async def get_user_tokens(user=Depends(require_user)):
     try:
         db_manager = main_agent.get_postgres_connection()
         token_manager = TokenRepo(db_manager=db_manager)
-        limit_info_models = token_manager.get_limits_info_per_model(
-            user_email=user.email, models_info_dict=MODELS_INFO_DICT
-        )
-        tokens_usage_dict = token_manager.get_overall_tokens_usage_per_model(
-            user_email=user.email, limit_info_models=limit_info_models
-        )
-        grouped = []
-        for model_info in MODELS_INFO_DICT["chat_models"]:
-            custom_name = model_info["custom_name"]
-            provider = model_info["provider"]
-            actual_model = MODELS_INFO_DICT["providers"][provider][custom_name]["actual_model_name"]
-            token_manager.check_and_update_resetting_datetime(
-                model_name=actual_model, limit_info_models=limit_info_models
-            )
-            limit_info_models[actual_model][provider].update(
-                tokens_usage_dict.get(actual_model, {}).get(provider, {})
-            )
-            limit_info_models[actual_model][provider].update(
-                MODELS_INFO_DICT["providers"][provider][custom_name]
-            )
-            grouped.append({custom_name: {provider: limit_info_models[actual_model][provider]}})
-        return grouped
+        return token_manager.get_chat_model_status(user.email)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to get token info: {e}")
 
@@ -361,10 +339,11 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         user_repo = UserRepo(db_manager=db_manager)
         token_manager = TokenRepo(db_manager=db_manager)
 
-        model_config = get_default_chat_model_config()
-        provider = model_config["provider"]
-        custom_name = model_config["custom_name"]
-        _validate_user_access(user, custom_name, provider, user_repo, token_manager)
+        model_config = settings.llm_chat
+        provider = model_config.provider
+        if not provider:
+            raise ValueError("The configured chat model must specify a provider.")
+        _validate_user_access(user, user_repo, token_manager)
 
         doc_search_allowed = (
             await default_opa_enforcer.check_permission(user, "tool:doc_search")
@@ -376,7 +355,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         # Get LLM
         model_manager = ModelManager()
         model_manager.config_log(user.email)
-        llm = model_manager.get_model(model_config)
+        llm = model_manager.get_model_from_config(model_config)
         vision_llm = model_manager.get_agent_vision_model()
 
         # Prepare chat context
@@ -531,39 +510,20 @@ async def reject_hitl(approval_id: str, reason: Optional[str] = None, current_us
     return updated.model_dump()
 
 
-def _validate_user_access(
-    current_user, selected_model_name: str, selected_provider: str,
-    user_repo: UserRepo, token_manager: TokenRepo,
-):
+def _validate_user_access(current_user, user_repo: UserRepo, token_manager: TokenRepo):
     """Check trial status and token limits."""
     user_info = user_repo.get(current_user.id)
-    actual_model = MODELS_INFO_DICT["providers"][selected_provider][selected_model_name]["actual_model_name"]
 
     expiration_date = datetime.strptime(user_info.expiring_date_trial, DATE_FORMAT).date()
     if expiration_date < date.today():
         raise PermissionError("Your trial period has expired!")
 
-    limit_info = token_manager.get_limits_info_per_model(
-        user_email=current_user.email, models_info_dict=MODELS_INFO_DICT
-    )
-    token_manager.check_and_update_resetting_datetime(
-        model_name=actual_model, limit_info_models=limit_info
-    )
-    token_usage = token_manager.get_overall_tokens_usage_per_model(
-        user_email=current_user.email, limit_info_models=limit_info
-    )
-    total_usage = sum(
-        data.get("tot_tokens_timeframe", 0)
-        for model_data in token_usage.values()
-        for data in model_data.values()
-    )
-    if total_usage >= user_info.tot_token_limit:
+    model_status = token_manager.get_chat_model_status(current_user.email)
+    if model_status["total_tokens_timeframe"] >= user_info.tot_token_limit:
         raise PermissionError("Overall tokens limit reached!")
-
-    tf_tokens = token_usage.get(actual_model, {}).get(selected_provider, {}).get("tot_tokens_timeframe", 0)
-    limit = limit_info.get(actual_model, {}).get(selected_provider, {}).get("tokens_limit", 0)
-    if tf_tokens >= limit:
-        raise PermissionError(f"Tokens limit reached for model {selected_model_name}!")
+    chat_model = model_status["chat_model"]
+    if chat_model["tot_tokens_timeframe"] >= chat_model["tokens_limit"]:
+        raise PermissionError(f"Tokens limit reached for model {chat_model['model']}!")
 
 
 # ---------------------------------------------------------------------------

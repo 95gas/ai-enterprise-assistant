@@ -31,7 +31,6 @@ from src.services.authentication.jwt_manager import jwt_manager
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 DATE_FORMAT = settings.DATE_FORMAT
 
 
@@ -56,9 +55,9 @@ class MdMaker(Microservice[InputData, OutputData]):
         self.model_manager = ModelManager()
 
         # Load Models
-        self.main_llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["doc_model"])
-        self.helper_llm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["helper_model"])
-        self.helper_vllm = self.model_manager.get_model(model_data=MODELS_INFO_DICT["vision_model"])
+        self.main_llm = self.model_manager.get_model_from_config(settings.llm_doc)
+        self.helper_llm = self.model_manager.get_model_from_config(settings.llm_helper)
+        self.helper_vllm = self.model_manager.get_model_from_config(settings.llm_vision)
 
         # Load Services
         llm_doc_service = LLMService(db_manager=self.db_manager)

@@ -23,9 +23,6 @@ from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
-
-
 class GraphRAGExtractor(TransformComponent):
     """Extract triples from a graph.
 
@@ -193,7 +190,7 @@ class GraphManager(KnowledgeManager):
         Configures and returns the knowledge graph extractors.
         :return: List of knowledge graph extractors.
         """
-        llm = ModelManager().get_model(model_data=MODELS_INFO_DICT["doc_model"])
+        llm = ModelManager().get_model_from_config(settings.llm_doc)
 
         KG_TRIPLET_EXTRACT_TMPL = """
         -Goal-

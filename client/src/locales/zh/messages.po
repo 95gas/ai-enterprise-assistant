@@ -606,7 +606,7 @@ msgid "Total document tokens"
 msgstr "总文档令牌数"
 
 #. placeholder {0}: selectedDocuments.reduce((a, b) => a + b.totalTokens, 0)
-#. placeholder {1}: Math.floor((selectedModel?.context_window ?? 0) / 4)
+#. placeholder {1}: Math.floor((chatModel?.context_window ?? 0) / 4)
 #: src/components/sections/DocumentSelectorDialog.tsx:95
 msgid "Total selected documents tokens: {0} out of {1}"
 msgstr "所选文档的令牌总数：{0}/{1}"

@@ -1,8 +1,8 @@
 import { PropsWithChildren, useEffect, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog"
 import { Trans, useLingui } from "@lingui/react/macro"
-import { getModels } from "@/api/model"
-import { Model } from "@/lib/types/Model"
+import { getChatModelStatus } from "@/api/model"
+import { ModelUsage } from "@/lib/types/ChatModelStatus"
 import { type ColumnDef, getCoreRowModel, useReactTable } from "@tanstack/react-table"
 import { DataTable } from "../ui/custom/data-table"
 import { Progress } from "../ui/progress"
@@ -16,7 +16,7 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
 }) {
   const { i18n } = useLingui()
   const { user } = useAuth()
-  const [usage, setUsage] = useState<Model[]>([])
+  const [usage, setUsage] = useState<ModelUsage[]>([])
   const totalUsage = usage.reduce((a, b) => a + b.tot_tokens_timeframe, 0)
   const totalUsagePercentage = user && user.tot_token_limit > 0
     ? Math.min(Math.ceil((totalUsage / user.tot_token_limit) * 100), 100)
@@ -27,8 +27,8 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
 
     let active = true
     const refreshUsage = () => {
-      getModels().then(res => {
-        if (active) setUsage(res)
+      getChatModelStatus().then(status => {
+        if (active) setUsage(status.models)
       })
     }
 
@@ -40,7 +40,7 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
     }
   }, [open])
 
-  const columns: ColumnDef<Model>[] = [{
+  const columns: ColumnDef<ModelUsage>[] = [{
     accessorKey: "model",
     header: t`Model`
   }, {

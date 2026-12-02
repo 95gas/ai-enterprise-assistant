@@ -183,22 +183,7 @@ class TokenCounter:
                                    api_key=api_key,
                                    logger=self.logger)
         elif self.provider == "huggingface":
-            from config.settings import SettingsManager
-            settings = SettingsManager.get_instance().get_settings()
-
-            model_config = settings.models_info.model_dump()["providers"].get("huggingface", {}).get(
-                self.model_name
-            )
-            if model_config is not None:
-                try:
-                    model_name = model_config["actual_model_name"]
-                except KeyError as exc:
-                    raise ValueError(
-                        f"Hugging Face model '{self.model_name}' has no actual_model_name configured."
-                    ) from exc
-            else:
-                model_name = self.model_name
-            return HuggingFaceTokenizer(model_name=model_name, logger=self.logger)
+            return HuggingFaceTokenizer(model_name=self.model_name, logger=self.logger)
         else:
             raise ValueError(f"Unsupported provider: '{self.provider}'. "
                              "Choose a provider supported by the model configuration.")

@@ -4,7 +4,7 @@ import { Textarea } from "../ui/textarea";
 import { useRef, useState } from "react";
 import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
-import { Model } from "@/lib/types/Model";
+import { ModelUsage } from "@/lib/types/ChatModelStatus";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -30,10 +30,10 @@ function WorkspaceFileIcon({ filename }: { filename: string }) {
 }
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false}: {
+function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false}: {
   message: string
   setMessage: (message: string) => void
-  selectedModel: Model | undefined,
+  chatModel: ModelUsage | undefined,
   workspaceFiles: Record<string, string>,
   setWorkspaceFiles: (files: Record<string, string>) => void,
   uploadedFiles: File[],
@@ -46,8 +46,8 @@ function ChatTextbox({message, setMessage, selectedModel, loading, workspaceFile
 }) {
   const [maximize, setMaximize] = useState(false)
   const filesInput = useRef<HTMLInputElement>(null)
-  const overMaxLength = (message.length / 4) > Math.floor((selectedModel?.context_window ?? 0) / 4)
-  const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || selectedModel === undefined
+  const overMaxLength = (message.length / 4) > Math.floor((chatModel?.context_window ?? 0) / 4)
+  const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || chatModel === undefined
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const key = e.key

@@ -21,7 +21,6 @@ from src.common.privacy.pii_redactor import get_default_redactor, redact_documen
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers
 STORAGE_PATH = settings.STORAGE_PATH
 CHUNK_SIZE = settings.CHUNK_SIZE
@@ -52,8 +51,10 @@ class FileChunker:
         self.helper_llm = helper_llm
         self.debug_folder = STORAGE_PATH / ".." / "debug"
 
-        self.tokenizer = TokenCounter(provider=MODELS_INFO_DICT["doc_model"]["provider"],
-                                      model_name=MODELS_INFO_DICT["doc_model"]["custom_name"])
+        self.tokenizer = TokenCounter(
+            provider=settings.llm_doc.provider or "openai",
+            model_name=settings.llm_doc.model_name,
+        )
         self.logger.success("Chunker ready.")
 
 

@@ -12,12 +12,11 @@ from llama_index.core.llms import ChatMessage
 from llama_index.llms.openai import OpenAI
 
 from src.schema.knowledge_graph import SchemaHandler
-from src.core.models.manager import ModelManager
+from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers
 DEVICE = settings.system.device
 
@@ -79,7 +78,7 @@ class MetadataExtraction(TransformComponent):
 class LLMEntityExtractor(BaseExtractor):
 
     llm: Union[OpenAI, AzureOpenAI] = Field(
-        default=ModelManager().get_model(MODELS_INFO_DICT["doc_model"]),
+        default=ModelManager().get_model_from_config(settings.llm_doc),
         description="The llm instance to use.",
     )
 

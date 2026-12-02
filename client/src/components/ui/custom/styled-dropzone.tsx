@@ -22,37 +22,40 @@ export function HumanReadableFileSize({ size }: { size: number }) {
   )
 }
 
-export function StyledDropzone({ value, onDrop, accept, renderFile, disabled = false }: {
+export function StyledDropzone({ value, onDrop, accept, renderFile, disabled = false, showDropzone = true }: {
   value: File[]
   onDrop: DropzoneProps["onDrop"]
   accept: DropzoneProps["accept"]
   renderFile?: (file: File, index: number) => ReactNode
   disabled?: boolean
+  showDropzone?: boolean
 }) {
   return (
     <div className="space-y-3">
-      <Dropzone onDrop={onDrop} accept={accept} disabled={disabled}>
-        {({getRootProps, getInputProps}) => (
-          <div {...getRootProps()} className={`flex min-h-24 w-full justify-center rounded-md border border-dashed p-5 ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer bg-muted/40 hover:bg-muted"}`}>
-            <input {...getInputProps()} />
-            <div className="flex flex-col items-center space-y-1 text-muted-foreground text-sm">
-              <FileUp className="h-5 w-5"/>
-              <p>
-                {disabled
-                  ? <Trans>Processing your documents…</Trans>
-                  : <Trans>
-                      Upload your files by dragging them here or clicking to browse your files.
-                      <Plural
-                        value={value.length}
-                        _0={""}
-                        other={". Will reset the current selection"}
-                      />
-                    </Trans>}
-              </p>
+      {showDropzone && (
+        <Dropzone onDrop={onDrop} accept={accept} disabled={disabled}>
+          {({getRootProps, getInputProps}) => (
+            <div {...getRootProps()} className={`flex min-h-24 w-full justify-center rounded-md border border-dashed p-5 ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer bg-muted/40 hover:bg-muted"}`}>
+              <input {...getInputProps()} />
+              <div className="flex flex-col items-center space-y-1 text-muted-foreground text-sm">
+                <FileUp className="h-5 w-5"/>
+                <p>
+                  {disabled
+                    ? <Trans>Processing your documents…</Trans>
+                    : <Trans>
+                        Upload your files by dragging them here or clicking to browse your files.
+                        <Plural
+                          value={value.length}
+                          _0={""}
+                          other={". Will reset the current selection"}
+                        />
+                      </Trans>}
+                </p>
+              </div>
             </div>
-          </div>
-        )}
-      </Dropzone>
+          )}
+        </Dropzone>
+      )}
       {value.length > 0 && (
         <ul className="flex flex-col space-y-2">
          {value?.map((f, index) => (

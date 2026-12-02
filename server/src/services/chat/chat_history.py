@@ -9,7 +9,6 @@ from src.services.chat.schema import Source
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 CHAT_HISTORY_BUFFER_SIZE = settings.CHAT_HISTORY_BUFFER_SIZE
 
 
@@ -71,8 +70,8 @@ class ChatHistoryManager:
         tokenizer = TokenCounter(logger=DebugLogger(user=self.logger.user, 
                                                     class_name=self.__class__.__name__, 
                                                     main_feature="DOC"),
-                                 provider=MODELS_INFO_DICT["helper_model"]["provider"],
-                                 model_name=MODELS_INFO_DICT["helper_model"]["custom_name"])
+                                 provider=settings.llm_helper.provider or "openai",
+                                 model_name=settings.llm_helper.model_name)
         
         self.logger.success(f"Retrieved conversation with {len(messages)} messages from the database.")
         entire_chat_history = [self.message_to_chat_message(message) for message in messages]

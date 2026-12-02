@@ -71,8 +71,6 @@ type ProgressEvent = {
   error?: string
 }
 
-type TrackedProgressEvent = ProgressEvent & { startedAt: number }
-
 const STAGE_PROGRESS: Record<ProgressEvent["stage"], number> = {
   queued: 0,
   extracting: 10,
@@ -97,22 +95,14 @@ function UploadDocumentsCard() {
   const [uploadSuccess, setUploadSuccess] = useState(false);
   // Latest stage event per file, streamed while the upload request waits
   // for extraction, enrichment, chunking, embedding, and indexing.
-  const [progressByFile, setProgressByFile] = useState<Record<string, TrackedProgressEvent>>({})
-  const [now, setNow] = useState(Date.now())
-
-  useEffect(() => {
-    if (!loading) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [loading])
+  const [progressByFile, setProgressByFile] = useState<Record<string, ProgressEvent>>({})
 
   useEffect(() => {
     const onProgress = (data: ProgressEvent) => {
       const key = data.source_id ?? data.filename ?? "unknown"
-      const receivedAt = Date.now()
       setProgressByFile((prev) => ({
         ...prev,
-        [key]: { ...data, startedAt: prev[key]?.startedAt ?? receivedAt },
+        [key]: data,
       }))
     }
     socket.on("docs-progress", onProgress)
@@ -154,8 +144,6 @@ function UploadDocumentsCard() {
     setError(undefined)
     setUploadSuccess(false)
     setProgressByFile({})
-    const startedAt = Date.now()
-    setNow(startedAt)
 
     try {
       const req = await processDocuments(values.documents, socket.id)
@@ -221,22 +209,15 @@ function UploadDocumentsCard() {
     }
   }
 
-  function remainingTime(progress: TrackedProgressEvent): string | undefined {
-    const percentage = STAGE_PROGRESS[progress.stage]
-    if (percentage < 20 || percentage >= 100) return undefined
-
-    const elapsedSeconds = (now - progress.startedAt) / 1000
-    const estimatedRemaining = Math.ceil(elapsedSeconds * (100 - percentage) / percentage)
-    if (estimatedRemaining <= 0) return undefined
-
-    if (estimatedRemaining < 60) return t`about ${estimatedRemaining}s`
-    const minutes = Math.floor(estimatedRemaining / 60)
-    const seconds = estimatedRemaining % 60
-    return seconds === 0 ? t`about ${minutes}m` : t`about ${minutes}m ${seconds}s`
-  }
-
   const setValue = form.setValue
   const values = form.watch()
+  const documentProgress = values.documents.map((document) =>
+    Object.values(progressByFile).find((progress) => progress.filename === document.file.name)
+  )
+  const totalProgress = values.documents.length > 0
+    ? Math.round(documentProgress.reduce((total, progress) => total + (progress ? STAGE_PROGRESS[progress.stage] : 0), 0) / values.documents.length)
+    : 0
+  const queuedCount = documentProgress.filter(Boolean).length
 
   if (!user?.permissions?.upload_common && !user?.permissions?.upload_private) {
     return null
@@ -257,48 +238,34 @@ function UploadDocumentsCard() {
         <Plus className="h-4 w-4" />
         <Trans>Upload New</Trans>
       </Button>
-      <DialogContent className="w-[calc(100%-2rem)] gap-0 overflow-hidden p-0 sm:max-w-xl">
-        <DialogHeader className="border-b px-6 py-5 text-left">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader className="shrink-0 border-b px-6 py-5 text-left">
           <DialogTitle><Trans>Upload documents</Trans></DialogTitle>
           <DialogDescription><Trans>Add documents to your knowledge base.</Trans></DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 p-6">
-          {(loading || Object.keys(progressByFile).length > 0) && (
-            <div className="space-y-2 text-sm">
-              {Object.values(progressByFile).map((p) => {
-                const percentage = STAGE_PROGRESS[p.stage]
-                const eta = remainingTime(p)
-                return (
-                  <div
-                    key={p.source_id ?? p.filename}
-                    className={`rounded-md border px-3 py-2 ${p.stage === "failed" ? "border-destructive bg-destructive/5" : p.stage === "ready" ? "border-emerald-600 bg-emerald-50" : "border-border"}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate">
-                        <span className="font-medium">{p.filename ?? p.source_id}</span>
-                        {" · "}
-                        {stageLabel(p.stage)}
-                        {typeof p.chunks_count === "number" && ` (${p.chunks_count} chunks)`}
-                      </span>
-                      {eta && <span className="shrink-0 text-xs text-muted-foreground"><Trans>Est. remaining: {eta}</Trans></span>}
-                    </div>
-                    <div
-                      className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
-                      role="progressbar"
-                      aria-label={stageLabel(p.stage)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={percentage}
-                    >
-                      <div
-                        className={`h-full transition-[width] duration-500 ${p.stage === "failed" ? "bg-destructive" : p.stage === "ready" ? "bg-emerald-600" : "bg-primary"}`}
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-                    {p.error && <div className="mt-1 text-xs text-destructive">{p.error}</div>}
-                  </div>
-                )
-              })}
+        <div className="upload-documents-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+          {loading && (
+            <div className="space-y-2 rounded-md border bg-muted/20 p-3" role="status">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="flex min-w-0 items-center gap-2 font-medium">
+                  <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+                  <span className="truncate"><Trans>Processing your documents…</Trans></span>
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">{totalProgress}%</span>
+              </div>
+              <div
+                className="h-1.5 overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-label={t`Document processing progress`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={totalProgress}
+              >
+                <div className="h-full bg-primary transition-[width] duration-500" style={{ width: `${totalProgress}%` }} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                <Trans>{queuedCount} of {values.documents.length} documents queued</Trans>
+              </p>
             </div>
           )}
           <Form {...form}>
@@ -312,6 +279,7 @@ function UploadDocumentsCard() {
                       <StyledDropzone
                         value={field.value.map(v => v.file)}
                         disabled={loading}
+                        showDropzone={!loading}
                         onDrop={(files) => field.onChange(files.map(file => ({
                           file,
                           visibility_groups: form.getValues("documents").find(document => document.file.name === file.name)?.visibility_groups ?? [],
@@ -357,7 +325,7 @@ function UploadDocumentsCard() {
                         "video/mp4":[],
                       }}
                       renderFile={(file, index) => {
-                        const progress = Object.values(progressByFile).find(item => item.filename === file.name)
+                        const progress = documentProgress[index]
                         return (
                         <div className={values.documents[index].s3_bucket === "shared"
                           ? "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]"
@@ -440,11 +408,28 @@ function UploadDocumentsCard() {
                             />
                           )}
                           {loading && (
-                            <div className="flex w-full items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400" role="status">
-                              {progress?.stage !== "ready" && progress?.stage !== "failed" && (
-                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            <div className="w-full space-y-1">
+                              <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400" role="status">
+                                {progress?.stage !== "ready" && progress?.stage !== "failed" && (
+                                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                )}
+                                <span>{progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}</span>
+                              </div>
+                              {progress && (
+                                <div
+                                  className="h-1 overflow-hidden rounded-full bg-muted"
+                                  role="progressbar"
+                                  aria-label={progress.filename ?? file.name}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={STAGE_PROGRESS[progress.stage]}
+                                >
+                                  <div
+                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-primary"}`}
+                                    style={{ width: `${STAGE_PROGRESS[progress.stage]}%` }}
+                                  />
+                                </div>
                               )}
-                              <span>{progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}</span>
                             </div>
                           )}
                         </div>
@@ -463,7 +448,7 @@ function UploadDocumentsCard() {
           )}
           <ErrorAlert error={error} />
         </div>
-        <DialogFooter className="border-t bg-muted/20 px-6 py-4">
+        <DialogFooter className="shrink-0 border-t bg-muted/20 px-6 py-4">
           <Button type="button" variant="outline" onClick={closeDialog} disabled={loading}>
             <Trans>Cancel</Trans>
           </Button>

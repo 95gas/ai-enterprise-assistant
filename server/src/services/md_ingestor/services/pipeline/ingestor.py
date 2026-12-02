@@ -26,7 +26,6 @@ from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
 NUM_WORKERS = settings.system.num_workers
 STORAGE_PATH = settings.STORAGE_PATH
 DATE_FORMAT = settings.DATE_FORMAT
@@ -76,10 +75,10 @@ class DocIngestor:
         self.vector_manager = vector_manager
         self.graph_manager = graph_manager
         self.storage_path = Path(STORAGE_PATH)
-        self.main_llm = model_manager.get_model(model_data=MODELS_INFO_DICT["doc_model"])
+        self.main_llm = model_manager.get_model_from_config(settings.llm_doc)
         self.logger.info("Loading LLMs helpers...")
-        self.helper_llm = model_manager.get_model(model_data=MODELS_INFO_DICT["helper_model"])
-        self.helper_vllm = model_manager.get_model(model_data=MODELS_INFO_DICT["vision_model"])
+        self.helper_llm = model_manager.get_model_from_config(settings.llm_helper)
+        self.helper_vllm = model_manager.get_model_from_config(settings.llm_vision)
         self.logger.success("LLMs helpers ready.")
 
         # Initialize dependencies with defaults if not provided
@@ -95,8 +94,8 @@ class DocIngestor:
             table_manager=table_manager
         )
         self.embedder = embedder or Embedder(
-            embedder_model=model_manager.get_model(model_data=MODELS_INFO_DICT["embedder_model"]),
-            provider=MODELS_INFO_DICT["embedder_model"]["provider"],
+            embedder_model=model_manager.get_model_from_config(settings.embedder),
+            provider=settings.embedder.provider,
             device=device,
             db_manager=db_manager
         )

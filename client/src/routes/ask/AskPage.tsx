@@ -16,15 +16,15 @@ import { defer, useLoaderData, useRevalidator, useSearchParams } from "react-rou
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
-import { getModels } from "@/api/model"
-import { Model } from "@/lib/types/Model"
+import { getChatModelStatus } from "@/api/model"
+import { ChatModelStatus } from "@/lib/types/ChatModelStatus"
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth"
 import { notifyTokenUsageUpdated } from "@/api/usage"
 
 function AskPage() {
   const { user } = useAuth()
-  const data = useLoaderData() as unknown as { models: Promise<Model[]> }
+  const data = useLoaderData() as unknown as { chatModelStatus: Promise<ChatModelStatus> }
   // Phase 44 round-4 (EW-44.16) — drive the chats-list sidebar
   // refresh after a new chat lands a real auto-generated name.
   // The chat-name BG task runs ~1-3 s AFTER the chat-invoke
@@ -34,11 +34,10 @@ function AskPage() {
   const revalidator = useRevalidator()
 
   const [openDocuments, setOpenDocuments] = useState(false)
-  const [models, setModels] = useState<Model[]>([])
   const socket = useSocket()
 
   const [message, setMessage] = useState("")
-  const [selectedModel, setSelectedModel] = useState<Model>()
+  const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
   const [workflow, setWorkflow] = useState<Workflow>(DEFAULT_WORKFLOW)
 
   // Phase 59.G — Apps sidebar tiles navigate here with `?app={workflow}`;
@@ -92,17 +91,14 @@ function AskPage() {
   }, [messages])
 
   useEffect(() => {
-    data.models.then((models) => {
-      setModels(models)
-      const defaultModel = models[0]
-      setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
-
-      if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || models.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
+    data.chatModelStatus.then((status) => {
+      setChatModel(status.chat_model)
+      if (status.chat_model.tot_tokens_timeframe >= status.chat_model.tokens_limit || status.total_tokens_timeframe >= user!.tot_token_limit) {
         setTokensBlock(true)
       }
     })
 
-  }, [user, data.models])
+  }, [user, data.chatModelStatus])
 
   useEffect(() => {
     if (chat?.id) {
@@ -195,27 +191,12 @@ function AskPage() {
           setAgentActions([])
           setTimeout(() => revalidator.revalidate(), 3000)
 
-          let updatedSelectedModel = selectedModel
-          const updatedModels = models.map(model => {
-            if (model.model === selectedModel?.model && model.provider === selectedModel.provider) {
-              updatedSelectedModel = {
-                ...model,
-                tot_tokens: model.tot_tokens + res.metadata.input_tokens + res.metadata.output_tokens,
-                tot_tokens_timeframe: model.tot_tokens_timeframe + res.metadata.input_tokens + res.metadata.output_tokens
-              }
-
-              return updatedSelectedModel
+          getChatModelStatus().then((status) => {
+            setChatModel(status.chat_model)
+            if (status.chat_model.tot_tokens_timeframe >= status.chat_model.tokens_limit || status.total_tokens_timeframe >= user!.tot_token_limit) {
+              setTokensBlock(true)
             }
-
-            return model
           })
-
-          setModels(updatedModels)
-          const defaultModel = updatedModels[0]
-          setSelectedModel(defaultModel && defaultModel.tot_tokens_timeframe < defaultModel.tokens_limit ? defaultModel : undefined)
-          if (!defaultModel || defaultModel.tot_tokens_timeframe >= defaultModel.tokens_limit || updatedModels.reduce((a, b) => a + b.tot_tokens_timeframe, 0) >= user!.tot_token_limit) {
-            setTokensBlock(true)
-          }
 
           const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata.chat_name : undefined
           saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
@@ -272,6 +253,7 @@ function AskPage() {
   }
 
   const onSend = async () => {
+    if (!chatModel) return
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
@@ -282,7 +264,7 @@ function AskPage() {
     const oldMessages = messages
     setUploadedFiles([])
     setWorkspaceFiles({})
-    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: userQuestion}, workflow)
+    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion}, workflow)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -309,7 +291,7 @@ function AskPage() {
               <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel!.model, provider: selectedModel!.provider, mode: mode, content: latestUserMessage}} />}
+                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage}} />}
                 {(loading || latestAssistantMessage !== undefined) && (
                   <AssistantMessageComponent
                     text={latestAssistantMessage ?? ""}
@@ -327,7 +309,7 @@ function AskPage() {
               disabled={tokensBlock || dateBlock}
               message={message}
               setMessage={setMessage}
-              selectedModel={selectedModel}
+              chatModel={chatModel}
               workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
               uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
               loading={loading}
@@ -391,9 +373,9 @@ const AskRoute: Route = {
   element: <AskPage />,
   loader: async () => {
     const chatWithMessages = new Promise((res) => res({messages: []}))
-    const models = getModels()
+    const chatModelStatus = getChatModelStatus()
 
-    return defer({ chatWithMessages, models })
+    return defer({ chatWithMessages, chatModelStatus })
   },
   handle: {
     getPageName: () => import.meta.env.VITE_NAME,

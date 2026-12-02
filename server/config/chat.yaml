@@ -1,3 +1,20 @@
+llm_chat:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 1500
+  context_window: 200000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+llm_helper:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 1500
+  context_window: 200000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+
 CHAT_HISTORY_BUFFER_SIZE: 8192
 WEB_SEARCH_TOP_PAGES: 5
 CHAT_ATTACHMENT_MAX_FILES: 5
@@ -12,12 +29,28 @@ llm_intent:
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
-    Route the user's request to only the specialists needed. Use web_search for
-    current or explicitly web-sourced information; document_search for requested
-    internal documents; read_files when uploaded files are relevant; write_markdown
-    when a Markdown file is requested; code for code generation, review, or testing.
-    Do not select a search specialist unless the request needs it. Return a concise
-    search query whenever web or document search is needed.
+    Route the user's request to only the specialists needed:
+    - document_search: ALWAYS select when the request relates to the internal
+      Travel Tech Knowledge Base, which contains:
+      1) EU Regulation (EC) No 261/2004 (air passenger rights, flight delays,
+         cancellations, denied boarding, distance thresholds, compensation tiers,
+         and airline right-to-care obligations).
+      2) Official Destination Playbooks (.docx) for Tokyo, Rome, Paris,
+         New York City, Barcelona, and London (neighborhoods, transit, sights,
+         dining, and local travel tips).
+      3) Travel Inventory & Trip Benchmarks (.xlsx) containing verified partner
+         accommodations (nightly rates, room types, minimum nights, house rules,
+         ratings), restaurant directories, attractions, and customer trip budgets.
+    - web_search: Use ONLY for live/real-time external events (e.g., today's
+      weather, active strikes, current flight status) or destinations/policies
+      outside the internal knowledge base above.
+    - read_files: Select whenever the user has attached or uploaded files in the
+      current session.
+    - write_markdown: Select when a downloadable Markdown file is requested.
+    - code: Select for code generation, review, or testing.
+    Do not select a search specialist unless the request needs it. When selecting
+    web_search or document_search, return a concise, keyword-rich search query
+    tailored to that source.
   user_prompt: |
     Conversation context:
     {history}
@@ -83,6 +116,7 @@ llm_vision:
   provider: "openrouter"
   temperature: 0.0
   max_tokens: 1500
+  context_window: 200000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |

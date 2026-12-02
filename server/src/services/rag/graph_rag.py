@@ -41,13 +41,7 @@ class GraphRAG(RAG):
             self.logger.info("Initializing graph manager...")
 
             # Create the graph store and its associated storage context
-            models_info = settings.models_info.model_dump()
-            embedder = models_info["embedder_model"]
-            embedding_dimensions = models_info["providers"][embedder["provider"]][embedder["custom_name"]].get(
-                "embedding_dimensions"
-            )
-            if not embedding_dimensions:
-                raise ValueError("The configured embedding model must define embedding_dimensions.")
+            embedding_dimensions = settings.embedder.embedding_dimensions
             graph_store = self.db_manager.create_vector_store(embedding_dimensions=embedding_dimensions)
             graph_storage_context = StorageContext.from_defaults(graph_store=graph_store)
 

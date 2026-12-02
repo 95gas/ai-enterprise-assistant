@@ -31,18 +31,17 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     expected_storage_path = settings.storage_path or Path.home() / "ask_storage" / "docs"
     assert settings.STORAGE_PATH == expected_storage_path
     assert settings.credentials.default_values.tot_token_limit == 10000
-    models = settings.models_info
-    assert models.chat_models[0].provider == "openrouter"
-    assert models.providers["openrouter"]["free_chat"]["actual_model_name"] == (
-        "openrouter:openai/gpt-6-luna"
-    )
-    assert models.embedder_model.provider == "openrouter"
-    assert models.providers["openrouter"]["free_embedder"]["actual_model_name"] == (
-        "qwen/qwen3-embedding-8b"
-    )
-    assert models.providers["openrouter"]["free_embedder"]["embedding_dimensions"] == 4096
-    # The local Hugging Face demo models remain available as an alternative.
-    assert models.providers["huggingface"]["demo_embedder"]["embedding_dimensions"] == 384
+    assert settings.llm_chat.provider == "openrouter"
+    assert settings.llm_chat.model_name == "openai/gpt-6-luna"
+    assert settings.llm_doc.provider == "openrouter"
+    assert settings.llm_doc.model_name == "openai/gpt-6-luna"
+    assert settings.embedder.provider == "openrouter"
+    assert settings.embedder.model_name == "qwen/qwen3-embedding-8b"
+    assert settings.embedder.embedding_dimensions == 4096
+    assert "chat_models" not in Settings.model_fields
+    assert "chat_model_options" not in Settings.model_fields
+    assert "embedder_options" not in Settings.model_fields
+    assert "models_info" not in Settings.model_fields
     assert settings.s3.url == "http://localhost:8333"
     assert settings.llm_intent.model_name == "openai/gpt-6-luna"
     assert settings.llm_intent.provider == "openrouter"

@@ -18,9 +18,6 @@ from src.common.document_processing.schemas.schemas import TableDescription
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
-MODELS_INFO_DICT = settings.models_info.model_dump()
-
-
 class TableHelper:
     """Handles the different steps of processing the tables for a better retrieval and understanding from the llm."""
 
@@ -39,8 +36,10 @@ class TableHelper:
         self.max_retry = max_retry
         self.counter = 0
         self.llm_doc_service = llm_doc_service
-        self.tokenizer = TokenCounter(provider=MODELS_INFO_DICT["doc_model"]["provider"],
-                                      model_name=MODELS_INFO_DICT["doc_model"]["custom_name"])
+        self.tokenizer = TokenCounter(
+            provider=settings.llm_doc.provider or "openai",
+            model_name=settings.llm_doc.model_name,
+        )
         self.logger.success("TableHelper ready.")
 
     def config_log(self, user:str):
@@ -182,6 +181,11 @@ class TableHelper:
 
                 # Retry logic
                 descr = await self.descr_table(sub_table, main_llm, helper_llm)
+                if not descr.strip():
+                    self.logger.warning(
+                        f"Empty table description for {filename}_{table_index}_part_{i}; using table content."
+                    )
+                    descr = sub_table
 
                 # Metadata updates
                 metadata = deepcopy(table_element["metadata"])
@@ -200,6 +204,11 @@ class TableHelper:
                 file.write(md_table)
 
             descr = await self.descr_table(md_table, main_llm, helper_llm)
+            if not descr.strip():
+                self.logger.warning(
+                    f"Empty table description for {filename}_{table_index}; using table content."
+                )
+                descr = md_table
 
             metadata = deepcopy(table_element["metadata"])
             metadata["table_tokens"] = self.tokenizer.count(md_table)
