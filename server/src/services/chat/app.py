@@ -11,7 +11,7 @@ Handles:
 
 This service is a thin HTTP layer on top of the existing core modules:
   src.services.chat  – ChatManager, QAManager, agents, workflows
-  src.services.rag           – VectorRAG, GraphRAG, CustomRetriever
+  src.services.rag           – VectorRAG, CustomRetriever
   src.services.authentication     – AuthService, JWT
 """
 

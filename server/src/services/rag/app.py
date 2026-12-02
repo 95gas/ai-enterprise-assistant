@@ -5,14 +5,14 @@ Handles:
   • Document ingestion (upload, extraction, chunking, embedding, indexing)
   • Document retrieval and listing
   • Document deletion
-  • Knowledge base management (vector + graph)
+  • Vector knowledge base management
   • Markdown page retrieval
   • Bucket listing
   • Integration with Temporal for orchestrated pipelines
 
 This service wraps the existing core modules:
-  src.services.rag            – VectorRAG, GraphRAG, orchestrator
-  src.core.knowledge      – VectorManager, GraphManager
+  src.services.rag            – VectorRAG, orchestrator
+  src.knowledge.vector        – VectorManager
   src.services.temporal   – Temporal document workflows
   src.common.connectors   – Neo4j, S3, Postgres
 """
@@ -186,7 +186,6 @@ async def retrieve_documents(
     try:
         retriever = CustomRetriever(
             database_manager=main_agent.get_neo4j_connection(),
-            graph_store=main_agent.graph_rag.get_graph_store(),
             similarity_top_k=body.top_k,
             user=user.email,
         )

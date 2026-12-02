@@ -1,8 +1,8 @@
 # `ai-enterprise-assistant`
 
-**Enterprise Multi-Agent Hybrid RAG & Conversational AI Platform**
+**Enterprise Multi-Agent Vector RAG & Conversational AI Platform**
 
-`ai-enterprise-assistant` is a full-stack, microservices-based Retrieval-Augmented Generation (RAG) and agentic AI system built for regulated enterprise environments. It combines **Hybrid Retrieval** (dense vector search + Neo4j Knowledge Graph traversal + reranking), an orchestrator with focused chat specialists, **multimodal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, **durable Temporal workflows**, and a **white-label React/TypeScript web application**.
+`ai-enterprise-assistant` is a full-stack, microservices-based Retrieval-Augmented Generation (RAG) and agentic AI system built for regulated enterprise environments. It combines **vector and full-text retrieval** over a Neo4j-backed vector index, an orchestrator with focused chat specialists, **multimodal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, **durable Temporal workflows**, and a **white-label React/TypeScript web application**.
 
 ---
 
@@ -10,8 +10,8 @@
 
 - **Multi-Agent Chat Orchestration**: Routes requests to web research, authorized document retrieval, uploaded-file reading, Markdown creation, and code-generation specialists, followed by a dedicated answer synthesizer that streams the user-facing response.
 - **Chat File Analysis**: Attach up to five PDF, TXT, CSV, XLS/XLSX, PNG, JPG/JPEG, WEBP, or BMP files for extraction and summarization (10 MB each, 20 MB total, up to 20 PDF pages).
-- **Hybrid Vector + Graph RAG**: Fuses semantic vector similarity (`VectorRAG`) with multi-hop Neo4j Knowledge Graph traversal (`GraphRAG`), pre-retrieval RBAC/metadata filtering, and cross-encoder/LLM reranking.
-- **Two-Stage Multimodal Ingestion (`md_maker` + `md_ingestor`)**: Parses PDFs, Office suites (`.docx`, `.pptx`, `.xlsx`), and SharePoint repositories into structured Markdown enriched with VLM/LLM image, slide, and table descriptions before indexing into Vector and Graph stores.
+- **Hybrid Vector Retrieval**: Combines semantic vector similarity and full-text search over the Neo4j-backed vector index, with pre-retrieval RBAC/metadata filtering.
+- **Two-Stage Multimodal Ingestion (`md_maker` + `md_ingestor`)**: Parses PDFs, Office suites (`.docx`, `.pptx`, `.xlsx`), and SharePoint repositories into structured Markdown enriched with VLM/LLM image, slide, and table descriptions before indexing chunks and embeddings into the vector store.
 - **Durable Workflow Execution**: Powered by **Temporal** to handle long-running ingestion pipelines, SharePoint syncs, and deep multi-agent research without HTTP timeouts or state loss.
 - **Enterprise Security, Privacy & Guardrails**: Supports LDAP/Active Directory and local JWT authentication, automated PII redaction (`pii_redactor`), programmable **NVIDIA NeMo Guardrails**, and document-level RBAC isolation.
 - **White-Label & Localized Web Client**: React + TypeScript + Tailwind/Shadcn SPA featuring live agent trace inspection, built-in PDF viewing, token usage forecasting, multi-language support (`en`, `it`, `zh` via Lingui), and white-label tenant builds (`default`, `askme`, `askme`, `necto`).
@@ -30,15 +30,14 @@ flowchart TB
     Guardrails --> Chat["Chat & Multi-Agent Service<br/>(7 Agents / Workflows / MCP)"]
     Guardrails --> MDMaker["MD Maker Service<br/>(PDF / Office / VLM Parser)"]
 
-    Chat <--> RAG["Hybrid RAG Service<br/>(VectorRAG + GraphRAG + Reranker)"]
+    Chat <--> RAG["RAG Service<br/>(Vector + Full-Text Retrieval)"]
     Chat <--> Temporal["Temporal Durable Workers"]
     MDMaker --> MDIngest["MD Ingestor Service<br/>(Chunker / Embedder / Indexer)"]
     Temporal --> MDMaker
     Temporal --> MDIngest
 
     Auth & Chat --> PG[("PostgreSQL")]
-    RAG & MDIngest --> Vec[("Vector Store")]
-    RAG & MDIngest --> Neo4j[("Neo4j Graph")]
+    RAG & MDIngest --> Neo4j[("Neo4j Vector Index")]
     MDMaker & MDIngest --> S3[("S3 Storage & SharePoint")]
 ```
 
@@ -316,7 +315,7 @@ For deep dives into system internals, API contracts, and operational runbooks, e
 - **[Documentation Hub](docs/README.md)** — Master index and technology matrix.
 - **[System & Microservices Architecture](docs/system_architecture.md)** — Service boundaries, shared libraries, and polyglot storage.
 - **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — intent routing, chat specialists, upload limits, citations, and safe code-execution approvals.
-- **[Hybrid RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — `md_maker`, `md_ingestor`, multimodal enrichment, `VectorRAG`, `GraphRAG`, and reranking.
+- **[Vector RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — `md_maker`, `md_ingestor`, multimodal enrichment, vector and full-text retrieval.
 - **[API Reference & Real-Time Streaming](docs/api_and_realtime_spec.md)** — Gateway REST endpoints and WebSocket event schemas.
 - **[Security, Privacy & Guardrails](docs/security_privacy_guardrails.md)** — LDAP/JWT auth, PII redaction, NeMo Guardrails, and document-level RBAC.
 - **[Frontend & White-Label Architecture](docs/frontend_and_whitelabel.md)** — React SPA architecture, Lingui i18n, and multi-tenant branding.

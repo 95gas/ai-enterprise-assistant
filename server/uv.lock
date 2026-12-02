@@ -3229,24 +3229,6 @@ wheels = [
 ]
 
 [[package]]
-name = "neo4j-graphrag"
-version = "1.7.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "fsspec" },
-    { name = "json-repair" },
-    { name = "neo4j" },
-    { name = "pydantic" },
-    { name = "pypdf" },
-    { name = "pyyaml" },
-    { name = "types-pyyaml" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/7c/5a/b9309d488b7cfe63326b6502b12dfae16558d64ead4d007b5e6392dd36ac/neo4j_graphrag-1.7.0.tar.gz", hash = "sha256:c6c1f730e680d8af3ff3e1ee6086c465c15dd3245157e6c40606ac3ddae7d4f0", size = 104306, upload-time = "2025-04-28T12:15:23.059Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/98/2a/b9e29d7a1068302f94dc05d682f1068795947f6c0a99d8274e7f1ca29d23/neo4j_graphrag-1.7.0-py3-none-any.whl", hash = "sha256:29a854f2f1e268f043446cdd387c72ee954b87726329ef6479c59ed7b9cf0751", size = 180365, upload-time = "2025-04-28T12:15:20.916Z" },
-]
-
-[[package]]
 name = "nest-asyncio"
 version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -5477,9 +5459,7 @@ dependencies = [
     { name = "narwhals" },
     { name = "nemoguardrails" },
     { name = "neo4j" },
-    { name = "neo4j-graphrag" },
     { name = "nest-asyncio" },
-    { name = "networkx" },
     { name = "nh3" },
     { name = "nltk" },
     { name = "nodeenv" },
@@ -5864,9 +5844,7 @@ requires-dist = [
     { name = "narwhals", specifier = "==2.15.0" },
     { name = "nemoguardrails", specifier = ">=0.15,<1.0" },
     { name = "neo4j", specifier = "==5.28.2" },
-    { name = "neo4j-graphrag", specifier = "==1.7.0" },
     { name = "nest-asyncio", specifier = "==1.6.0" },
-    { name = "networkx", specifier = "==3.4.2" },
     { name = "nh3", specifier = "==0.3.2" },
     { name = "nltk", specifier = "==3.9.2" },
     { name = "nodeenv", specifier = "==1.9.1" },

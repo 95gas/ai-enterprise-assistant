@@ -8,20 +8,17 @@ from src.services.chat.agents.orchestrator import OrchestratorAgent
 from src.common.connectors.postgres.base import PostgresManager
 from src.services.rag.retriever import CustomRetriever
 from src.common.logging.logger import DebugLogger
-from src.services.rag.graph_rag import GraphRAG
 
 
 class QAManager:
     def __init__(self,
                  db_manager_neo4j: Neo4jDBManager,
                  db_manager: PostgresManager,
-                 graph_rag: GraphRAG,
                  user: Optional[str] = None,
                  logger: Optional[DebugLogger] = None,
                  ):
         self.db_manager_neo4j = db_manager_neo4j
         self.db_manager = db_manager
-        self.graph_rag = graph_rag
         self.user = user
         self.logger = logger or DebugLogger(user=self.user,
                                             class_name=self.__class__.__name__,
@@ -36,7 +33,6 @@ class QAManager:
         """Set up the retriever, restricting results to the user's groups."""
         retriever = CustomRetriever(
             database_manager=self.db_manager_neo4j,
-            graph_store=self.graph_rag.get_graph_store(),
             llm=llm,
             node_postprocessors=[SimilarityPostprocessor(similarity_cutoff=0.8)],
             user=self.user

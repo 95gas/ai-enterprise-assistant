@@ -57,7 +57,7 @@ flowchart TB
 - `apps.ts`: Tenant/application configuration metadata.
 - `chat.ts`: Conversation CRUD, message submission, and feedback endpoints.
 - `document.ts`: Document upload (`styled-dropzone.tsx`), listing (`DocumentsTableCard.tsx`), and deletion.
-- `featureFlags.ts`: Dynamic feature toggles (`useFeatureFlags.ts`) controlling experimental agents, GraphRAG visibility, or SharePoint sync UI.
+- `featureFlags.ts`: Dynamic feature toggles (`useFeatureFlags.ts`) controlling experimental agents or SharePoint sync UI.
 - `model.ts`: Available LLM/agent profile discovery.
 - `usage.ts`: Token usage metrics and forecasting queries.
 

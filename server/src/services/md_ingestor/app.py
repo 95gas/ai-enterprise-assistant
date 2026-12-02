@@ -14,7 +14,6 @@ from src.common.microservices.base import Microservice
 from src.common.models.manager import ModelManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
-from src.services.rag.graph_rag import GraphRAG
 from src.common.realtime import emit_document_progress
 from config.settings import SettingsManager
 
@@ -44,11 +43,8 @@ class MdIngestor(Microservice[InputData, OutputData]):
             # Initialize RAG systems if not provided
             self.logger.info("Initializing Knowledge...")
             self.vector_rag = VectorRAG(db_manager=self.db_manager_neo4j)
-            self.graph_rag = GraphRAG(db_manager=self.db_manager_neo4j)
             self.vector_manager = self.vector_rag.knowledge_manager
-            self.graph_manager = self.graph_rag.knowledge_manager
             self.vector_manager.load_index()
-            self.graph_manager.load_index()
             self.logger.success("Knowledge ready.")
 
             # Initialize document ingestor
@@ -61,7 +57,6 @@ class MdIngestor(Microservice[InputData, OutputData]):
             self.doc_ingestor = DocIngestor(
                 model_manager=self.model_manager,
                 vector_manager=self.vector_manager,
-                graph_manager=self.graph_manager,
                 db_manager_neo4j=self.db_manager_neo4j,
                 db_manager=self.db_manager,
                 db_manager_s3=self.db_manager_s3

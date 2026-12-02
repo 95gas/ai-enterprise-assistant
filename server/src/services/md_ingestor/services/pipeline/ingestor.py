@@ -11,13 +11,11 @@ from src.knowledge.provenance import default_provenance_tracker, generate_uuid7
 from src.services.md_ingestor.services.pipeline.chunker import FileChunker
 from src.services.md_ingestor.services.pipeline.embedder import Embedder
 from src.common.document_processing.services.llm_service import LLMService
-# from src.core.knowledge.graph.entities import MetadataExtraction
 from src.common.document_processing.utils.storage import StorageManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.common.document_processing.parser.table import TableHelper
 from src.common.connectors.postgres.base import PostgresManager
 from src.knowledge.vector.manager import VectorManager
-from src.knowledge.graph.manager import GraphManager
 from src.common.connectors.s3.manager import S3DBManager
 from src.common.utils.validator import FileManager
 from src.common.models.manager import ModelManager
@@ -43,7 +41,6 @@ class DocIngestor:
             model_manager: ModelManager,
             device: Optional[str] = DEVICE,
             vector_manager: Optional[VectorManager] = None,
-            graph_manager: Optional[GraphManager] = None,
             db_manager: Optional[PostgresManager] = None,
             db_manager_neo4j: Optional[Neo4jDBManager] = None,
             db_manager_s3: Optional[S3DBManager] = None,
@@ -58,7 +55,6 @@ class DocIngestor:
         Initialize the DocumentIngestor.
         :param model_manager: Instance of modelManager for handling the llms.
         :param vector_manager: Instance of VectorManager for handling vector storage.
-        :param graph_manager: Instance of GraphManager for handling graph storage.
         :param storage_manager: Optional custom StorageManager instance.
         :param file_manager: Optional custom FileManager instance.
         :param post_processor: Optional custom PostProcessor instance.
@@ -73,7 +69,6 @@ class DocIngestor:
         self.db_manager_neo4j = db_manager_neo4j
         self.db_manager_s3 = db_manager_s3
         self.vector_manager = vector_manager
-        self.graph_manager = graph_manager
         self.storage_path = Path(STORAGE_PATH)
         self.main_llm = model_manager.get_model_from_config(settings.llm_doc)
         self.logger.info("Loading vision model...")
@@ -287,8 +282,7 @@ class DocIngestor:
                 self._handle_vector_storage(elements=elements, filename=file.filename)
                 if progress_filename:
                     progress_filename(f"{file.filename}")
-                # Insert nodes into graph storage
-                # self._handle_graph_storage(elements=elements, s3_bucket=file.s3_bucket, s3_path=file.s3_path, filename=file.filename)
+
             return 
         except Exception as e:
             self.logger.error(f"Error processing file: {file.filename}: {e}")
@@ -353,32 +347,12 @@ class DocIngestor:
         self.write_to_file(nodes=elements, output_path=self.output_path, filename=filename)
         self.logger.success(f"Successfully saved elements for '{filename}' to {self.output_path / filename}.json")
 
-    def _handle_graph_storage(self, elements: List[Dict[str, Any]], s3_bucket: str, s3_path: str, filename: str) -> None:
-        """
-        Converts elements to nodes and stores them in the graph database.
-
-        :param elements: The list of processed elements from the document.
-        :param filename: The name of the source document, used as an identifier.
-        """
-        try:
-            self.logger.info(f"Storing nodes for '{filename}' in the graph storage...")
-            nodes_graph_store = self.elements_to_nodes(elements=elements, filename=filename, embedding=False)
-
-            # Insert the nodes into the graph manager
-            self.graph_manager.insert_nodes(nodes_graph_store, filename)
-            self.logger.success(f"Successfully stored nodes for '{filename}' in the graph storage.")
-
-        except Exception as e:
-            self.logger.error(f"Failed to store '{filename}' in graph storage. Attempting rollback from vector DB.")
-            self.db_manager_neo4j.delete_document(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename)
-            raise e
-
     def _handle_vector_storage(self, elements: List[Dict[str, Any]], filename: str) -> None:
         """
         Converts elements to nodes and inserts them into the vector store.
         """
         # Convert elements to nodes suitable for the vector store
-        nodes = self.elements_to_nodes(elements=elements, filename=filename, embedding=True)
+        nodes = self.elements_to_nodes(elements=elements, filename=filename)
 
         # Save nodes to a file for debugging purposes
         debug_path = self.output_path or self.storage_path.parent / "debug" / "chunks"
@@ -506,18 +480,16 @@ class DocIngestor:
 
     def elements_to_nodes(self,
                           elements: List[Dict[str, Any]],
-                          filename: str,
-                          embedding: bool
+                          filename: str
                           ) -> List[TextNode]:
         """
         Convert elements into a list of TextNode objects.
         :param elements: List of elements to convert.
         :param filename: the filename to which the elements belong to.
-        :param embedding: Whether to include embeddings in the nodes.
         :return: List of TextNode objects.
         """
         try:
-            return self._elements_to_nodes(elements=elements, filename=filename, embedding=embedding)
+            return self._elements_to_nodes(elements=elements, filename=filename)
         except FileProcessingError as e:
             self.logger.error(
                 f"An error of type {e.error_type} occurred during processing file {e.filename}. The cause of exception is the following: {e.message}",
@@ -525,26 +497,24 @@ class DocIngestor:
             raise
 
     @staticmethod
-    def _elements_to_nodes(elements: List[Dict[str, Any]], filename: str, embedding: bool) -> List[TextNode]:
+    def _elements_to_nodes(elements: List[Dict[str, Any]], filename: str) -> List[TextNode]:
         """
         Helper for converting elements into a list of TextNode objects.
         :param elements: List of elements to convert.
-        :param embedding: Whether to include embeddings in the nodes.
         :return: List of TextNode objects.
         """
         try:
-            if embedding:
-                missing_embedding = next(
-                    (index for index, item in enumerate(elements) if "embeddings" not in item),
-                    None,
-                )
-                if missing_embedding is not None:
-                    raise ValueError(f"Missing embedding for chunk {missing_embedding + 1}")
+            missing_embedding = next(
+                (index for index, item in enumerate(elements) if "embeddings" not in item),
+                None,
+            )
+            if missing_embedding is not None:
+                raise ValueError(f"Missing embedding for chunk {missing_embedding + 1}")
 
             nodes = [
                 TextNode(
                     text=item["text"],
-                    embedding=item["embeddings"] if embedding else None,
+                    embedding=item["embeddings"],
                     metadata=item["metadata"],
                     metadata_seperator="\n",
                     metadata_template="{key}: {value}",

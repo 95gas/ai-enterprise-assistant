@@ -2,7 +2,7 @@
 
 Welcome to the engineering documentation for **`ai-enterprise-assistant`**, an enterprise-grade Retrieval-Augmented Generation (RAG) and conversational AI platform.
 
-The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph traversal + cross-encoder reranking), an orchestrated set of focused chat specialists, an isolated code runner, **durable ingestion workflows** via Temporal, **multi-modal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, and a **white-label React/TypeScript web client**.
+The system combines **hybrid vector retrieval** (dense vector search + full-text search over a Neo4j-backed vector index), an orchestrated set of focused chat specialists, an isolated code runner, **durable ingestion workflows** via Temporal, **multi-modal document ingestion**, **NVIDIA NeMo Guardrails & PII redaction**, and a **white-label React/TypeScript web client**.
 
 ---
 
@@ -12,7 +12,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | :--- | :--- |
 | **[System & Microservices Architecture](SYSTEM_ARCHITECTURE.md)** | High-level topology, service boundaries, data persistence (PostgreSQL, Neo4j, S3, SharePoint), inter-service contracts, and end-to-end request flows. |
 | **[Chat Agent and Tools](MULTI_AGENT_AND_WORKFLOWS.md)** | Intent routing, web/document/file specialists, Markdown generation, citations, and approval-gated isolated code execution. |
-| **[Hybrid RAG & Document Ingestion Pipeline](HYBRID_RAG_AND_INGESTION.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, `VectorRAG`, `GraphRAG`, metadata filtering, and reranking. |
+| **[Vector RAG & Document Ingestion Pipeline](HYBRID_RAG_AND_INGESTION.md)** | Two-stage ingestion (`md_maker` + `md_ingestor`), multi-modal table/image/slide enrichment, vector and full-text retrieval, and metadata filtering. |
 | **[API Reference & Real-Time Streaming](API_AND_REALTIME_SPEC.md)** | Gateway REST APIs (`/login`, `/conversation`, `/ingest`), internal microservice contracts, WebSocket/Socket event protocol, and trace streaming schemas. |
 | **[Security, Privacy & Guardrails](SECURITY_PRIVACY_GUARDRAILS.md)** | Authentication (LDAP + local DB + JWT), NVIDIA NeMo Guardrails integration, automated PII redaction, RBAC document filtering, and secrets management. |
 | **[Frontend & White-Label Architecture](FRONTEND_AND_WHITELABEL.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `askme`, `askme`, `necto`). |
@@ -28,7 +28,7 @@ The system combines **Hybrid RAG** (dense vector search + Neo4j Knowledge Graph 
 | **API Gateway & Services** | Python 3.10+, FastAPI, Uvicorn, Pydantic, `uv` dependency management |
 | **Chat Agent & Tooling** | PydanticAI orchestrator and specialists, document/web/file retrieval, Markdown generation, approval-gated code sandbox |
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
-| **Retrieval & Knowledge** | Hybrid Vector Search, Neo4j Knowledge Graph (`GraphRAG`), UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
+| **Retrieval & Knowledge** | Hybrid vector/full-text search over Neo4j, UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
 | **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (graph store), Amazon S3 / Object Storage, Microsoft SharePoint, Elasticsearch (legacy migration support) |
 | **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, optional `rbac.rego` for a remote OPA server), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, JWT Auth |

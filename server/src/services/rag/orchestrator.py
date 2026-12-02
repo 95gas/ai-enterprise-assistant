@@ -2,9 +2,7 @@ from dataclasses import dataclass, field
 from typing import List, Any, Dict, Optional, Callable
 
 from src.services.chat.chat_manager import ChatManager
-from src.knowledge.graph.manager import GraphManager
 from src.knowledge.vector.manager import VectorManager
-from src.services.rag.graph_rag import GraphRAG
 from src.services.rag.vector_rag import VectorRAG
 from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
@@ -21,17 +19,15 @@ main_agent = None
 @dataclass
 class MainAgent:
     """
-    Orchestrates core components for knowledge management and conversational AI,
-    integrating graph and vector knowledge systems with ingestion and chat handling.
+    Orchestrates core components for vector knowledge management and conversational AI,
+    integrating vector retrieval with ingestion and chat handling.
     """
     logger: DebugLogger = field(default_factory=DebugLogger)
     db_manager: Optional[PostgresManager] = None
     db_manager_neo4j: Optional[Neo4jDBManager] = None
     db_manager_s3: Optional[S3DBManager] = None
     vector_rag: Optional[VectorRAG] = None
-    graph_rag: Optional[GraphRAG] = None
     vector_manager: Optional[VectorManager] = None
-    graph_manager: Optional[GraphManager] = None
     model_manager: Optional[ModelManager] = None
     user: str = None
 
@@ -58,7 +54,6 @@ class MainAgent:
             # Initialize RAG systems if not provided
             self.logger.info("Initializing Knowledge...")
             self.vector_rag = self.vector_rag or VectorRAG(db_manager=self.db_manager_neo4j)
-            self.graph_rag = self.graph_rag or GraphRAG(db_manager=self.db_manager_neo4j)
             self.logger.success("Knowledge ready.")
 
             # Initialize document ingestor
@@ -93,7 +88,6 @@ class MainAgent:
         """
         chat_manager = ChatRepo(self.db_manager)
         chat_manager = ChatManager(vector_rag=self.vector_rag,
-                                   graph_rag=self.graph_rag,
                                    db_manager_neo4j=self.db_manager_neo4j,
                                    db_manager=chat_manager,
                                    user=self.user)

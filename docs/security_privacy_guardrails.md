@@ -65,8 +65,8 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
   - Supports remote OPA server evaluation (`OPA_URL`) with fail-closed behavior (`OPA_FAIL_CLOSED=true`) and deterministic local policy fallback when no external OPA server is configured. `config/opa/rbac.rego` provides the equivalent policy for a separately deployed OPA server.
   - Exposes `POST /authorize` on the Authentication Service and `require_opa_permission(...)` FastAPI / Flask guards.
 - **Metadata-Driven Access Control (`services/rag/filters.py`)**:
-  - Every ingested document chunk in the Vector Store and node in Neo4j carries ownership and role metadata (`owner_id`, `allowed_roles`, `tenant_id`).
-  - At query time, `RetrieverFilters` injects mandatory access predicates into both `VectorRAG` and `GraphRAG`, ensuring users can never retrieve or infer knowledge from unauthorized documents.
+  - Every ingested document chunk in the Neo4j-backed vector index carries visibility metadata.
+  - At query time, the retriever applies mandatory access predicates to vector and full-text searches, preventing retrieval of unauthorized chunks.
 - **Scoped document retrieval**:
   - When a user selects documents, pages, or chunks, those filters are applied by the retriever before results are exposed to the chat agent.
 

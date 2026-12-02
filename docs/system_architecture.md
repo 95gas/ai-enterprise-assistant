@@ -104,12 +104,12 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
   - `workflows/base.py`: Shared retrieval, model, and streaming primitives used by the orchestrator.
   - `temporal.py`: Dispatches long-running or asynchronous chat workflows to Temporal.
 
-### 4. Hybrid RAG Service (`server/src/services/rag/`)
-- **Role**: High-precision knowledge retrieval combining semantic vector search and graph relational reasoning.
+### 4. Vector RAG Service (`server/src/services/rag/`)
+- **Role**: Knowledge retrieval combining semantic vector search and full-text search over the Neo4j-backed vector index.
 - **Key Modules**:
-  - `orchestrator.py`: Executes parallel or sequential retrieval across vector and graph backends and fuses candidate sets.
-  - `vector_rag.py`: Dense embedding similarity search.
-  - `graph_rag.py`: Entity extraction and multi-hop Cypher traversal over Neo4j.
+  - `orchestrator.py`: Initializes the vector RAG and chat orchestration components.
+  - `vector_rag.py`: Initializes the vector index manager.
+  - `retriever.py`: Executes vector and full-text searches with metadata and access-control filters.
   - `filters.py`: Metadata, tenant, and document-level access control filtering.
   - `reranker.py`: Cross-encoder / LLM-based relevance scoring to reorder retrieved passages before synthesis.
 

@@ -88,16 +88,6 @@ class Neo4jDBManager:
         self.logger.set_user(user)
 
 
-    def create_graph_store(self):
-        """
-        Creates and returns a Neo4jPropertyGraphStore instance.
-
-        :return: Instance of Neo4jPropertyGraphStore.
-        :rtype: Neo4jPropertyGraphStore
-        """
-        return self
-
-
     def create_vector_store(self, embedding_dimensions: int = 1536, hybrid_search: bool = True):
         """
         Creates and returns a Neo4jVectorStore instance.

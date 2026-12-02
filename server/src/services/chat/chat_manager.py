@@ -10,7 +10,6 @@ from src.services.chat.schema import AgentProgress, Source, Response
 from src.services.chat.qa_manager import QAManager
 from src.common.logging.logger import DebugLogger
 from src.services.rag.vector_rag import VectorRAG
-from src.services.rag.graph_rag import GraphRAG
 from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
@@ -23,7 +22,6 @@ class ChatManager:
     Manages chat sessions, including user interaction, chat history, and LLM queries.
     """
     vector_rag: VectorRAG
-    graph_rag: GraphRAG
     db_manager_neo4j: Neo4jDBManager
     db_manager: PostgresManager
     similarity_postprocessor: SimilarityPostprocessor = field(
@@ -60,7 +58,6 @@ class ChatManager:
         self.logger.info("Initializing chat session...")
         self.initialize_chat_history(chat_history)
         self.qa_manager = QAManager(
-            graph_rag=self.graph_rag,
             db_manager_neo4j=self.db_manager_neo4j,
             db_manager=self.db_manager,
             user=self.user,

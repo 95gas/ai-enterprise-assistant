@@ -1,6 +1,6 @@
-# Hybrid RAG Engine & Document Ingestion Pipeline
+# Vector RAG Engine & Document Ingestion Pipeline
 
-`ai-enterprise-assistant` implements a **Temporal-orchestrated ingestion pipeline** (`raw → Markdown (md-converter / md_maker) → S3 → chunk → embed → Neo4j`) with **UUIDv7 `KnowledgeSourceID` provenance tracing** (`server/src/knowledge/provenance.py`) paired with a **Hybrid Retrieval-Augmented Generation (`rag`) service** that fuses dense vector similarity search with Neo4j Knowledge Graph traversal and neural/LLM reranking.
+`ai-enterprise-assistant` implements a **Temporal-orchestrated ingestion pipeline** (`raw → Markdown (md-converter / md_maker) → S3 → chunk → embed → Neo4j vector index`) with **UUIDv7 `KnowledgeSourceID` provenance tracing** (`server/src/knowledge/provenance.py`) paired with a retrieval service that combines dense vector similarity and full-text search.
 
 Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
 
@@ -30,34 +30,27 @@ flowchart LR
     subgraph Stage2["Stage 2: MD Ingestor (services/md_ingestor/)"]
         Chunk["Structure-Aware Chunker<br/>(pipeline/chunker.py)"]
         Embed["Batch Embedder<br/>(pipeline/embedder.py)"]
-        GraphExt["Entity & Relation Extractor<br/>(knowledge/graph/)"]
     end
 
     subgraph Stores["Knowledge Stores"]
         S3MD[("S3 Markdown Store")]
-        VecDB[("Vector Index")]
-        Neo4j[("Neo4j Knowledge Graph")]
+        Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Hybrid RAG (services/rag/)"]
+    subgraph Retrieval["Stage 3: Vector RAG (services/rag/)"]
         Filter["Metadata & RBAC Filters<br/>(filters.py)"]
-        VecRAG["VectorRAG<br/>(vector_rag.py)"]
-        GraphRAG["GraphRAG<br/>(graph_rag.py)"]
+        Retriever["Vector + Full-Text Retriever<br/>(retriever.py)"]
         Rerank["Cross-Encoder / LLM Reranker<br/>(reranker.py)"]
-        Orch["RAG Orchestrator<br/>(orchestrator.py)"]
     end
 
     Upload & SP & S3Raw --> Parsers
     Parsers --> Part --> VLM --> MDVal
     MDVal --> S3MD
     MDVal --> Chunk
-    Chunk --> Embed --> VecDB
-    Chunk --> GraphExt --> Neo4j
+    Chunk --> Embed --> Neo4j
 
-    Filter --> VecRAG & GraphRAG
-    VecDB --> VecRAG
-    Neo4j --> GraphRAG
-    VecRAG & GraphRAG --> Orch --> Rerank
+    Filter --> Retriever
+    Neo4j --> Retriever --> Rerank
 ```
 
 ---
@@ -83,7 +76,7 @@ The **`md_maker`** microservice converts heterogeneous enterprise files into cle
 
 ---
 
-## Stage 2: Chunking & Dual Indexing (`services/md_ingestor/`)
+## Stage 2: Chunking & Vector Indexing (`services/md_ingestor/`)
 
 The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (directly via HTTP or orchestrated asynchronously via Temporal `activities.py`).
 
@@ -92,29 +85,19 @@ The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (
    - Attaches rich provenance metadata to every chunk: `document_id`, `filename`, `page_number`, `section_title`, `language`, `source_type` (S3/SharePoint/Upload), and access-control tags.
 2. **Dense Vector Embedding (`pipeline/embedder.py`)**:
    - Computes dense vector representations using the configured embedding model in `models.yaml` and `common/models/manager.py`.
-3. **Knowledge Graph Extraction & Dual Persistence (`pipeline/ingestor.py` & `src/knowledge/graph/`)**:
-   - Extracts domain entities (`entities.py`, `schema/knowledge_graph.py`) and semantic relationships (`MENTIONS`, `PART_OF`, `RELATES_TO`, `AUTHORED_BY`).
-   - Upserts nodes and edges into **Neo4j** via `knowledge/graph/manager.py` and `common/connectors/neo4j/manager.py`.
-   - Upserts chunk vectors and metadata payloads into the **Vector Store** via `knowledge/vector/manager.py`.
+3. **Vector Indexing (`pipeline/ingestor.py` & `src/knowledge/vector/`)**:
+   - Converts embedded chunks and their metadata into vector-store records.
+   - Upserts chunk text, embeddings, and metadata into Neo4j via `knowledge/vector/manager.py`.
 
----
+## Stage 3: Vector RAG Retrieval (`services/rag/`)
 
-## Stage 3: Hybrid RAG Retrieval (`services/rag/`)
-
-When a user or agent submits a query, `rag/app.py` delegates to `rag/orchestrator.py`, which coordinates four specialized components:
+When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 
 ### 1. Pre-Retrieval Metadata & Security Filtering (`filters.py`)
-- Translates user RBAC permissions, selected document IDs (from `Focus` workflow), date ranges, and language preferences into backend-native filter predicates for both the Vector Store and Neo4j.
+- Translates user RBAC permissions and selected documents, pages, and chunks into backend-native predicates for the indexed chunks.
 - Verified by `server/tests/test_retriever_filters.py`.
 
-### 2. Dense Vector Retrieval (`vector_rag.py`)
-- Encodes the user query (and optional multi-query expansions) into dense vectors.
-- Performs top-$k$ approximate nearest neighbor (ANN) search constrained by `RetrieverFilters`.
-
-### 3. Knowledge Graph Retrieval (`graph_rag.py`)
-- Identifies key entities in the user query and matches them against Neo4j nodes (`knowledge/graph/manager.py`).
-- Traverses $n$-hop subgraphs to retrieve multi-hop relational facts that pure cosine similarity often misses (e.g., cross-document dependencies, component hierarchies, organizational relationships).
-
-### 4. Fusion & Neural/LLM Reranking (`orchestrator.py` & `reranker.py`)
-- Deduplicates and merges candidate chunks from `VectorRAG` and `GraphRAG` using Reciprocal Rank Fusion (RRF) or weighted score normalization.
-- Passes the merged top-$N$ candidates through `reranker.py` (Cross-Encoder or LLM relevance scorer) to select the highest-precision top-$k$ context passages returned to the chat agent's document-search tool.
+### 2. Hybrid Vector and Full-Text Retrieval (`retriever.py`)
+- Encodes the user query and searches the vector index for semantically similar chunks.
+- Searches the full-text index for keyword matches, combines the candidate rankings, and returns the top results.
+- Applies the same visibility and selection filters to both searches.

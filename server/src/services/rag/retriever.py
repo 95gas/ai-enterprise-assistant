@@ -5,7 +5,6 @@ from src.knowledge.nodes import (
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.common.logging.logger import DebugLogger
 import re, json
-from src.knowledge.graph.manager import GraphManager
 from src.services.rag.filters import build_start_query
 
 
@@ -17,7 +16,6 @@ class CustomRetriever:
     def __init__(
             self,
             database_manager: Neo4jDBManager,
-            graph_store: Any,
             hybrid_mode: bool = True,
             similarity_top_k: int = 25,
             text_node_property: str = "text",
@@ -50,7 +48,6 @@ class CustomRetriever:
         self.database = database_manager
         self._hybrid_search = hybrid_mode
         self._similarity_top_k = similarity_top_k
-        self.graph_store = graph_store
         self.llm = llm
         if embed_model is None:
             from config.settings import SettingsManager
@@ -165,9 +162,7 @@ class CustomRetriever:
         '''
         vector_nodes = self.rerank_nodes(vector_nodes, query_bundle)
         '''
-        # graph_nodes = self._retrieve_graph_nodes(query_bundle)
-        combined_nodes = vector_nodes  # + graph_nodes
-        return combined_nodes
+        return vector_nodes
 
     def retrieve_all_nodes(self) -> List[NodeWithScore]:
         """
@@ -236,32 +231,6 @@ class CustomRetriever:
         if result:
             return result.group(1)
         return cypher_query
-
-    def _retrieve_graph_nodes(self,
-                              query_bundle: QueryBundle):
-        self.logger.info("Starting graph node retrieval...")
-
-        graph_nodes = GraphManager.custom_query(query_bundle)
-        try:
-            # filter based on groups
-            nodes_final: List[NodeWithScore] = []
-            if graph_nodes:
-                _dict = graph_nodes[0]
-                key = list(_dict.keys())[0]
-                result = _dict[key]
-                visibility_groups = result["visibility_groups"]
-                if any(x in visibility_groups for x in self.groups):
-                    nodes_final.append(NodeWithScore(
-                        node=TextNode(
-                            text=result["text"] if "text" in list(result.keys()) else result["markdown_table"]
-                        ),
-                        score=1)
-                    )
-                self.logger.success(f"Retrieved {len(nodes_final)} graph nodes successfully.")
-            return nodes_final
-        except Exception as e:
-            self.logger.error(str(e))
-            return []
 
     def _retrieve_vector_nodes(self,
                                query_bundle: QueryBundle,

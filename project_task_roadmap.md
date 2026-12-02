@@ -10,7 +10,7 @@
 | `[DONE]` | **Unify Framework to PydanticAI** | Remove LlamaIndex framework and `llm_chat`; unified the framework and converted everything to PydanticAI. |
 | `[DONE]` | **Set `llm_chat_name`** | Configure and define the `llm_chat_name` identifier. |
 | `[DONE]` | **Remove Knowledge Graph** | Simplified architecture by removing the knowledge graph; relying exclusively on the vector store here. |
-| `[ ]` | **Add Identity to the LLM** | Establish and configure a clear system identity/persona for the LLM. |
+| `[DONE]` | **Add Identity to the LLM** | Establish and configure a clear system identity/persona for the LLM. |
 | `[ ]` | **Add Descriptions to All Functions** | Add clear docstrings/descriptions to all functions to support PydanticAI tool schemas and maintainability. |
 | `[ ]` | **Rewrite Using PEP** | Refactor and format the codebase to strictly follow Python Enhancement Proposals (e.g., PEP 8 style, PEP 484 type hints). |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |

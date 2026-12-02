@@ -6,15 +6,14 @@ from src.common.logging.logger import DebugLogger
 
 class RAG(ABC):
     """
-    A hybrid retrieval pipeline utilizing Neo4j for both vector-based document retrieval
-    and knowledge graph storage. Supports structured and unstructured query handling.
+    A retrieval pipeline backed by the configured vector store.
     """
 
     def __init__(self,
                  logger: Optional[DebugLogger] = None,
                  db_manager: Optional[Neo4jDBManager] = None) -> None:
         """
-        Initializes the RAG pipeline with components for graph and vector-based retrieval.
+        Initializes the RAG pipeline and its knowledge manager.
 
         :param db_manager: Instance of Neo4jDBManager for database interaction (optional).
         """
