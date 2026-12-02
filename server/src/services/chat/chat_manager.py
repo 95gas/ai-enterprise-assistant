@@ -6,7 +6,6 @@ from llama_index.core.base.llms.types import ChatMessage
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 
 from src.services.chat.chat_history import ChatHistoryManager
 from src.common.connectors.neo4j.manager import Neo4jDBManager
@@ -31,7 +30,7 @@ class ChatManager:
     graph_rag: GraphRAG
     db_manager_neo4j: Neo4jDBManager
     db_manager: PostgresManager
-    helper_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI]
+    helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI]
     similarity_postprocessor: SimilarityPostprocessor = field(
         default_factory=lambda: SimilarityPostprocessor(similarity_cutoff=0))
     chat_history_manager: Optional[ChatHistoryManager] = field(init=False, default=None)
@@ -88,7 +87,7 @@ class ChatManager:
     
 
     async def get_answer(self,
-                         llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                         llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                          req_info: Dict = None,
                          ) -> AsyncGenerator[Any, None]:
         """

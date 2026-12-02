@@ -105,8 +105,6 @@ def build_pydantic_ai_model(
             resolved_provider = "openrouter"
         elif "azure" in cls_name:
             resolved_provider = "azure"
-        elif "ollama" in cls_name:
-            resolved_provider = "ollama"
         elif "google" in cls_name or "gemini" in cls_name:
             resolved_provider = "google"
         elif "huggingface" in cls_name:
@@ -135,12 +133,6 @@ def build_pydantic_ai_model(
             api_key=api_key,
             system="openrouter",
         )
-
-    if resolved_provider == "ollama":
-        base_url = getattr(llm, "base_url", None) or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-        if not base_url.rstrip("/").endswith("/v1"):
-            base_url = f"{base_url.rstrip('/')}/v1"
-        return OpenAIModel(resolved_name, base_url=base_url, api_key="ollama")
 
     if resolved_provider == "azure":
         from openai import AsyncAzureOpenAI

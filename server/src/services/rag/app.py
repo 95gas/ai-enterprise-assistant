@@ -39,6 +39,7 @@ from src.common.logging.logger import DebugLogger
 from src.common.models.llama_config import LIConfig
 from src.common.utils.validator import FileManager
 from src.common.schema.documents import DocumentToProcess, ProcessingConfig
+from src.common.realtime import emit_document_progress
 from src.services.authentication.client import require_user
 from src.services.rag.orchestrator import get_main_agent
 from src.services.rag.retriever import CustomRetriever
@@ -333,6 +334,7 @@ async def process_files(request: Request, user=Depends(require_user)):
     """
     try:
         form = await request.form()
+        socket_id = form.get("socket_id")
         if not any(k.startswith("file_") for k in form):
             raise HTTPException(status_code=400, detail="No files provided.")
 
@@ -384,7 +386,7 @@ async def process_files(request: Request, user=Depends(require_user)):
                     else [user.email]
                 )
 
-                docs_to_process.append(DocumentToProcess(
+                doc = DocumentToProcess(
                     filename=filename,
                     visibility_groups=visibility_groups,
                     processing=ProcessingConfig(method=method, tables=True, images=True),
@@ -396,7 +398,8 @@ async def process_files(request: Request, user=Depends(require_user)):
                     og_filename=upload_file.filename,
                     og_uri=None,
                     source_filepath=tmp_file,
-                ))
+                )
+                docs_to_process.append(doc)
                 i += 1
 
             unsupported_fast_docs = {
@@ -424,10 +427,19 @@ async def process_files(request: Request, user=Depends(require_user)):
                     detail="Temporal ingestion is unavailable. Enable Temporal and start its worker.",
                 )
 
+            for doc in docs_to_process:
+                emit_document_progress(
+                    socket_id,
+                    stage="queued",
+                    filename=doc.og_filename,
+                    source_id=doc.knowledge_source_id,
+                )
+
             serialized = [convert_paths(d.model_dump()) for d in docs_to_process]
             result = await temporal_client.execute_document_ingestion(
                 docs_to_process=serialized,
                 user=user.email,
+                socket_id=socket_id,
             )
             result["skipped"] = docs_not_processed
             return {"message": "Files processed via Temporal.", "data": result}

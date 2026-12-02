@@ -239,7 +239,7 @@ class DocIngestor:
             return
         except Exception as e:
             self.logger.error(f"Error processing file '{file.filename}': {e}")
-            raise e
+            raise
 
     @DebugLogger.profile
     async def _run_ingest(self,
@@ -295,7 +295,7 @@ class DocIngestor:
             return 
         except Exception as e:
             self.logger.error(f"Error processing file: {file.filename}: {e}")
-            raise e
+            raise
 
     async def delete_documents_from_kb(self, documents: List[DocumentToDelete]) -> Dict[str, List[str]]:
         """
@@ -474,7 +474,7 @@ class DocIngestor:
             self.logger.error(
                 f"An error of type {e.error_type} occurred during processing file {e.filename}. The cause of exception is the following: {e.message}",
                 exc_info=True)
-            raise e
+            raise
 
     @staticmethod
     def write_to_file(nodes: Union[List[BaseNode], List[Dict[str, Any]]],
@@ -536,6 +536,14 @@ class DocIngestor:
         :return: List of TextNode objects.
         """
         try:
+            if embedding:
+                missing_embedding = next(
+                    (index for index, item in enumerate(elements) if "embeddings" not in item),
+                    None,
+                )
+                if missing_embedding is not None:
+                    raise ValueError(f"Missing embedding for chunk {missing_embedding + 1}")
+
             nodes = [
                 TextNode(
                     text=item["text"],
@@ -549,7 +557,7 @@ class DocIngestor:
             ]
             return nodes
         except Exception as e:
-            raise FileProcessingError(str(e), filename, "TextNodesConvertionError")
+            raise FileProcessingError(str(e), filename, "TextNodesConvertionError") from e
 
     def check_what_llm_embedder_see(self, node: BaseNode) -> None:
         """

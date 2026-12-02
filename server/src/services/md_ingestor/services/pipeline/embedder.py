@@ -13,7 +13,7 @@ settings = SettingsManager.get_instance().get_settings()
 DEVICE = settings.system.device
 
 ModelType = Union[
-    "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding", "OllamaEmbedding"
+    "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding"
 ]
 
 class Embedder:
@@ -50,10 +50,22 @@ class Embedder:
         self.token_repo.logger.set_user(user)
 
     @DebugLogger.profile
-    async def run_embedder(self, elements: List[Dict[str, Any]], filename: str, max_workers: int = 10) -> List[Dict[str, Any]] | Exception:
+    async def run_embedder(self, elements: List[Dict[str, Any]], filename: str, max_workers: int = 10) -> List[Dict[str, Any]]:
         """
         Executes the embedding pipeline for the given elements in parallel.
         """
+        non_empty_elements = [
+            element for element in elements
+            if isinstance(element.get("text"), str) and element["text"].strip()
+        ]
+        if len(non_empty_elements) != len(elements):
+            self.logger.warning(
+                f"Skipping {len(elements) - len(non_empty_elements)} empty chunks for file: {filename}"
+            )
+        elements = non_empty_elements
+        if not elements:
+            raise FileProcessingError("No non-empty chunks available to embed.", filename, "EmbeddingError")
+
         self.logger.info(f"Embedding pipeline started for file: {filename}")
         self.logger.info(f"Embedding {len(elements)} chunks with concurrency limit: {max_workers}")
 
@@ -65,12 +77,11 @@ class Embedder:
 
         try:
             tasks = [sem_task(element) for element in elements]
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True) 
+            await asyncio.gather(*tasks)
             self.logger.success(f"Embedding pipeline finished for file: {filename}")
             return elements
         except Exception as e:
-            raise FileProcessingError(str(e), filename, "EmbeddingError")
+            raise FileProcessingError(str(e), filename, "EmbeddingError") from e
 
     async def _embed_element(self, element: Dict[str, Any], max_retries=3, base_delay=2.0) -> None:
         """
@@ -79,11 +90,9 @@ class Embedder:
         for attempt in range(max_retries):
             try:
                 text = element.get("text", "")
-                if not text: 
+                if not isinstance(text, str) or not text.strip():
                     self.logger.warning("Empty text chunk received.")
                     return
-                    #text = "[empty_page]"
-                    #element["text"] = text
 
                 embeddings = await self.embedding_engine.aget_text_embedding(text)
                 element["embeddings"] = embeddings
@@ -102,7 +111,7 @@ class Embedder:
                 is_rate_limit = any(indicator in str(e).lower() for indicator in ["429", "token", "rate limit"])
                 if attempt == max_retries - 1:
                     self.logger.error(f"Failed to embed element after {max_retries} attempts: {e}")
-                    raise e
+                    raise
                 elif is_rate_limit:
                     jitter = random.uniform(0, 1)
                     sleep_time = (base_delay * (2 ** attempt)) + jitter
@@ -110,4 +119,4 @@ class Embedder:
                     await asyncio.sleep(sleep_time)
                 else:
                     self.logger.error(f"Non-retryable error: {e}")
-                    raise e
+                    raise

@@ -9,7 +9,7 @@ _WORKFLOW_LABELS = {
     "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
     "AllForOne", "General", "DeepResearch",
 }
-_PROVIDER_LABELS = {"azure", "openai", "openrouter", "google", "ollama", "huggingface"}
+_PROVIDER_LABELS = {"azure", "openai", "openrouter", "google", "huggingface"}
 
 
 class ChatTelemetry:

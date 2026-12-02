@@ -2821,20 +2821,6 @@ wheels = [
 ]
 
 [[package]]
-name = "llama-index-embeddings-ollama"
-version = "0.8.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "llama-index-core" },
-    { name = "ollama" },
-    { name = "pytest-asyncio" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/90/28/31a359840cab68eaf928b72204d4f3d931b4e6c9b5ada939eec1a28c0df8/llama_index_embeddings_ollama-0.8.4.tar.gz", hash = "sha256:6da860943108d775b4e1914508d0f656786dd0170a6a453e097ee2b8c29feb20", size = 4079, upload-time = "2025-11-10T20:00:46.157Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/96/1f/3d137c07f5cdb4c155f07ebe01da7099cce950e3ae0012265e715dd1b44a/llama_index_embeddings_ollama-0.8.4-py3-none-any.whl", hash = "sha256:0bf7de40048c8659c45ea3ee1ad8584941628c94743ffb41d3cc839cdd46bf5c", size = 3653, upload-time = "2025-11-10T20:00:45.403Z" },
-]
-
-[[package]]
 name = "llama-index-embeddings-openai"
 version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2958,19 +2944,6 @@ wheels = [
 ]
 
 [[package]]
-name = "llama-index-llms-ollama"
-version = "0.7.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "llama-index-core" },
-    { name = "ollama" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/28/d0/cf96d0ec3e7221466ff3322838e7bbf7e132bde0622c0574a347dafe8619/llama_index_llms_ollama-0.7.4.tar.gz", hash = "sha256:006dbf407a6bf49612d3ff25a17870d904d883d3127ab163460b89d165250ca2", size = 8456, upload-time = "2025-09-25T07:39:05.238Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/17/3a/9f8b27fadf8bac93be3fe61e3fa5049b401a93f253f27d28ff479d5e2144/llama_index_llms_ollama-0.7.4-py3-none-any.whl", hash = "sha256:1eed65cf300cac56678ad4fb846ecc84daa1f01e83e437dc7b35a5def0b6fd83", size = 8142, upload-time = "2025-09-25T07:39:04.073Z" },
-]
-
-[[package]]
 name = "llama-index-llms-openai"
 version = "0.6.9"
 source = { registry = "https://pypi.org/simple" }
@@ -2981,19 +2954,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2b/6a/3b0225298b10ace4b5c08f564dfc5ddcdbd1792b027097628c120a00d0af/llama_index_llms_openai-0.6.9.tar.gz", hash = "sha256:4c8c91a5e5b0e59b44ecd8fe43156e93c6abf1c9ca8e1e4ad3e4834c84f51199", size = 25535, upload-time = "2025-11-14T01:05:12.882Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/76/74/103b4f967f589f92e43b55f4dcfa5ad3544a475ff9103e15dcfc57e3c28e/llama_index_llms_openai-0.6.9-py3-none-any.whl", hash = "sha256:02eec6ef46ac67be76607ea28c6fbe4c95a6713adc2da629e3682a6b3802cf38", size = 26532, upload-time = "2025-11-14T01:05:11.603Z" },
-]
-
-[[package]]
-name = "llama-index-multi-modal-llms-ollama"
-version = "0.6.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "llama-index-core" },
-    { name = "llama-index-llms-ollama" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d4/04/a327f53287c55b1e288a672a068bbd79918bc1187ee69591cb548db55769/llama_index_multi_modal_llms_ollama-0.6.1.tar.gz", hash = "sha256:6f732a64986e12e84ee04836ab28aac1851d420ff2fe0e679595bcd0e5807923", size = 4095, upload-time = "2025-09-08T20:25:33.668Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/44/1d/acd90b121a5b7164e113ad434ba14e04f7bdd04e276e2edad0005180ba2e/llama_index_multi_modal_llms_ollama-0.6.1-py3-none-any.whl", hash = "sha256:674a769ee6c88d7d0a48f9d7898c648d0f0cf43527dd6fb498264266400d423f", size = 3752, upload-time = "2025-09-08T20:25:32.717Z" },
 ]
 
 [[package]]
@@ -3895,19 +3855,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/69/1b/077b508e3e500e1629d366249c3ccb32f95e50258b231705c09e3c7a4366/olefile-0.47.zip", hash = "sha256:599383381a0bf3dfbd932ca0ca6515acd174ed48870cbf7fee123d698c192c1c", size = 112240, upload-time = "2023-12-01T16:22:53.025Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/17/d3/b64c356a907242d719fc668b71befd73324e47ab46c8ebbbede252c154b2/olefile-0.47-py2.py3-none-any.whl", hash = "sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f", size = 114565, upload-time = "2023-12-01T16:22:51.518Z" },
-]
-
-[[package]]
-name = "ollama"
-version = "0.6.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/9d/5a/652dac4b7affc2b37b95386f8ae78f22808af09d720689e3d7a86b6ed98e/ollama-0.6.1.tar.gz", hash = "sha256:478c67546836430034b415ed64fa890fd3d1ff91781a9d548b3325274e69d7c6", size = 51620, upload-time = "2025-11-13T23:02:17.416Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/4f/4a617ee93d8208d2bcf26b2d8b9402ceaed03e3853c754940e2290fed063/ollama-0.6.1-py3-none-any.whl", hash = "sha256:fc4c984b345735c5486faeee67d8a265214a31cbb828167782dc642ce0a2bf8c", size = 14354, upload-time = "2025-11-13T23:02:16.292Z" },
 ]
 
 [[package]]
@@ -5862,7 +5809,6 @@ dependencies = [
     { name = "llama-index-core" },
     { name = "llama-index-embeddings-azure-openai" },
     { name = "llama-index-embeddings-huggingface" },
-    { name = "llama-index-embeddings-ollama" },
     { name = "llama-index-embeddings-openai" },
     { name = "llama-index-embeddings-vertex" },
     { name = "llama-index-extractors-entity" },
@@ -5872,9 +5818,7 @@ dependencies = [
     { name = "llama-index-llms-azure-openai" },
     { name = "llama-index-llms-google-genai" },
     { name = "llama-index-llms-huggingface" },
-    { name = "llama-index-llms-ollama" },
     { name = "llama-index-llms-openai" },
-    { name = "llama-index-multi-modal-llms-ollama" },
     { name = "llama-index-readers-file" },
     { name = "llama-index-readers-llama-parse" },
     { name = "llama-index-tools-neo4j" },
@@ -5919,7 +5863,6 @@ dependencies = [
     { name = "numpy" },
     { name = "office365-rest-python-client" },
     { name = "olefile" },
-    { name = "ollama" },
     { name = "onnx" },
     { name = "onnxruntime" },
     { name = "openai" },
@@ -6276,7 +6219,6 @@ requires-dist = [
     { name = "llama-index-core", specifier = "==0.14.8" },
     { name = "llama-index-embeddings-azure-openai", specifier = "==0.4.1" },
     { name = "llama-index-embeddings-huggingface", specifier = "==0.6.1" },
-    { name = "llama-index-embeddings-ollama", specifier = "==0.8.4" },
     { name = "llama-index-embeddings-openai", specifier = "==0.5.1" },
     { name = "llama-index-embeddings-vertex", specifier = "==0.4.1" },
     { name = "llama-index-extractors-entity", specifier = "==0.4.1" },
@@ -6286,9 +6228,7 @@ requires-dist = [
     { name = "llama-index-llms-azure-openai", specifier = "==0.4.2" },
     { name = "llama-index-llms-google-genai", specifier = "==0.7.3" },
     { name = "llama-index-llms-huggingface", specifier = "==0.6.1" },
-    { name = "llama-index-llms-ollama", specifier = "==0.7.4" },
     { name = "llama-index-llms-openai", specifier = "==0.6.9" },
-    { name = "llama-index-multi-modal-llms-ollama", specifier = "==0.6.1" },
     { name = "llama-index-readers-file", specifier = "==0.5.4" },
     { name = "llama-index-readers-llama-parse", specifier = "==0.5.1" },
     { name = "llama-index-tools-neo4j", specifier = "==0.4.1" },
@@ -6333,7 +6273,6 @@ requires-dist = [
     { name = "numpy", specifier = "==2.2.6" },
     { name = "office365-rest-python-client", specifier = "==2.6.2" },
     { name = "olefile", specifier = "==0.47" },
-    { name = "ollama", specifier = "==0.6.1" },
     { name = "onnx", specifier = "==1.17.0" },
     { name = "onnxruntime", specifier = "==1.20.1" },
     { name = "openai", specifier = "==1.109.1" },

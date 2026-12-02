@@ -15,7 +15,6 @@ from src.common.document_processing.services.llm_service import LLMService
 from src.common.document_processing.utils.utils import delete_dir_content, write_md_file, convert_file_to_pdf
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from xlsx2html import xlsx2html
 from xls2xlsx import XLS2XLSX
 from src.common.prompt_manager import PromptManager
@@ -33,8 +32,8 @@ class OfficeHelper:
     """Handles the different steps of the Office family doc (xlsx, docx, csv and xml) processing for conversion to markdown."""
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, Ollama],
-                 helper_llm: Union[OpenAI, AzureOpenAI, Ollama],
+                 main_llm: Union[OpenAI, AzureOpenAI],
+                 helper_llm: Union[OpenAI, AzureOpenAI],
                  lang_detector: PdfLanguageDetector,
                  pdf_processor: PDFHelper,
                  table_manager: TableHelper,
@@ -356,8 +355,8 @@ class SlideDescriber:
 
     async def describe_imgs_from_dir(self,
                                dir_path: str,
-                               main_llm: Union[OpenAI, AzureOpenAI, Ollama],
-                               helper_llm: Optional[Union[OpenAI, AzureOpenAI, Ollama]] = None
+                               main_llm: Union[OpenAI, AzureOpenAI],
+                               helper_llm: Optional[Union[OpenAI, AzureOpenAI]] = None
                                ) -> List[dict]:
         """
         Describe all the images contained in a folder using multiprocessing.

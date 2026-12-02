@@ -124,7 +124,7 @@ All runtime behavior, model providers, storage connectors, safety policies, and 
 
 ### 1. Secrets & Environment Variables (`server/config/secrets.env`)
 Use this single file for local application runs and Docker Compose:
-- **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the configured chat and embedding models), OpenAI, Azure OpenAI, or self-hosted vLLM/Ollama endpoints (`OLLAMA_BASE_URL`).
+- **LLM & VLM Provider Keys**: API keys and base URLs for OpenRouter (including the configured chat and embedding models), OpenAI, Azure OpenAI, or self-hosted vLLM endpoints.
 - **Relational & Graph Databases**: PostgreSQL connection credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and Neo4j credentials (`NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`). For the local Neo4j Community container, use the default database name `neo4j`, the required admin username `neo4j`, and a password of at least 8 characters. If the Neo4j data volume has already been initialized, configure the credentials already stored in that database; changing `NEO4J_AUTH` does not reset them.
 - **Object Storage & SharePoint**: SeaweedFS / S3 credentials (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) and optional Microsoft SharePoint / Graph API credentials (`SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`, `SHAREPOINT_CLIENT_SECRET`, `SHAREPOINT_SITE_URL`).
 - **Authentication & LDAP**: `JWT_SECRET`, token expiration TTL, and optional enterprise LDAP bind settings (`LDAP_SERVER_URI`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN`).
@@ -171,7 +171,7 @@ For the full Docker Compose stack using hosted model APIs:
 | GPU | Not required when using hosted model APIs |
 | Software | 64-bit Windows, macOS, or Linux with Docker Engine/Desktop and Docker Compose v2 |
 
-These are recommended minimums for a local development deployment, not production sizing guarantees. Keep the optional observability profile disabled on a 16 GB machine. Running models locally through Ollama or vLLM requires additional memory and, depending on the model, a compatible GPU; size that hardware for the selected model.
+These are recommended minimums for a local development deployment, not production sizing guarantees. Keep the optional observability profile disabled on a 16 GB machine. Running models locally through vLLM requires additional memory and, depending on the model, a compatible GPU; size that hardware for the selected model.
 
 ### Option A: Full Stack with Docker Compose (Recommended)
 

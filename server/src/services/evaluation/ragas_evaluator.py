@@ -79,7 +79,7 @@ class RagasEvaluator:
     openai_api_key:
         API key (read from env/settings if None).
     openai_base_url:
-        Base URL for OpenAI-compatible endpoints (OpenRouter, Ollama, etc.).
+        Base URL for OpenAI-compatible endpoints (for example, OpenRouter).
     metrics:
         Subset of :class:`MetricName` to evaluate.  Defaults to all four
         core RAG metrics.

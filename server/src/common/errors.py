@@ -6,4 +6,4 @@ class FileProcessingError(Exception):
         self.error_type = error_type
 
     def __str__(self):
-        return f"{self.error_type} for document {self.filename}."
+        return f"{self.error_type} for document {self.filename}: {self.message}"

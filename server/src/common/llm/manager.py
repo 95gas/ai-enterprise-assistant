@@ -2,7 +2,6 @@ from typing import Any, Optional, Union, List, AsyncGenerator, Generator
 import asyncio
 import time
 import random
-import re
 
 from openai import APITimeoutError, RateLimitError
 from pydantic import BaseModel
@@ -13,7 +12,6 @@ from llama_index.core.program import LLMTextCompletionProgram, MultiModalLLMComp
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.connectors.postgres.base import PostgresManager
@@ -31,8 +29,8 @@ class LLMCallManager:
 
     def __init__(self,
                  db_manager: Optional[PostgresManager] = None,
-                 llm: Optional[Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM]] = None,
-                 helper_llm: Optional[Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM]] = None,
+                 llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI, HuggingFaceLLM]] = None,
+                 helper_llm: Optional[Union[OpenAI, AzureOpenAI, GoogleGenAI, HuggingFaceLLM]] = None,
                  user: Optional[str] = None,
                  logger: Optional[DebugLogger] = None,
                  max_retry: int = 5):
@@ -64,7 +62,7 @@ class LLMCallManager:
         self.input_tokens = 0
         self.output_tokens = 0
 
-    def get_model_name(self, client: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM]) -> str:
+    def get_model_name(self, client: Union[OpenAI, AzureOpenAI, GoogleGenAI, HuggingFaceLLM]) -> str:
         """
         Determines the model name from the LLM client instance.
         """
@@ -80,14 +78,12 @@ class LLMCallManager:
         return "unknown-model"
 
     @staticmethod
-    def get_provider_name(client: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM]) -> str:
+    def get_provider_name(client: Union[OpenAI, AzureOpenAI, GoogleGenAI, HuggingFaceLLM]) -> str:
         """
         Determines the provider name from the LLM client instance.
         """
         if isinstance(client, AzureOpenAI):
             return "azure"
-        elif isinstance(client, Ollama):
-            return "ollama"
         elif isinstance(client, GoogleGenAI):
             return "google"
         elif isinstance(client, OpenRouterLLM):
@@ -98,7 +94,7 @@ class LLMCallManager:
             return "huggingface"
         raise TypeError(f"Unknown client type: {type(client).__name__}")
 
-    def get_tokenizer(self, client: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM]) -> TokenCounter:
+    def get_tokenizer(self, client: Union[OpenAI, AzureOpenAI, GoogleGenAI, HuggingFaceLLM]) -> TokenCounter:
         """
         Initializes and returns a TokenCounter for the specified LLM client.
         """
@@ -107,7 +103,7 @@ class LLMCallManager:
         return TokenCounter(logger=self.logger, provider=provider, model_name=model_name)
 
     def save_tokens(self, input_tokens: int, output_tokens: int,
-                    client: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI, HuggingFaceLLM], label: str):
+                    client: Union[OpenAI, AzureOpenAI, GoogleGenAI, HuggingFaceLLM], label: str):
         """
         Logs token usage and saves it to PostgreSQL when configured.
         """
@@ -235,11 +231,7 @@ class LLMCallManager:
         async for chunk in stream:
             delta = chunk.delta if hasattr(chunk, 'delta') else str(chunk)
             completion += delta
-            if isinstance(self.llm, Ollama):
-                cleaned = re.sub(r"<think>.*?</think>", "", completion, flags=re.DOTALL).strip()
-                yield cleaned
-            else:
-                yield completion
+            yield completion
 
     async def _aexecute_llm_call(self,
                                  messages: List[ChatMessage] = None,
@@ -374,11 +366,7 @@ class LLMCallManager:
         for chunk in stream:
             delta = chunk.delta if hasattr(chunk, 'delta') else str(chunk)
             completion += delta
-            if isinstance(self.llm, Ollama):
-                cleaned = re.sub(r"<think>.*?</think>", "", completion, flags=re.DOTALL).strip()
-                yield cleaned
-            else:
-                yield completion
+            yield completion
 
     def _execute_llm_call(self,
                           messages: List[ChatMessage] = None,

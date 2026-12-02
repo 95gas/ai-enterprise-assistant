@@ -1,4 +1,5 @@
 import { AlertCircle } from "lucide-react"
+import { Trans } from "@lingui/react/macro"
 import { Alert, AlertDescription, AlertTitle } from "../alert"
 
 export type BasicError = {
@@ -14,7 +15,9 @@ function ErrorAlert({ error, className }: {
     return (
       <Alert variant="destructive" className={className}>
         <AlertCircle className="h-4 w-4" />
-        <AlertTitle>Error {error.code}</AlertTitle>
+        <AlertTitle>
+          {error.code === undefined ? <Trans>Processing failed</Trans> : <>Error {error.code}</>}
+        </AlertTitle>
         <AlertDescription>
           {error.message}
         </AlertDescription>

@@ -1,5 +1,5 @@
 import Dropzone, { DropzoneProps } from 'react-dropzone';
-import {File, FileText, Upload } from 'lucide-react';
+import {File, FileText, FileUp } from 'lucide-react';
 import { ReactNode } from 'react';
 import { Plural, Trans } from '@lingui/react/macro';
 
@@ -22,29 +22,32 @@ export function HumanReadableFileSize({ size }: { size: number }) {
   )
 }
 
-export function StyledDropzone({ value, onDrop, accept, renderFile }: {
+export function StyledDropzone({ value, onDrop, accept, renderFile, disabled = false }: {
   value: File[]
   onDrop: DropzoneProps["onDrop"]
   accept: DropzoneProps["accept"]
   renderFile?: (file: File, index: number) => ReactNode
+  disabled?: boolean
 }) {
   return (
-    <div className="space-y-4">
-      <Dropzone onDrop={onDrop} accept={accept}>
+    <div className="space-y-3">
+      <Dropzone onDrop={onDrop} accept={accept} disabled={disabled}>
         {({getRootProps, getInputProps}) => (
-          <div {...getRootProps()} className="w-full border border-dashed p-4 rounded-md bg-muted/40 hover:bg-muted flex justify-center">
+          <div {...getRootProps()} className={`flex min-h-24 w-full justify-center rounded-md border border-dashed p-5 ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer bg-muted/40 hover:bg-muted"}`}>
             <input {...getInputProps()} />
             <div className="flex flex-col items-center space-y-1 text-muted-foreground text-sm">
-              <Upload className="w-4 h-4"/>
+              <FileUp className="h-5 w-5"/>
               <p>
-                <Trans>
-                  Upload your files by dragging them here or clicking to browse your files.
-                  <Plural
-                    value={value.length}
-                    _0={""}
-                    other={". Will reset the current selection"}
-                  />
-                </Trans>
+                {disabled
+                  ? <Trans>Processing your documents…</Trans>
+                  : <Trans>
+                      Upload your files by dragging them here or clicking to browse your files.
+                      <Plural
+                        value={value.length}
+                        _0={""}
+                        other={". Will reset the current selection"}
+                      />
+                    </Trans>}
               </p>
             </div>
           </div>

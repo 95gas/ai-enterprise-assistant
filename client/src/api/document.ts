@@ -23,10 +23,6 @@ async function processDocuments(
     method: string,
     tables: boolean,
     images: boolean
-    /** Phase 45.B — POSIX-style folder for KB organisation
-     *  (`"/HR/"`, `"/Finance/Q2/"`). Defaults to `"/"` (root)
-     *  when omitted. */
-    folder_path?: string
   }[],
   socket_id?: string,
 ) {
@@ -49,10 +45,6 @@ async function processDocuments(
     formData.append('method_' + index, d.method)
     formData.append('tables_' + index, d.tables.toString())
     formData.append('images_' + index, d.images.toString())
-    // Phase 45.B — folder_path (defaults to root). Backend
-    // normalises via `services/knowledge/folders.py` so invalid
-    // input degrades to `/` without breaking the upload.
-    formData.append('folder_path_' + index, d.folder_path ?? '/')
   })
   const response = fetch('/api/general/v0/docs/process', {
     method: 'POST',

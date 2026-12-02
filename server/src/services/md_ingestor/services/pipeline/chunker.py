@@ -10,7 +10,6 @@ from pathlib import Path
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.utils import get_tqdm_iterable
 from src.common.models.tokenizer import TokenCounter
@@ -36,8 +35,8 @@ class FileChunker:
     """
 
     def __init__(self,
-                 main_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                 main_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  table_manager: TableHelper,
                  logger: DebugLogger = None,
                  ) -> None:
@@ -116,7 +115,7 @@ class FileChunker:
             return elements
 
         except Exception as e:
-            raise FileProcessingError(str(e), filename, "ChunkingError")
+            raise FileProcessingError(str(e), filename, "ChunkingError") from e
 
 
     def write_to_file(self,

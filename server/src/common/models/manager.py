@@ -9,8 +9,6 @@ from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.llms.openai import OpenAI
 from llama_index.llms.azure_openai import AzureOpenAI
-from llama_index.llms.ollama import Ollama
-from llama_index.embeddings.ollama import OllamaEmbedding
 from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.logging.logger import DebugLogger
@@ -35,8 +33,8 @@ def get_default_chat_model_config() -> Dict[str, Any]:
 
 
 ModelType = Union[
-    "OpenAI", "AzureOpenAI", "Ollama", "GoogleGenAI", "HuggingFaceLLM",
-    "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding", "OllamaEmbedding"
+    "OpenAI", "AzureOpenAI", "GoogleGenAI", "HuggingFaceLLM",
+    "OpenAIEmbedding", "AzureOpenAIEmbedding", "HuggingFaceEmbedding", "VertexTextEmbedding"
 ]
 
 
@@ -83,7 +81,6 @@ class ModelManager:
         self._google_embed_model = None
         self._openai_embed_model = None
         self._azureopenai_embed_model = None
-        self._ollama_embed_model = None
         self._huggingface_embed_model = None
         self._openrouter_embed_model = None
         self._openrouter_embed_key = None
@@ -181,22 +178,6 @@ class ModelManager:
             timeout=timeout if timeout else 360,
         )
 
-
-    def ollama_llm(self,
-                   model_name: str,
-                   context_window: int,
-                   temperature: Optional[float] = None,
-                   timeout: Optional[int] = None
-                   ) -> Ollama:
-        """Lazy initialization of the Ollama LLM."""
-        self.logger.info(f"Initializing Ollama LLM with model: {model_name}")
-        return Ollama(
-            model=model_name,
-            base_url=settings.models_secrets.ollama.base_url,
-            request_timeout=float(timeout) if timeout else 360.0,
-            temperature=temperature if temperature else 1.0,
-            context_window=context_window
-        )
 
     @staticmethod
     def _openrouter_headers() -> Dict[str, str]:
@@ -371,14 +352,6 @@ class ModelManager:
         return self._azureopenai_embed_model
 
 
-    def ollama_embedder(self, model_name: str) -> OllamaEmbedding:
-        """Added missing method for Ollama Embeddings."""
-        if self._ollama_embed_model is None or self._ollama_embed_model.model_name != model_name:
-            self.logger.info(f"Initializing Ollama embedding model: {model_name}")
-            self._ollama_embed_model = OllamaEmbedding(model_name=model_name)
-        return self._ollama_embed_model
-
-
     def huggingface_embedder(self, model_name: str) -> HuggingFaceEmbedding:
         if self._huggingface_embed_model is None or self._huggingface_embed_model.model_name != model_name:
             self.logger.info(f"Initializing Hugging Face embedding model: {model_name}")
@@ -458,13 +431,6 @@ class ModelManager:
                 timeout=kwargs.get("timeout")
             )
 
-        elif provider == "ollama":
-            return self.ollama_llm(
-                model_name=actual_name,
-                context_window=context_window,
-                temperature=temperature
-            )
-
         elif provider == "huggingface":
             return self.huggingface_llm(actual_name, context_window)
 
@@ -492,9 +458,6 @@ class ModelManager:
                 embedding_dimensions=config["embedding_dimensions"],
                 max_retries=kwargs.get("max_retries")
             )
-
-        elif provider == "ollama":
-            return self.ollama_embedder(actual_name)
 
         elif provider == "huggingface":
             return self.huggingface_embedder(actual_name)

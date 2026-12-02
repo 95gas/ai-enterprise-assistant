@@ -105,7 +105,14 @@ class TableHelper:
             label="TABLE_DESCRIPTION"
         )
 
-        return result.table_description
+        if isinstance(result, TableDescription):
+            return result.table_description
+        if isinstance(result, str):
+            return result
+        raise TypeError(
+            "Expected a TableDescription or string from the table-description LLM, "
+            f"got {type(result).__name__}."
+        )
 
     @staticmethod
     def _is_small_table(md_table: str) -> bool:

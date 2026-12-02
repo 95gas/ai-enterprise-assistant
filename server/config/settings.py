@@ -284,18 +284,6 @@ class OpenAISettings(BaseSettings):
                                    validation_alias="OPENAI_API_KEY")
 
 
-class OllamaSettings(BaseSettings):
-    model_config = SettingsConfigDict(
-        extra="ignore",
-        case_sensitive=True,
-        env_file=ENV_FILES,
-    )
-    base_url: str = Field(
-        "http://localhost:11434",
-        validation_alias="OLLAMA_BASE_URL",
-    )
-
-
 class OpenRouterSettings(BaseSettings):
     model_config = SettingsConfigDict(
         extra="ignore",
@@ -318,8 +306,8 @@ class LLMConfig(BaseModel):
     model_name: str = Field(
         default="openrouter:openrouter/free",
         description=(
-            "PydanticAI model identifier (e.g. 'openrouter:openrouter/free', "
-            "'openrouter:nvidia/nemotron-3-nano-30b-a3b:free', 'ollama:qwen2.5:3b')."
+            "PydanticAI model identifier (e.g. 'openrouter:openrouter/free' or "
+            "'openrouter:nvidia/nemotron-3-nano-30b-a3b:free')."
         ),
     )
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
@@ -398,7 +386,6 @@ class ModelsSettings(BaseSettings):
     azure: Optional[AzureSettings] = Field(default_factory=AzureSettings)
     google: Optional[GoogleSettings] = Field(default_factory=GoogleSettings)
     openai: Optional[OpenAISettings] = Field(default_factory=OpenAISettings)
-    ollama: Optional[OllamaSettings] = Field(default_factory=OllamaSettings)
     openrouter: Optional[OpenRouterSettings] = Field(default_factory=OpenRouterSettings)
     huggingface: Optional[HuggingFaceSettings] = Field(default_factory=HuggingFaceSettings)
 

@@ -12,7 +12,6 @@ from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.workflow import Event, Workflow
 from llama_index.core.schema import NodeWithScore
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 from llama_index.llms.huggingface import HuggingFaceLLM
 
 from src.common.connectors.postgres.base import PostgresManager
@@ -111,8 +110,8 @@ class FinalAnswerEvent(Event):
 
 class BaseWorkflow(Workflow):
     def __init__(self,
-                 llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
-                 helper_llm: Union[OpenAI, AzureOpenAI, Ollama, GoogleGenAI],
+                 llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
+                 helper_llm: Union[OpenAI, AzureOpenAI, GoogleGenAI],
                  provider: str,
                  db_manager: PostgresManager,
                  prompt_manager: PromptManager = None,
@@ -584,14 +583,9 @@ class BaseWorkflow(Workflow):
     async def _handle_llm_exception(self, exc: Exception, attempt: int, label: str):
         """Handle exceptions from the LLM call, with specific logic for retries."""
         if isinstance(exc, (APITimeoutError, RateLimitError)):
-            # Specific handling for token-based rate limits: switch to a fallback LLM
-            if "token" in str(exc) and isinstance(self.helper_llm, Ollama):
-                self.logger.warning("Token RateLimit hit! Retrying with local LLM...")
-                self._llm = self.helper_llm
-            else:
-                retry_time = getattr(exc, "retry_after", 10 * (attempt + 1))
-                self.logger.warning(f"RateLimit exceeded. Retrying in {retry_time}s...")
-                await asyncio.sleep(retry_time)
+            retry_time = getattr(exc, "retry_after", 10 * (attempt + 1))
+            self.logger.warning(f"RateLimit exceeded. Retrying in {retry_time}s...")
+            await asyncio.sleep(retry_time)
         elif "ResponsibleAIPolicyViolation" in str(exc):
             self.logger.error(f"AIPolicyViolation: Cannot retry. Error: {exc}")
             raise exc
@@ -608,11 +602,7 @@ class BaseWorkflow(Workflow):
         async for chunk in stream:
             delta = chunk.delta if hasattr(chunk, 'delta') else str(chunk)
             completion += delta
-            if isinstance(self._llm, Ollama):
-                cleaned = re.sub(r"<think>.*?</think>", "", completion, flags=re.DOTALL).strip()
-                yield cleaned
-            else:
-                yield completion
+            yield completion
 
     def _get_pydantic_ai_model(self):
         return build_pydantic_ai_model(self._llm, provider=self._provider)

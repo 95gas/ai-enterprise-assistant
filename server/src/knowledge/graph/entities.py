@@ -10,7 +10,6 @@ from llama_index.llms.azure_openai import AzureOpenAI
 from llama_index.core.utils import get_tqdm_iterable
 from llama_index.core.llms import ChatMessage
 from llama_index.llms.openai import OpenAI
-from llama_index.llms.ollama import Ollama
 
 from src.schema.knowledge_graph import SchemaHandler
 from src.core.models.manager import ModelManager
@@ -34,7 +33,7 @@ class MetadataExtraction(TransformComponent):
         pass
 
     @staticmethod
-    def run(nodes: Sequence[BaseNode], llm: Union[OpenAI, AzureOpenAI, Ollama], show_progress: bool = True, in_place: bool = False) \
+    def run(nodes: Sequence[BaseNode], llm: Union[OpenAI, AzureOpenAI], show_progress: bool = True, in_place: bool = False) \
             -> Sequence[BaseNode]:
         """
         Static method to run metadata extraction on given nodes.
@@ -62,7 +61,7 @@ class MetadataExtraction(TransformComponent):
             raise e
 
     @staticmethod
-    def _initialize_extractors(llm: Union[OpenAI, AzureOpenAI, Ollama]) -> List[TransformComponent]:
+    def _initialize_extractors(llm: Union[OpenAI, AzureOpenAI]) -> List[TransformComponent]:
         """
         Initialize metadata extractors with required configurations.
         :return: List of configured metadata extractors.
@@ -79,14 +78,14 @@ class MetadataExtraction(TransformComponent):
 
 class LLMEntityExtractor(BaseExtractor):
 
-    llm: Union[OpenAI, AzureOpenAI, Ollama] = Field(
+    llm: Union[OpenAI, AzureOpenAI] = Field(
         default=ModelManager().get_model(MODELS_INFO_DICT["doc_model"]),
         description="The llm instance to use.",
     )
 
     def __init__(
             self,
-            llm: Union[OpenAI, AzureOpenAI, Ollama],
+            llm: Union[OpenAI, AzureOpenAI],
             **kwargs: Any,
     ) -> None:
         """Init params."""

@@ -60,7 +60,7 @@ class ChatInteractionRequest:
     user_question: str
     internal_knowledge: bool
     # Accepted for compatibility with older clients; backend configuration wins.
-    provider: Optional[Literal["azure", "openai", "openrouter", "google", "ollama", "huggingface"]] = None
+    provider: Optional[Literal["azure", "openai", "openrouter", "google", "huggingface"]] = None
     llm_model: Optional[str] = None
     checkpoint: Optional[int] = None
     assistant_answer: Optional[Dict] = None
