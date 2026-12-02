@@ -246,14 +246,14 @@ function ChipBadge({
     <Badge
       variant="outline"
       className={cn(
-        "px-2 py-1 text-xs font-normal inline-flex items-center gap-1.5 max-w-full",
+        "px-2 py-1 text-xs font-normal inline-flex items-center gap-1.5 min-w-0 max-w-full",
         phaseClassname(frame.phase, frame.tool_name),
       )}
       data-phase={frame.phase}
       data-tool={frame.tool_name || "summary"}
     >
       <PhaseIcon phase={frame.phase} tool_name={frame.tool_name} />
-      <span className="truncate" style={{ overflowWrap: "anywhere" }}>
+      <span className="min-w-0 whitespace-normal break-words" style={{ overflowWrap: "anywhere" }}>
         {frame.message}
       </span>
       <TelemetryBadge frame={frame} />
@@ -313,13 +313,16 @@ export function PersistentTraceBlock({
             <Info className="size-4" aria-hidden />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="top" align="start" className="max-h-[70vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto p-4 text-left text-xs">
+        <TooltipContent side="top" align="start" className="max-h-[70vh] w-fit max-w-[min(32rem,calc(100vw-2rem))] overflow-y-auto p-4 text-left text-xs">
           <div className="mb-3">
             <div className="font-medium"><Trans>Response details</Trans></div>
-            <div className="mt-2 space-y-1 text-muted-foreground">
-              <div><Trans>Total tokens</Trans>: <span className="font-medium text-foreground">{totalTokens.toLocaleString()} ({tokensIn.toLocaleString()} in · {tokensOut.toLocaleString()} out)</span></div>
-              <div><Trans>Total running time</Trans>: <span className="font-medium text-foreground">{totalDuration > 0 ? formatDuration(totalDuration) : <Trans>Not available</Trans>}</span></div>
-              <div><Trans>Steps</Trans>: <span className="font-medium text-foreground">{steps.length}</span></div>
+            <div className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-1 gap-y-1 text-muted-foreground">
+              <span><Trans>Total tokens</Trans>:</span>
+              <span className="min-w-0 font-medium text-foreground">{totalTokens.toLocaleString()} ({tokensIn.toLocaleString()} in · {tokensOut.toLocaleString()} out)</span>
+              <span><Trans>Total running time</Trans>:</span>
+              <span className="font-medium text-foreground">{totalDuration > 0 ? formatDuration(totalDuration) : <Trans>Not available</Trans>}</span>
+              <span><Trans>Steps</Trans>:</span>
+              <span className="font-medium text-foreground">{steps.length}</span>
             </div>
           </div>
           <div className="flex flex-col gap-2">
@@ -330,9 +333,9 @@ export function PersistentTraceBlock({
                   data-testid="persistent-action-row"
                 >
                   {steps.map((frame, index) => (
-                    <li key={frame.id}>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className="w-5 shrink-0 text-muted-foreground">{index + 1}.</span>
+                    <li key={frame.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-1">
+                      <span className="text-muted-foreground">{index + 1}.</span>
+                      <div className="flex min-w-0 flex-wrap items-center gap-1">
                         <ChipBadge frame={frame} totalTokensOut={tokensOut} />
                         {frame.duration_ms !== null && frame.duration_ms !== undefined && (
                           <span className="text-muted-foreground">· {formatDuration(frame.duration_ms)}</span>

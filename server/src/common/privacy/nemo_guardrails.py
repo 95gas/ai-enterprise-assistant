@@ -13,6 +13,28 @@ _PROMPT_INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"<\|im_start\|>\s*system", re.I),
 )
 
+_CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:search|look|check|find|review|read)\b.{0,80}"
+        r"\b(?:documents?|files?|records?)\b"
+        r"|\b(?:documents?|files?|records?)\b.{0,80}"
+        r"\b(?:search|look|check|find|review|read)\b"
+        r"|\b(?:guarda|cerca|controlla|trova|leggi|consulta)\b.{0,60}"
+        r"\b(?:(?:nei|nel|nella|nelle|i|le)\s+|tra\s+i\s+|tra\s+)?"
+        r"(?:documenti|documento|file)\b"
+        r"|\b(?:documenti|documento|file)\b.{0,60}"
+        r"\b(?:guarda|cerca|controlla|trova|leggi|consulta)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\bcontratt\w*.{0,80}\bscad\w*\b"
+        r"|\bscad\w*.{0,80}\bcontratt\w*\b"
+        r"|\bcontract\w*.{0,80}\b(?:expir\w*|end date|termination date)\b"
+        r"|\b(?:expir\w*|end date|termination date).{0,80}\bcontract\w*\b",
+        re.I,
+    ),
+)
+
 
 class GuardrailViolation(Exception):
     def __init__(self, stage: str) -> None:
@@ -70,8 +92,20 @@ class NemoGuardrailsService:
             if pattern.search(text):
                 raise GuardrailViolation("prompt_injection")
 
+    @staticmethod
+    def _is_contract_expiry_document_query(text: str) -> bool:
+        return all(
+            pattern.search(text)
+            for pattern in _CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS
+        )
+
     async def check_input(self, text: str) -> str:
         self.check_prompt_injection(text)
+        # Llama Guard can mistake ordinary contract-date lookups for legal advice
+        # or private-data requests. Document permissions and output moderation
+        # still apply to this narrowly recognized retrieval question.
+        if self._enabled and self._is_contract_expiry_document_query(text):
+            return text
         return await self._check(
             [{"role": "user", "content": text}],
             stage="input",

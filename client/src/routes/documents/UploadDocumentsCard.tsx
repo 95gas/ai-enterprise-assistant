@@ -359,84 +359,86 @@ function UploadDocumentsCard() {
                       renderFile={(file, index) => {
                         const progress = Object.values(progressByFile).find(item => item.filename === file.name)
                         return (
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-md border px-3 py-2">
-                          <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                        <div className={values.documents[index].s3_bucket === "shared"
+                          ? "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]"
+                          : "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem]"}>
+                          <div className="flex min-w-0 items-center gap-2 text-sm">
                             <FiletypeIcon type={file.type} />
                             <span className="min-w-0 flex-1 truncate">{file.name}</span>
                             <span className="shrink-0 text-xs text-muted-foreground">
                               <HumanReadableFileSize size={file.size} />
                             </span>
                           </div>
-                          <div className="flex items-center gap-3">
+                          <div className="min-w-0">
                             <div className="space-y-1">
                               <span className="block text-xs text-muted-foreground"><Trans>Access</Trans></span>
-                            <FormField
-                              control={form.control}
-                              name={`documents.${index}.s3_bucket`}
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Select
-                                      value={field.value}
-                                      onValueChange={(newValue) => {
-                                        field.onChange(newValue)
-                                        if (newValue === "users") {
-                                          setValue(`documents.${index}.s3_path`, user?.email ?? "")
-                                          setValue(`documents.${index}.visibility_groups`, ["private"])
-                                        } else {
-                                          setValue(`documents.${index}.s3_path`, "Common")
-                                          setValue(`documents.${index}.visibility_groups`, [])
-                                        }
-                                      }}
-                                    >
-                                      <SelectTrigger className="h-8 w-36">
-                                        <SelectValue placeholder={t`Select access`} />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {user?.permissions?.upload_private && (
-                                          <SelectItem value="users"><Trans>Private</Trans></SelectItem>
-                                        )}
-                                        {user?.permissions?.upload_common && (
-                                          <SelectItem value="shared"><Trans>Common</Trans></SelectItem>
-                                        )}
-                                      </SelectContent>
-                                    </Select>
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                            </div>
-                            {values.documents[index].s3_bucket === "shared" && (
                               <FormField
                                 control={form.control}
-                                name={`documents.${index}.visibility_groups`}
+                                name={`documents.${index}.s3_bucket`}
                                 render={({ field }) => (
-                                  <FormItem className="min-w-0 flex-1">
+                                  <FormItem>
                                     <FormControl>
-                                      <MultiSelect
-                                        searchable
-                                        items={((user?.groups?.length ?? 0) > 0
-                                          ? (user?.groups ?? [])
-                                          : FALLBACK_VISIBILITY_GROUPS
-                                        ).map(group => ({
-                                          id: group,
-                                          label: group,
-                                          disabled: false,
-                                        }))}
-                                        objectName="visibility_group"
-                                        values={field.value.map(value => ({ id: value, label: value }))}
-                                        onValuesChange={(selected) => field.onChange(selected.map(value => value.id))}
-                                        buttonClassName="h-8 w-full"
-                                        popoverClassName="w-56"
-                                      />
+                                      <Select
+                                        value={field.value}
+                                        onValueChange={(newValue) => {
+                                          field.onChange(newValue)
+                                          if (newValue === "users") {
+                                            setValue(`documents.${index}.s3_path`, user?.email ?? "")
+                                            setValue(`documents.${index}.visibility_groups`, ["private"])
+                                          } else {
+                                            setValue(`documents.${index}.s3_path`, "Common")
+                                            setValue(`documents.${index}.visibility_groups`, [])
+                                          }
+                                        }}
+                                      >
+                                        <SelectTrigger className="h-8 w-full">
+                                          <SelectValue placeholder={t`Select access`} />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          {user?.permissions?.upload_private && (
+                                            <SelectItem value="users"><Trans>Private</Trans></SelectItem>
+                                          )}
+                                          {user?.permissions?.upload_common && (
+                                            <SelectItem value="shared"><Trans>Common</Trans></SelectItem>
+                                          )}
+                                        </SelectContent>
+                                      </Select>
                                     </FormControl>
                                     <FormMessage />
                                   </FormItem>
                                 )}
                               />
-                            )}
+                            </div>
                           </div>
+                          {values.documents[index].s3_bucket === "shared" && (
+                            <FormField
+                              control={form.control}
+                              name={`documents.${index}.visibility_groups`}
+                              render={({ field }) => (
+                                <FormItem className="min-w-0">
+                                  <FormControl>
+                                    <MultiSelect
+                                      searchable
+                                      items={((user?.groups?.length ?? 0) > 0
+                                        ? (user?.groups ?? [])
+                                        : FALLBACK_VISIBILITY_GROUPS
+                                      ).map(group => ({
+                                        id: group,
+                                        label: group,
+                                        disabled: false,
+                                      }))}
+                                      objectName="visibility_group"
+                                      values={field.value.map(value => ({ id: value, label: value }))}
+                                      onValuesChange={(selected) => field.onChange(selected.map(value => value.id))}
+                                      buttonClassName="h-8 w-full"
+                                      popoverClassName="w-56"
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                          )}
                           {loading && (
                             <div className="flex w-full items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400" role="status">
                               {progress?.stage !== "ready" && progress?.stage !== "failed" && (
