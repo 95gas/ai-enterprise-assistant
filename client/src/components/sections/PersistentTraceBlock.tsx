@@ -54,7 +54,7 @@ function PhaseIcon({
   phase: PersistedAgentActionFrame["phase"];
   tool_name: string;
 }): ReactNode {
-  if (tool_name === "reasoning") {
+  if (tool_name === "reasoning" && phase !== "complete") {
     return <Brain className="size-3" aria-hidden />;
   }
   switch (phase) {

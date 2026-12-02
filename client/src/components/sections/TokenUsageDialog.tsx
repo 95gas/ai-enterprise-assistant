@@ -8,6 +8,7 @@ import { DataTable } from "../ui/custom/data-table"
 import { Progress } from "../ui/progress"
 import useAuth from "@/lib/hooks/useAuth"
 import { t } from "@lingui/core/macro"
+import { TOKEN_USAGE_UPDATED_EVENT } from "@/api/usage"
 
 function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & {
   open?: boolean,
@@ -22,8 +23,22 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
     : 0
 
   useEffect(() => {
-    getModels().then(res => setUsage(res))
-  }, []) 
+    if (!open) return
+
+    let active = true
+    const refreshUsage = () => {
+      getModels().then(res => {
+        if (active) setUsage(res)
+      })
+    }
+
+    refreshUsage()
+    window.addEventListener(TOKEN_USAGE_UPDATED_EVENT, refreshUsage)
+    return () => {
+      active = false
+      window.removeEventListener(TOKEN_USAGE_UPDATED_EVENT, refreshUsage)
+    }
+  }, [open])
 
   const columns: ColumnDef<Model>[] = [{
     accessorKey: "model",

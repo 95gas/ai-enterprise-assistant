@@ -19,6 +19,7 @@ import { getModels } from "@/api/model";
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth";
 import { Trans } from "@lingui/react/macro";
+import { notifyTokenUsageUpdated } from "@/api/usage";
 
 function ChatPage() {
   const { user } = useAuth()
@@ -159,6 +160,7 @@ function ChatPage() {
     }).then((res) => {
       if (!res) return
       if (!controller.signal.aborted && !pageChanged.current && !stoppingRef.current) {
+        notifyTokenUsageUpdated()
         const updatedMessages: Message[] = [
           ...oldMessages,
           userMessage,

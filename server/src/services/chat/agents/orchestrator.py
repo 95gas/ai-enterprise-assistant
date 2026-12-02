@@ -145,6 +145,10 @@ class OrchestratorAgent(BaseWorkflow):
         else:
             chat_name = None
             plan = await self._plan(ctx, user_query, history, attachments, ev)
+        self._progress(
+            ctx, progress_id, "complete", "reasoning", "Reasoning",
+            "Understanding your request",
+        )
         summaries = []
 
         # Build a context-aware fallback query if the latest user turn is a follow-up or correction

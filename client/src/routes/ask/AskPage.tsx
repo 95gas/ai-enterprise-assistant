@@ -20,6 +20,7 @@ import { getModels } from "@/api/model"
 import { Model } from "@/lib/types/Model"
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth"
+import { notifyTokenUsageUpdated } from "@/api/usage"
 
 function AskPage() {
   const { user } = useAuth()
@@ -173,6 +174,7 @@ function AskPage() {
           controller.signal,
         ).then((res) => {
           if (controller.signal.aborted || stoppingRef.current) return
+          notifyTokenUsageUpdated()
           const updatedMessages: Message[] = [
             ...oldMessages,
             userMessage,
