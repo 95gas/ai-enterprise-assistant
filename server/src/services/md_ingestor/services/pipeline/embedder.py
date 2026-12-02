@@ -8,30 +8,35 @@ from src.common.connectors.postgres.base import PostgresManager
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 DEVICE = settings.system.device
 
 ModelType = Any
 
+
 class Embedder:
     """
     A class for generating embeddings for document elements using an embedding engine.
     """
+
     def __init__(
-            self,
-            embedder_model: ModelType,
-            provider: str,
-            device: str = DEVICE,
-            logger: DebugLogger = None,
-            db_manager: Optional[PostgresManager] = None
+        self,
+        embedder_model: ModelType,
+        provider: str,
+        device: str = DEVICE,
+        logger: DebugLogger = None,
+        db_manager: Optional[PostgresManager] = None,
     ) -> None:
         """
         Initialize the Embedder with an embedding engine and device configuration.
         :param embedder_model: The embedding engine to use.
         :param device: The device to run the embedding engine on.
         """
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing Embedder...")
         self.device = device
         self.embedding_engine = embedder_model
@@ -48,12 +53,15 @@ class Embedder:
         self.token_repo.logger.set_user(user)
 
     @DebugLogger.profile
-    async def run_embedder(self, elements: List[Dict[str, Any]], filename: str, max_workers: int = 10) -> List[Dict[str, Any]]:
+    async def run_embedder(
+        self, elements: List[Dict[str, Any]], filename: str, max_workers: int = 10
+    ) -> List[Dict[str, Any]]:
         """
         Executes the embedding pipeline for the given elements in parallel.
         """
         non_empty_elements = [
-            element for element in elements
+            element
+            for element in elements
             if isinstance(element.get("text"), str) and element["text"].strip()
         ]
         if len(non_empty_elements) != len(elements):
@@ -62,14 +70,19 @@ class Embedder:
             )
         elements = non_empty_elements
         if not elements:
-            raise FileProcessingError("No non-empty chunks available to embed.", filename, "EmbeddingError")
+            raise FileProcessingError(
+                "No non-empty chunks available to embed.", filename, "EmbeddingError"
+            )
 
         self.logger.info(f"Embedding pipeline started for file: {filename}")
-        self.logger.info(f"Embedding {len(elements)} chunks with concurrency limit: {max_workers}")
+        self.logger.info(
+            f"Embedding {len(elements)} chunks with concurrency limit: {max_workers}"
+        )
 
         semaphore = asyncio.Semaphore(max_workers)
 
         async def sem_task(element):
+            """Embed a batch of documents while holding the semaphore."""
             async with semaphore:
                 return await self._embed_element(element)
 
@@ -81,7 +94,9 @@ class Embedder:
         except Exception as e:
             raise FileProcessingError(str(e), filename, "EmbeddingError") from e
 
-    async def _embed_element(self, element: Dict[str, Any], max_retries=3, base_delay=2.0) -> None:
+    async def _embed_element(
+        self, element: Dict[str, Any], max_retries=3, base_delay=2.0
+    ) -> None:
         """
         Generates and adds embeddings for a single element with exponential backoff.
         """
@@ -94,26 +109,33 @@ class Embedder:
 
                 embeddings = await self.embedding_engine.aget_text_embedding(text)
                 element["embeddings"] = embeddings
-                
+
                 # Metadata logging/DB Save
                 self.token_repo.save(
                     user=self.logger.user,
-                    input_tokens=len(text), # self.tokenizer.count(str(text))
+                    input_tokens=len(text),  # self.tokenizer.count(str(text))
                     output_tokens=len(embeddings),
                     llm_model=self.embedding_engine.model_name,
                     provider=self._provider,
-                    label="EMBEDDING"
+                    label="EMBEDDING",
                 )
-                return # Success
+                return  # Success
             except Exception as e:
-                is_rate_limit = any(indicator in str(e).lower() for indicator in ["429", "token", "rate limit"])
+                is_rate_limit = any(
+                    indicator in str(e).lower()
+                    for indicator in ["429", "token", "rate limit"]
+                )
                 if attempt == max_retries - 1:
-                    self.logger.error(f"Failed to embed element after {max_retries} attempts: {e}")
+                    self.logger.error(
+                        f"Failed to embed element after {max_retries} attempts: {e}"
+                    )
                     raise
                 elif is_rate_limit:
                     jitter = random.uniform(0, 1)
-                    sleep_time = (base_delay * (2 ** attempt)) + jitter
-                    self.logger.warning(f"RateLimit hit. Retrying in {sleep_time:.2f}s (Attempt {attempt + 1})")
+                    sleep_time = (base_delay * (2**attempt)) + jitter
+                    self.logger.warning(
+                        f"RateLimit hit. Retrying in {sleep_time:.2f}s (Attempt {attempt + 1})"
+                    )
                     await asyncio.sleep(sleep_time)
                 else:
                     self.logger.error(f"Non-retryable error: {e}")

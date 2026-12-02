@@ -2,6 +2,7 @@ from src.services.rag.filters import build_start_query
 
 
 def test_start_query_binds_every_filter_as_a_parameter():
+    """Test that start query binds every filter as a parameter."""
     query, parameters = build_start_query(
         groups=["research"],
         selected_documents=["report.pdf"],
@@ -26,6 +27,7 @@ def test_start_query_binds_every_filter_as_a_parameter():
 
 
 def test_start_query_omits_unset_optional_filters():
+    """Test that start query omits unset optional filters."""
     query, parameters = build_start_query(
         groups=["research"],
         selected_documents=None,

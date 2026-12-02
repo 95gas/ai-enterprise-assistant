@@ -16,6 +16,7 @@ from os.path import isfile, join
 from pydub import AudioSegment
 from os import listdir
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
@@ -24,17 +25,21 @@ STORAGE_PATH = settings.STORAGE_PATH
 class GeneralFileTypeHelper:
     """Handles the different steps of the Office family doc (xlsx, docx, csv and xml) processing for conversion to markdown."""
 
-    def __init__(self,
-                 main_llm: Model,
-                 helper_llm: Model,
-                 table_helper: TableHelper,
-                 llm_doc_service: LLMService,
-                 logger: Optional[DebugLogger] = None,
-                 max_retry: int = 5,
-                 ):
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+    def __init__(
+        self,
+        main_llm: Model,
+        helper_llm: Model,
+        table_helper: TableHelper,
+        llm_doc_service: LLMService,
+        logger: Optional[DebugLogger] = None,
+        max_retry: int = 5,
+    ):
+        """Initialize the GeneralFileTypeHelper instance."""
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing GeneralFileTypeHelper...")
-        self.cache_dir =  STORAGE_PATH
+        self.cache_dir = STORAGE_PATH
         self.deployment_azure = os.environ.get("AZURE_OPENAI_CHAT_DEPLOYMENT_NAME")
         self.table_manager = table_helper
         self.max_retry = max_retry
@@ -59,11 +64,12 @@ class GeneralFileTypeHelper:
 
     @DebugLogger.profile
     async def get_markdown_email(
-            self,
-            full_path: str,
-            filename: str,
-            languages: Optional[Union[str, List[str]]] = None
+        self,
+        full_path: str,
+        filename: str,
+        languages: Optional[Union[str, List[str]]] = None,
     ) -> List[dict]:
+        """Return markdown email."""
         try:
             self.logger.info(f"Processing email file '{filename}'")
             from unstructured.partition.email import partition_email
@@ -72,11 +78,11 @@ class GeneralFileTypeHelper:
                 filename=full_path,
                 process_attachments=False,
             )
-            return [{"page_content": str(element),
-                     "metadata":
-                         {"filename": filename
-                          }
-                     } for element in email_elements if str(element).strip()]
+            return [
+                {"page_content": str(element), "metadata": {"filename": filename}}
+                for element in email_elements
+                if str(element).strip()
+            ]
 
         except Exception as e:
             self.logger.error(f"Failed to get markdown: {str(e)}")
@@ -84,24 +90,25 @@ class GeneralFileTypeHelper:
 
     @DebugLogger.profile
     async def get_markdown_image(
-            self,
-            full_path: str,
-            filename: str,
-            languages: Optional[Union[str, List[str]]] = None
+        self,
+        full_path: str,
+        filename: str,
+        languages: Optional[Union[str, List[str]]] = None,
     ) -> List[dict]:
+        """Return markdown image."""
         try:
             self.logger.info(f"Processing image file '{filename}'")
 
             image_description_prompt = self.prompt_manager.get_prompt("IMG_DESCR")
             pil_image = Image.open(full_path)
-            md = await self.llm_doc_service.adescr_img(prompt=image_description_prompt, main_llm=self.main_llm,
-                                                       helper_llm=self.helper_llm, image_pil=pil_image)
+            md = await self.llm_doc_service.adescr_img(
+                prompt=image_description_prompt,
+                main_llm=self.main_llm,
+                helper_llm=self.helper_llm,
+                image_pil=pil_image,
+            )
 
-            return [{"page_content": md,
-                     "metadata":
-                         {"filename": filename
-                          }
-                     }]
+            return [{"page_content": md, "metadata": {"filename": filename}}]
 
         except Exception as e:
             self.logger.error(f"Failed to get markdown: {str(e)}")
@@ -109,12 +116,13 @@ class GeneralFileTypeHelper:
 
     @DebugLogger.profile
     async def get_markdown_audio(
-            self,
-            full_path: str,
-            filename: str,
-            file_content_type: str,
-            languages: Optional[Union[str, List[str]]] = None
+        self,
+        full_path: str,
+        filename: str,
+        file_content_type: str,
+        languages: Optional[Union[str, List[str]]] = None,
     ) -> List[dict]:
+        """Return markdown audio."""
         audio_dir = str(self.cache_dir)
         os.makedirs(audio_dir, exist_ok=True)
         try:
@@ -136,21 +144,25 @@ class GeneralFileTypeHelper:
             if mb_size > 25:
                 self.split_audio(audio_file_path, audio_dir, int(mb_size))
                 os.unlink(audio_file_path)
-                audio_file_list = [f for f in listdir(audio_dir) if isfile(join(audio_dir, f))]
+                audio_file_list = [
+                    f for f in listdir(audio_dir) if isfile(join(audio_dir, f))
+                ]
                 for f in audio_file_list:
                     self.logger.info(f"Processing audio chunk file '{f}'...")
                     file_path = join(audio_dir, f)
-                    results.append({"page_content": self.transcribe_audio(file_path),
-                     "metadata":
-                         {"filename": filename
-                          }
-                     })
+                    results.append(
+                        {
+                            "page_content": self.transcribe_audio(file_path),
+                            "metadata": {"filename": filename},
+                        }
+                    )
             else:
-                results.append({"page_content": self.transcribe_audio(audio_file_path),
-                                "metadata":
-                                    {"filename": filename
-                                     }
-                                })
+                results.append(
+                    {
+                        "page_content": self.transcribe_audio(audio_file_path),
+                        "metadata": {"filename": filename},
+                    }
+                )
             delete_file(audio_file_path)
             [delete_file(audio) for audio in audio_file_list]
             self.logger.info(f"Audio file '{filename}' processed successfully!")
@@ -160,11 +172,10 @@ class GeneralFileTypeHelper:
             self.logger.error(f"Failed to get markdown: {str(e)}")
             raise e
 
-
-    def split_audio(self,
-                    file_path:str,
-                    output_dir:str,
-                    mb_size: int):  # 29 minutes in milliseconds
+    def split_audio(
+        self, file_path: str, output_dir: str, mb_size: int
+    ):  # 29 minutes in milliseconds
+        """Split audio into processable segments."""
         try:
             self.logger.info("Splitting audio...")
             filename, file_extension = os.path.splitext(file_path)
@@ -174,7 +185,9 @@ class GeneralFileTypeHelper:
             file_size = mb_size * 1000000
             file_split_size = 10000000  # 10Mb OR 10, 000, 000 bytes
 
-            chunk_length_in_sec = math.ceil((duration_in_sec * file_split_size) / file_size)  # in sec
+            chunk_length_in_sec = math.ceil(
+                (duration_in_sec * file_split_size) / file_size
+            )  # in sec
             chunk_length_ms = chunk_length_in_sec * 1000
             chunks = make_chunks(myaudio, chunk_length_ms)
 
@@ -188,8 +201,8 @@ class GeneralFileTypeHelper:
             raise e
 
     @staticmethod
-    async def transcribe_audio(
-                         audio_file_path: str):
+    async def transcribe_audio(audio_file_path: str):
+        """Transcribe audio into text."""
         client = OpenAI()
         with open(audio_file_path, "rb") as audio_file_bytes:
             transcription = await client.audio.transcriptions.create(

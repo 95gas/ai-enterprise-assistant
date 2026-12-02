@@ -12,7 +12,10 @@ settings = SettingsManager.get_instance().get_settings()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create or update a PostgreSQL-backed application user.")
+    """Run the application entry point."""
+    parser = argparse.ArgumentParser(
+        description="Create or update a PostgreSQL-backed application user."
+    )
     parser.add_argument("--email", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--domain", default="")

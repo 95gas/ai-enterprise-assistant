@@ -29,6 +29,7 @@ class DummyDBManager:
 
 
 def create_agent(tmp_path, monkeypatch):
+    """Create agent for the test."""
     monkeypatch.setattr(
         "src.services.chat.workflows.base.STORAGE_CHATS",
         tmp_path,
@@ -43,17 +44,21 @@ def create_agent(tmp_path, monkeypatch):
 
 
 def test_pydantic_ai_adapter_preserves_model_and_converts_messages():
+    """Test that pydantic ai adapter preserves model and converts messages."""
     model = TestModel()
     assert build_pydantic_ai_model(model) is model
 
-    messages = to_pydantic_ai_messages([
-        {"role": "user", "content": "hi"},
-        {"role": "assistant", "content": "hello"},
-    ])
+    messages = to_pydantic_ai_messages(
+        [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"},
+        ]
+    )
     assert len(messages) == 2
 
 
 def test_pydantic_ai_adapter_strips_provider_prefix_from_model_name():
+    """Test that pydantic ai adapter strips provider prefix from model name."""
     model = build_pydantic_ai_model(
         provider="openrouter",
         model_name="openrouter:openai/gpt-6-luna",
@@ -64,21 +69,26 @@ def test_pydantic_ai_adapter_strips_provider_prefix_from_model_name():
 
 
 def test_answer_synthesis_emits_completed_progress(tmp_path, monkeypatch):
+    """Test that answer synthesis emits completed progress."""
     workflow = create_agent(tmp_path, monkeypatch)
 
     class FakeResult:
         async def stream_text(self):
+            """Yield the configured text chunks."""
             yield "A grounded answer."
 
     class FakeRun:
         async def __aenter__(self):
+            """Enter the asynchronous test context manager."""
             return FakeResult()
 
         async def __aexit__(self, *_args):
+            """Exit the asynchronous test context manager."""
             return None
 
     class FakeAgent:
         def run_stream(self, *_args, **_kwargs):
+            """Return a fake streaming result."""
             return FakeRun()
 
     monkeypatch.setattr(workflow, "_build_agent", lambda **_kwargs: FakeAgent())
@@ -88,8 +98,7 @@ def test_answer_synthesis_emits_completed_progress(tmp_path, monkeypatch):
     answer = asyncio.run(workflow._synthesize(ctx, "question", [], [], []))
 
     progress = [
-        event for event in events
-        if getattr(event, "progress_phase", None) is not None
+        event for event in events if getattr(event, "progress_phase", None) is not None
     ]
     assert answer == "A grounded answer."
     assert [event.progress_phase for event in progress] == ["start", "complete"]
@@ -97,6 +106,7 @@ def test_answer_synthesis_emits_completed_progress(tmp_path, monkeypatch):
 
 
 def test_openrouter_adapter_forwards_reasoning_body(monkeypatch):
+    """Test that openrouter adapter forwards reasoning body."""
     model = OpenRouterPydanticAIModel(
         "openrouter/free",
         base_url="https://openrouter.ai/api/v1",
@@ -106,20 +116,25 @@ def test_openrouter_adapter_forwards_reasoning_body(monkeypatch):
     response = object()
 
     async def fake_create(**kwargs):
+        """Create the fake provider response."""
         captured.update(kwargs)
         return response
 
     monkeypatch.setattr(model.client.chat.completions, "create", fake_create)
-    result = asyncio.run(model._completions_create(
-        [ModelRequest(parts=[UserPromptPart("hello")])],
-        False,
-        {
-            "temperature": 0.0,
-            "max_tokens": 1500,
-            "extra_body": {"reasoning": {"effort": "low"}},
-        },
-        ModelRequestParameters(function_tools=[], allow_text_result=True, result_tools=[]),
-    ))
+    result = asyncio.run(
+        model._completions_create(
+            [ModelRequest(parts=[UserPromptPart("hello")])],
+            False,
+            {
+                "temperature": 0.0,
+                "max_tokens": 1500,
+                "extra_body": {"reasoning": {"effort": "low"}},
+            },
+            ModelRequestParameters(
+                function_tools=[], allow_text_result=True, result_tools=[]
+            ),
+        )
+    )
 
     assert result is response
     assert captured["extra_body"] == {"reasoning": {"effort": "low"}}
@@ -127,6 +142,7 @@ def test_openrouter_adapter_forwards_reasoning_body(monkeypatch):
 
 
 def test_openrouter_adapter_uses_empty_extra_body_for_sdk_options(monkeypatch):
+    """Test that openrouter adapter uses empty extra body for sdk options."""
     model = OpenRouterPydanticAIModel(
         "openrouter/free",
         base_url="https://openrouter.ai/api/v1",
@@ -135,28 +151,33 @@ def test_openrouter_adapter_uses_empty_extra_body_for_sdk_options(monkeypatch):
     captured = {}
 
     async def fake_post(*_args, **kwargs):
+        """Return the fake HTTP response."""
         captured.update(kwargs)
         return object()
 
     monkeypatch.setattr(model.client.chat.completions, "_post", fake_post)
-    asyncio.run(model._completions_create(
-        [ModelRequest(parts=[UserPromptPart("hello")])],
-        False,
-        {},
-        ModelRequestParameters(function_tools=[], allow_text_result=True, result_tools=[]),
-    ))
+    asyncio.run(
+        model._completions_create(
+            [ModelRequest(parts=[UserPromptPart("hello")])],
+            False,
+            {},
+            ModelRequestParameters(
+                function_tools=[], allow_text_result=True, result_tools=[]
+            ),
+        )
+    )
 
     assert captured["options"]["extra_json"] == {}
 
 
-def test_subagents_use_the_configured_intent_model_and_settings(
-    tmp_path, monkeypatch
-):
+def test_subagents_use_the_configured_intent_model_and_settings(tmp_path, monkeypatch):
+    """Test that subagents use the configured intent model and settings."""
     workflow = create_agent(tmp_path, monkeypatch)
     captured = {}
 
     class FakeAgent:
         def __init__(self, **kwargs):
+            """Initialize this test helper."""
             captured.update(kwargs)
 
     monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
@@ -186,6 +207,7 @@ def test_subagents_use_the_configured_intent_model_and_settings(
 
 
 def test_image_reader_uses_the_configured_file_reader_model(monkeypatch):
+    """Test that image reader uses the configured file reader model."""
     manager = object.__new__(ModelManager)
     config = orchestrator.settings.llm_vision
     captured = {}
@@ -202,13 +224,12 @@ def test_image_reader_uses_the_configured_file_reader_model(monkeypatch):
         "context_window": 200000,
         "temperature": config.temperature,
         "max_tokens": config.max_tokens,
-        "additional_kwargs": {
-            "reasoning": {"effort": config.reasoning_effort}
-        },
+        "additional_kwargs": {"reasoning": {"effort": config.reasoning_effort}},
     }
 
 
 def test_workspace_validation_rejects_traversal_and_bounds_code():
+    """Test that workspace validation rejects traversal and bounds code."""
     assert code_sandbox.validate_workspace("python", "print('ok')") == {
         "main.py": "print('ok')"
     }
@@ -224,27 +245,36 @@ def test_workspace_validation_rejects_traversal_and_bounds_code():
     with pytest.raises(ValueError, match="provided as a map"):
         code_sandbox.validate_workspace_files(["main.py"])
     with pytest.raises(ValueError, match="at most 2 files"):
-        code_sandbox.validate_workspace_files({
-            "one.py": "",
-            "two.py": "",
-            "three.py": "",
-        })
+        code_sandbox.validate_workspace_files(
+            {
+                "one.py": "",
+                "two.py": "",
+                "three.py": "",
+            }
+        )
 
 
 def test_run_code_waits_for_runner_result_and_cleans_job_files(tmp_path, monkeypatch):
+    """Test that run code waits for runner result and cleans job files."""
     monkeypatch.setenv("CODE_SANDBOX_JOBS_DIR", str(tmp_path))
 
     async def fake_sleep(_):
+        """Record a fake sleep without delaying the test."""
         requests = list((tmp_path / "requests").glob("*.json"))
         assert len(requests) == 1
         job = json.loads(requests[0].read_text(encoding="utf-8"))
         result_path = tmp_path / "results" / f"{job['job_id']}.json"
-        result_path.write_text(json.dumps({
-            "exit_code": 0,
-            "timed_out": False,
-            "command": "python main.py",
-            "output": "ok",
-        }), encoding="utf-8")
+        result_path.write_text(
+            json.dumps(
+                {
+                    "exit_code": 0,
+                    "timed_out": False,
+                    "command": "python main.py",
+                    "output": "ok",
+                }
+            ),
+            encoding="utf-8",
+        )
 
     monkeypatch.setattr(code_sandbox.asyncio, "sleep", fake_sleep)
     result = asyncio.run(code_sandbox.run_code(language="python", code="print('ok')"))
@@ -256,6 +286,7 @@ def test_run_code_waits_for_runner_result_and_cleans_job_files(tmp_path, monkeyp
 
 
 def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch):
+    """Test that code specialist requires approval before sandbox."""
     workflow = create_agent(tmp_path, monkeypatch)
     gate = HITLGate(auto_approve=False)
     monkeypatch.setattr(orchestrator, "default_hitl_gate", gate)
@@ -263,12 +294,15 @@ def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch)
 
     class FakeAgent:
         def __init__(self, *_args, **_kwargs):
+            """Initialize this test helper."""
             pass
 
         async def run(self, *_args, **_kwargs):
+            """Run the fake workflow."""
             return SimpleNamespace(data="```python\nprint('safe')\n```")
 
     async def fake_run_code(**kwargs):
+        """Return the fake code execution result."""
         calls.append(kwargs)
         return "Sandbox run passed."
 
@@ -278,6 +312,7 @@ def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch)
     ctx = SimpleNamespace(write_event_to_stream=lambda _event: None)
 
     async def invoke():
+        """Record the fake tool invocation."""
         with pytest.raises(HITLApprovalRequired) as exc_info:
             await workflow._generate_code(
                 ctx, "Run this Python code", [], {}, approval_id=None
@@ -294,17 +329,18 @@ def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch)
 
     result = asyncio.run(invoke())
     assert "Sandbox run passed." in result
-    assert calls == [{
-        "language": "python",
-        "code": "",
-        "files": {"main.py": "print('safe')"},
-        "run_tests": False,
-    }]
+    assert calls == [
+        {
+            "language": "python",
+            "code": "",
+            "files": {"main.py": "print('safe')"},
+            "run_tests": False,
+        }
+    ]
 
 
-def test_markdown_writer_saves_a_bounded_plain_markdown_filename(
-    tmp_path, monkeypatch
-):
+def test_markdown_writer_saves_a_bounded_plain_markdown_filename(tmp_path, monkeypatch):
+    """Test that markdown writer saves a bounded plain markdown filename."""
     workflow = create_agent(tmp_path, monkeypatch)
     generated_files = []
     workflow._save_generated_file(
@@ -320,25 +356,31 @@ def test_markdown_writer_saves_a_bounded_plain_markdown_filename(
 
 
 def test_synthesizer_streams_the_final_cumulative_answer(tmp_path, monkeypatch):
+    """Test that synthesizer streams the final cumulative answer."""
     workflow = create_agent(tmp_path, monkeypatch)
     streamed_text = ["The answer", "The answer is 42."]
 
     class FakeStreamResult:
         async def __aenter__(self):
+            """Enter the asynchronous test context manager."""
             return self
 
         async def __aexit__(self, *_):
+            """Exit the asynchronous test context manager."""
             return False
 
         async def stream_text(self):
+            """Yield the configured text chunks."""
             for text in streamed_text:
                 yield text
 
     class FakeAgent:
         def __init__(self, *_args, **_kwargs):
+            """Initialize this test helper."""
             pass
 
         def run_stream(self, *_args, **_kwargs):
+            """Return a fake streaming result."""
             return FakeStreamResult()
 
     monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
@@ -348,9 +390,7 @@ def test_synthesizer_streams_the_final_cumulative_answer(tmp_path, monkeypatch):
     events = []
     ctx = SimpleNamespace(write_event_to_stream=events.append)
 
-    answer = asyncio.run(workflow._synthesize(
-        ctx, "What is the answer?", [], [], []
-    ))
+    answer = asyncio.run(workflow._synthesize(ctx, "What is the answer?", [], [], []))
 
     assert answer == streamed_text[-1]
     assert [event.msg for event in events if event.is_answer] == streamed_text
@@ -359,26 +399,33 @@ def test_synthesizer_streams_the_final_cumulative_answer(tmp_path, monkeypatch):
 def test_orchestrator_returns_synthesized_answer_for_a_direct_request(
     tmp_path, monkeypatch
 ):
+    """Test that orchestrator returns synthesized answer for a direct request."""
     workflow = create_agent(tmp_path, monkeypatch)
 
     class FakeStreamResult:
         async def __aenter__(self):
+            """Enter the asynchronous test context manager."""
             return self
 
         async def __aexit__(self, *_):
+            """Exit the asynchronous test context manager."""
             return False
 
         async def stream_text(self):
+            """Yield the configured text chunks."""
             yield "The answer is ready."
 
     class FakeAgent:
         def __init__(self, *, name, **_kwargs):
+            """Initialize this test helper."""
             self.name = name
 
         async def run(self, *_args, **_kwargs):
+            """Run the fake workflow."""
             return SimpleNamespace(data=orchestrator.IntentPlan())
 
         def run_stream(self, *_args, **_kwargs):
+            """Return a fake streaming result."""
             return FakeStreamResult()
 
     monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
@@ -402,52 +449,67 @@ def test_orchestrator_returns_synthesized_answer_for_a_direct_request(
 def test_synthesizer_has_a_user_facing_fallback_when_model_is_blank(
     tmp_path, monkeypatch
 ):
+    """Test that synthesizer has a user facing fallback when model is blank."""
     workflow = create_agent(tmp_path, monkeypatch)
 
     class FakeStreamResult:
         async def __aenter__(self):
+            """Enter the asynchronous test context manager."""
             return self
 
         async def __aexit__(self, *_):
+            """Exit the asynchronous test context manager."""
             return False
 
         async def stream_text(self):
+            """Yield the configured text chunks."""
             if False:
                 yield ""
 
     class FakeAgent:
         def __init__(self, *_args, **_kwargs):
+            """Initialize this test helper."""
             pass
 
         def run_stream(self, *_args, **_kwargs):
+            """Return a fake streaming result."""
             return FakeStreamResult()
 
     monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
     monkeypatch.setattr(
         orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
     )
-    answer = asyncio.run(workflow._synthesize(
-        SimpleNamespace(write_event_to_stream=lambda _event: None),
-        "Summarize this",
-        [],
-        [("File reader", "The document is about testing.")],
-        [],
-    ))
+    answer = asyncio.run(
+        workflow._synthesize(
+            SimpleNamespace(write_event_to_stream=lambda _event: None),
+            "Summarize this",
+            [],
+            [("File reader", "The document is about testing.")],
+            [],
+        )
+    )
 
     assert "The document is about testing." in answer
 
 
-def test_router_selects_requested_specialists_and_respects_policy(tmp_path, monkeypatch):
+def test_router_selects_requested_specialists_and_respects_policy(
+    tmp_path, monkeypatch
+):
+    """Test that router selects requested specialists and respects policy."""
     workflow = create_agent(tmp_path, monkeypatch)
 
     class FakeAgent:
         def __init__(self, *_args, **_kwargs):
+            """Initialize this test helper."""
             pass
 
         async def run(self, *_args, **_kwargs):
-            return SimpleNamespace(data=orchestrator.IntentPlan(
-                actions=["write_markdown", "code", "document_search", "web_search"]
-            ))
+            """Run the fake workflow."""
+            return SimpleNamespace(
+                data=orchestrator.IntentPlan(
+                    actions=["write_markdown", "code", "document_search", "web_search"]
+                )
+            )
 
     monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
     monkeypatch.setattr(
@@ -460,28 +522,36 @@ def test_router_selects_requested_specialists_and_respects_policy(tmp_path, monk
         doc_search=True,
     )
 
-    plan = asyncio.run(workflow._plan(
-        ctx, "Generate a Python script, write a markdown summary, and search the web",
-        [], [], ev,
-    ))
+    plan = asyncio.run(
+        workflow._plan(
+            ctx,
+            "Generate a Python script, write a markdown summary, and search the web",
+            [],
+            [],
+            ev,
+        )
+    )
 
     assert plan.actions == ["write_markdown", "code", "document_search"]
     assert all("web_search" not in event.progress_message for event in events)
 
 
 def test_independent_specialists_run_concurrently(tmp_path, monkeypatch):
+    """Test that independent specialists run concurrently."""
     workflow = create_agent(tmp_path, monkeypatch)
     started = set()
     both_started = asyncio.Event()
     captured_summaries = []
 
     async def fake_plan(*_args):
+        """Return the planned specialist tasks."""
         return orchestrator.IntentPlan(
             actions=["web_search", "document_search"],
             search_query="shared query",
         )
 
     async def fake_specialist(name, *_args):
+        """Return a result for the fake specialist."""
         started.add(name)
         if len(started) == 2:
             both_started.set()
@@ -489,6 +559,7 @@ def test_independent_specialists_run_concurrently(tmp_path, monkeypatch):
         return f"{name} summary"
 
     async def fake_synthesize(_ctx, _query, _history, summaries, _sources):
+        """Synthesize a response from the fake specialist results."""
         captured_summaries.extend(summaries)
         return "Combined answer"
 
@@ -507,17 +578,19 @@ def test_independent_specialists_run_concurrently(tmp_path, monkeypatch):
     monkeypatch.setattr(workflow.tokenizer, "count", lambda _text: 1)
     monkeypatch.setattr(workflow, "save_tokens", lambda *_args, **_kwargs: None)
 
-    response = asyncio.run(asyncio.wait_for(
-        workflow.run_agent(
-            SimpleNamespace(write_event_to_stream=lambda _event: None),
-            SimpleNamespace(
-                chat_history=[SimpleNamespace(role="user", content="Find this")],
-                web_search=True,
-                doc_search=True,
+    response = asyncio.run(
+        asyncio.wait_for(
+            workflow.run_agent(
+                SimpleNamespace(write_event_to_stream=lambda _event: None),
+                SimpleNamespace(
+                    chat_history=[SimpleNamespace(role="user", content="Find this")],
+                    web_search=True,
+                    doc_search=True,
+                ),
             ),
-        ),
-        timeout=1.5,
-    ))
+            timeout=1.5,
+        )
+    )
 
     assert response.response == "Combined answer"
     assert started == {"web", "documents"}
@@ -528,25 +601,30 @@ def test_independent_specialists_run_concurrently(tmp_path, monkeypatch):
 
 
 def test_code_uses_uploaded_file_findings_before_generation(tmp_path, monkeypatch):
+    """Test that code uses uploaded file findings before generation."""
     workflow = create_agent(tmp_path, monkeypatch)
     calls = []
     received_context = []
 
     async def fake_plan(*_args):
+        """Return the planned specialist tasks."""
         return orchestrator.IntentPlan(actions=["read_files", "code"])
 
     async def fake_read_files(*_args):
+        """Return the uploaded files used by the test."""
         calls.append("files")
         return "The CSV has columns name and score."
 
     async def fake_generate_code(
         _ctx, _query, _history, _workspace, _approval_id, context
     ):
+        """Return generated code for the test."""
         calls.append("code")
         received_context.append(context)
         return "Generated code."
 
     async def fake_synthesize(*_args):
+        """Synthesize a response from the fake specialist results."""
         return "Answer."
 
     monkeypatch.setattr(workflow, "_plan", fake_plan)
@@ -561,24 +639,25 @@ def test_code_uses_uploaded_file_findings_before_generation(tmp_path, monkeypatc
         "content_base64": base64.b64encode(b"name,score\nAda,99").decode("ascii"),
     }
 
-    response = asyncio.run(workflow.run_agent(
-        SimpleNamespace(write_event_to_stream=lambda _event: None),
-        SimpleNamespace(
-            chat_history=[SimpleNamespace(role="user", content="Generate code")],
-            uploaded_files=[upload],
-        ),
-    ))
+    response = asyncio.run(
+        workflow.run_agent(
+            SimpleNamespace(write_event_to_stream=lambda _event: None),
+            SimpleNamespace(
+                chat_history=[SimpleNamespace(role="user", content="Generate code")],
+                uploaded_files=[upload],
+            ),
+        )
+    )
 
     assert response.response == "Answer."
     assert calls == ["files", "code"]
-    assert received_context == [
-        "Uploaded files:\nThe CSV has columns name and score."
-    ]
+    assert received_context == ["Uploaded files:\nThe CSV has columns name and score."]
 
 
 def test_web_research_uses_searxng_and_obeys_configured_top_page_limit(
     tmp_path, monkeypatch
 ):
+    """Test that web research uses searxng and obeys configured top page limit."""
     workflow = create_agent(tmp_path, monkeypatch)
     monkeypatch.setattr(orchestrator.settings, "WEB_SEARCH_TOP_PAGES", 2)
     monkeypatch.setattr(orchestrator.settings, "SEARXNG_URL", "http://searx.test/")
@@ -586,9 +665,11 @@ def test_web_research_uses_searxng_and_obeys_configured_top_page_limit(
 
     class FakeResponse:
         def raise_for_status(self):
+            """Raise an error when the fake response is unsuccessful."""
             pass
 
         def json(self):
+            """Return the fake response body as JSON."""
             return {
                 "results": [
                     {
@@ -602,19 +683,24 @@ def test_web_research_uses_searxng_and_obeys_configured_top_page_limit(
 
     class FakeAsyncClient:
         def __init__(self, timeout):
+            """Initialize this test helper."""
             assert timeout == 15.0
 
         async def __aenter__(self):
+            """Enter the asynchronous test context manager."""
             return self
 
         async def __aexit__(self, *_args):
+            """Exit the asynchronous test context manager."""
             pass
 
         async def get(self, url, params):
+            """Return the fake HTTP response for the requested URL."""
             requested.append((url, params))
             return FakeResponse()
 
     async def summarize(_name, _query, sources, _config):
+        """Summarize the supplied test sources."""
         assert len(sources) == 2
         return "The results describe the topic. [1]"
 
@@ -625,18 +711,15 @@ def test_web_research_uses_searxng_and_obeys_configured_top_page_limit(
 
     summary = asyncio.run(workflow._web_research(ctx, "topic", state))
 
-    assert requested == [
-        ("http://searx.test/search", {"q": "topic", "format": "json"})
-    ]
+    assert requested == [("http://searx.test/search", {"q": "topic", "format": "json"})]
     assert len(state["sources"]) == 2
     assert state["sources"][0].uri == "https://example.test/0"
     assert summary == "The results describe the topic. [1]"
 
 
 def test_attachment_extraction_reads_csv_and_workbook():
-    csv_file = attachments.ChatAttachment(
-        "table.csv", b"name,value\nalpha,1\nbeta,2"
-    )
+    """Test that attachment extraction reads csv and workbook."""
+    csv_file = attachments.ChatAttachment("table.csv", b"name,value\nalpha,1\nbeta,2")
     csv_result = attachments.extract_chat_attachment(csv_file)
     assert "alpha | 1" in csv_result.text
 
@@ -655,12 +738,15 @@ def test_attachment_extraction_reads_csv_and_workbook():
 
 
 def test_markdown_chat_attachment_is_decoded_as_text():
+    """Test that markdown chat attachment is decoded as text."""
     content = b"# RAG system guardrails\n\nKeep the source context intact."
-    payload = [{
-        "filename": "rag_system_guardrails.md",
-        "media_type": "text/markdown",
-        "content_base64": base64.b64encode(content).decode("ascii"),
-    }]
+    payload = [
+        {
+            "filename": "rag_system_guardrails.md",
+            "media_type": "text/markdown",
+            "content_base64": base64.b64encode(content).decode("ascii"),
+        }
+    ]
 
     decoded = attachments.decode_chat_attachments(payload)
     extracted = attachments.extract_chat_attachment(decoded[0])
@@ -670,28 +756,35 @@ def test_markdown_chat_attachment_is_decoded_as_text():
 
 
 def test_attachment_payload_is_validated_and_decoded():
-    payload = [{
-        "filename": "notes.txt",
-        "media_type": "text/plain",
-        "content_base64": base64.b64encode(b"hello").decode("ascii"),
-    }]
+    """Test that attachment payload is validated and decoded."""
+    payload = [
+        {
+            "filename": "notes.txt",
+            "media_type": "text/plain",
+            "content_base64": base64.b64encode(b"hello").decode("ascii"),
+        }
+    ]
     decoded = attachments.decode_chat_attachments(payload)
     assert decoded == [attachments.ChatAttachment("notes.txt", b"hello")]
 
     with pytest.raises(ValueError, match="Unsupported uploaded file type"):
-        attachments.decode_chat_attachments([{
-            "filename": "payload.exe",
-            "content_base64": base64.b64encode(b"no").decode("ascii"),
-        }])
+        attachments.decode_chat_attachments(
+            [
+                {
+                    "filename": "payload.exe",
+                    "content_base64": base64.b64encode(b"no").decode("ascii"),
+                }
+            ]
+        )
 
     text_attachments = [
-        attachments.ChatAttachment(f"notes-{index}.txt", b"text")
-        for index in range(3)
+        attachments.ChatAttachment(f"notes-{index}.txt", b"text") for index in range(3)
     ]
     assert attachments.code_workspace_from_attachments(text_attachments) == {}
 
 
 def test_appending_sources_assigns_stable_reference_numbers():
+    """Test that appending sources assigns stable reference numbers."""
     state = {"sources": [], "next_reference_id": 1}
     source = Source(
         type="web",
@@ -707,6 +800,7 @@ def test_appending_sources_assigns_stable_reference_numbers():
 
 
 def test_response_sources_include_only_cited_references():
+    """Test that response sources include only cited references."""
     sources = [
         Source(
             type="web",

@@ -7,22 +7,27 @@ from src.services.md_maker.services.parser.office import OfficeHelper
 
 class FakeLogger:
     def time(self, _message):
+        """Record a timing message for the test."""
         pass
 
     def info(self, _message):
+        """Record an informational message for the test."""
         pass
 
     def error(self, _message):
+        """Record an error message for the test."""
         pass
 
 
 class FakeTableManager:
     @staticmethod
     def normalize_pandas_header(markdown, _dataframe):
+        """Normalize pandas header for the test."""
         return markdown
 
 
 def test_get_markdown_excel_skips_empty_sheets(tmp_path):
+    """Test that get markdown excel skips empty sheets."""
     workbook_path = tmp_path / "workbook.xlsx"
     with pd.ExcelWriter(workbook_path, engine="openpyxl") as writer:
         pd.DataFrame([[0, "kept"]]).to_excel(

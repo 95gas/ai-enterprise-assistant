@@ -14,6 +14,7 @@ from src.services.authentication.errors import UserNotFoundError
 from src.services.authentication.manager import AuthService
 from src.services.authentication.opa import default_opa_enforcer
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 
@@ -33,6 +34,7 @@ class AuthorizeRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Initialize and clean up authentication service resources."""
     yield
 
 
@@ -53,11 +55,14 @@ configure_fastapi_metrics(app, "auth-service")
 
 
 async def require_user(request: Request):
+    """Authenticate the request and return the current user."""
     email = jwt_manager.authenticate_request(request)
     try:
         user = auth_service.get_user(email)
     except UserNotFoundError as exc:
-        raise HTTPException(status_code=401, detail="Invalid or expired credentials.") from exc
+        raise HTTPException(
+            status_code=401, detail="Invalid or expired credentials."
+        ) from exc
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid or expired credentials.")
     return user
@@ -65,18 +70,23 @@ async def require_user(request: Request):
 
 @app.get("/")
 async def healthcheck():
+    """Return the application health status."""
     return {"service": "auth-service", "status": "running"}
 
 
 @app.get("/healthcheck")
 async def health():
+    """Return the authentication service health status."""
     return {"healthcheck": "AUTH SERVICE OK"}
 
 
 @app.post("/login")
 async def login(body: LoginRequest):
+    """Authenticate a user and issue a session token."""
     try:
-        user = auth_service.authenticate_user(body.email, body.password.get_secret_value())
+        user = auth_service.authenticate_user(
+            body.email, body.password.get_secret_value()
+        )
     except Exception as exc:
         detail, status_code = auth_service.handle_login_exceptions(body.email, exc)
         raise HTTPException(status_code=status_code, detail=detail["message"]) from exc
@@ -89,11 +99,13 @@ async def login(body: LoginRequest):
 
 @app.get("/me")
 async def get_current_user(user=Depends(require_user)):
+    """Return current user."""
     return json.loads(user.to_json())
 
 
 @app.get("/verify")
 async def verify_token(user=Depends(require_user)):
+    """Validate the supplied authentication token."""
     return {
         "active": True,
         "user": json.loads(user.to_json()),
@@ -104,6 +116,7 @@ async def verify_token(user=Depends(require_user)):
 
 @app.post("/authorize")
 async def authorize_action(body: AuthorizeRequest, user=Depends(require_user)):
+    """Authorize action."""
     decision = await default_opa_enforcer.check_permission(
         user=user,
         action=body.action,

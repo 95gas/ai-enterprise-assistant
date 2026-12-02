@@ -4,6 +4,7 @@ from typing import Any, Awaitable, Callable, Dict
 
 
 def temporal_enabled() -> bool:
+    """Return whether Temporal integration is enabled."""
     return os.getenv("TEMPORAL_ENABLED", "false").strip().lower() in {
         "1",
         "true",
@@ -12,6 +13,7 @@ def temporal_enabled() -> bool:
 
 
 def _agent_loop_workflow_type():
+    """Return the workflow type used for agent loops."""
     from temporalio import workflow
     from temporalio.common import RetryPolicy
 
@@ -19,6 +21,7 @@ def _agent_loop_workflow_type():
     class AgentLoopWorkflow:
         @workflow.run
         async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+            """Run the requested value."""
             max_steps = min(max(int(payload.get("max_steps", 1)), 1), 20)
             state = payload.get("state", {})
             task = payload.get("task", "")
@@ -31,7 +34,9 @@ def _agent_loop_workflow_type():
                         "step_index": step_index,
                     },
                     start_to_close_timeout=timedelta(
-                        seconds=int(os.getenv("TEMPORAL_ACTIVITY_TIMEOUT_SECONDS", "300"))
+                        seconds=int(
+                            os.getenv("TEMPORAL_ACTIVITY_TIMEOUT_SECONDS", "300")
+                        )
                     ),
                     retry_policy=RetryPolicy(maximum_attempts=1),
                 )
@@ -55,11 +60,15 @@ class TemporalAgentLoopClient:
         namespace: str = None,
         task_queue: str = None,
     ) -> None:
+        """Initialize the TemporalAgentLoopClient instance."""
         self.target = target or os.getenv("TEMPORAL_ADDRESS", "localhost:7233")
         self.namespace = namespace or os.getenv("TEMPORAL_NAMESPACE", "default")
-        self.task_queue = task_queue or os.getenv("TEMPORAL_TASK_QUEUE", "ask-agent-loops")
+        self.task_queue = task_queue or os.getenv(
+            "TEMPORAL_TASK_QUEUE", "ask-agent-loops"
+        )
 
     async def start(self, payload: Dict[str, Any], workflow_id: str):
+        """Start the requested value."""
         if not temporal_enabled():
             raise RuntimeError("Temporal orchestration is disabled.")
         if not workflow_id:
@@ -92,6 +101,7 @@ async def run_agent_loop_worker(
 
     @activity.defn(name="execute_agent_step")
     async def execute_step(payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute step."""
         return await execute_agent_step(payload)
 
     client = await Client.connect(

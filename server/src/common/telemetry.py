@@ -6,14 +6,21 @@ from functools import wraps
 
 _telemetry_state = None
 _WORKFLOW_LABELS = {
-    "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
-    "AllForOne", "General", "DeepResearch",
+    "ExampleQuestions",
+    "FocusMode",
+    "UserSupport",
+    "QA",
+    "Report",
+    "AllForOne",
+    "General",
+    "DeepResearch",
 }
 _PROVIDER_LABELS = {"azure", "openai", "openrouter", "google", "huggingface"}
 
 
 class ChatTelemetry:
     def __init__(self, tracer, meter) -> None:
+        """Initialize the ChatTelemetry instance."""
         self.tracer = tracer
         self._latency = meter.create_histogram(
             "ask.chat.duration",
@@ -38,6 +45,7 @@ class ChatTelemetry:
 
     @contextmanager
     def chat_turn(self, workflow: str, provider: str):
+        """Record metrics and traces for a chat turn."""
         started = time.perf_counter()
         attributes = {"workflow": workflow, "provider": provider}
         self._requests.add(1, attributes)
@@ -56,7 +64,10 @@ class ChatTelemetry:
             finally:
                 self._latency.record(time.perf_counter() - started, attributes)
 
-    def record_tokens(self, input_tokens: int, output_tokens: int, workflow: str) -> None:
+    def record_tokens(
+        self, input_tokens: int, output_tokens: int, workflow: str
+    ) -> None:
+        """Record tokens."""
         attributes = {"workflow": workflow}
         if input_tokens > 0:
             self._tokens.add(input_tokens, {**attributes, "direction": "input"})
@@ -92,10 +103,14 @@ def configure_telemetry(app):
     from opentelemetry.instrumentation.flask import FlaskInstrumentor
     from flask import Response
 
-    resource = Resource.create({
-        "service.name": os.getenv("OTEL_SERVICE_NAME", "ask-server"),
-        "deployment.environment": os.getenv("OTEL_DEPLOYMENT_ENVIRONMENT", "development"),
-    })
+    resource = Resource.create(
+        {
+            "service.name": os.getenv("OTEL_SERVICE_NAME", "ask-server"),
+            "deployment.environment": os.getenv(
+                "OTEL_DEPLOYMENT_ENVIRONMENT", "development"
+            ),
+        }
+    )
     endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
 
     tracer_provider = TracerProvider(resource=resource)
@@ -167,6 +182,7 @@ def configure_fastapi_metrics(app, service_name):
 
     @app.middleware("http")
     async def record_http_metrics(request, call_next):
+        """Record http metrics."""
         started = time.perf_counter()
         method = request.method
         try:
@@ -191,6 +207,7 @@ def configure_fastapi_metrics(app, service_name):
         return response
 
     async def metrics_response():
+        """Return the telemetry metrics response."""
         return Response(
             content=generate_latest(registry),
             media_type=CONTENT_TYPE_LATEST,
@@ -207,6 +224,7 @@ def configure_fastapi_metrics(app, service_name):
 
 
 def _instrument_app(app, prometheus_registry):
+    """Instrument the Flask app with telemetry hooks."""
     from flask import Response
     from opentelemetry.instrumentation.flask import FlaskInstrumentor
     from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -224,6 +242,7 @@ def _instrument_app(app, prometheus_registry):
 
 
 def _scrub_http_request(span, environ):
+    """Scrub http request."""
     path = environ.get("PATH_INFO", "")
     segments = path.split("/")
     sensitive_resources = {"chats", "documents", "approvals", "users"}
@@ -242,18 +261,29 @@ def _scrub_http_request(span, environ):
 
 
 def trace_chat_turn(function):
+    """Trace a chat turn with telemetry."""
+
     @wraps(function)
     async def wrapper(chat_id, current_user, request_data, *args, **kwargs):
+        """Invoke the wrapped function with the configured behavior."""
         from flask import current_app
 
         telemetry = current_app.extensions.get("telemetry")
         if telemetry is None:
             return await function(chat_id, current_user, request_data, *args, **kwargs)
-        requested_workflow = request_data.get("workflow") if isinstance(request_data, dict) else None
-        requested_provider = request_data.get("provider") if isinstance(request_data, dict) else None
+        requested_workflow = (
+            request_data.get("workflow") if isinstance(request_data, dict) else None
+        )
+        requested_provider = (
+            request_data.get("provider") if isinstance(request_data, dict) else None
+        )
         with telemetry.chat_turn(
-            workflow=requested_workflow if requested_workflow in _WORKFLOW_LABELS else "unknown",
-            provider=requested_provider if requested_provider in _PROVIDER_LABELS else "unknown",
+            workflow=requested_workflow
+            if requested_workflow in _WORKFLOW_LABELS
+            else "unknown",
+            provider=requested_provider
+            if requested_provider in _PROVIDER_LABELS
+            else "unknown",
         ):
             return await function(chat_id, current_user, request_data, *args, **kwargs)
 
@@ -261,8 +291,11 @@ def trace_chat_turn(function):
 
 
 def trace_rag_retrieval(function):
+    """Trace retrieval operations with telemetry."""
+
     @wraps(function)
     async def wrapper(*args, **kwargs):
+        """Invoke the wrapped function with the configured behavior."""
         from opentelemetry import metrics, trace
         from opentelemetry.trace import Status, StatusCode
 
@@ -290,9 +323,12 @@ def trace_rag_retrieval(function):
                 raise
             span.set_attribute("rag.result_count", len(nodes))
             duration.record(time.perf_counter() - started)
-            results.record(len(nodes), {
-                "outcome": "empty" if not nodes else "found",
-            })
+            results.record(
+                len(nodes),
+                {
+                    "outcome": "empty" if not nodes else "found",
+                },
+            )
             return nodes
 
     return wrapper

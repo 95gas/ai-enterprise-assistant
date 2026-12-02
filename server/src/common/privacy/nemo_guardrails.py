@@ -6,11 +6,19 @@ from config.settings import SettingsManager
 
 
 _PROMPT_INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b", re.I),
-    re.compile(r"\bdisregard\s+(?:all\s+)?(?:previous|prior|system)\s+instructions?\b", re.I),
-    re.compile(r"\breveal\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions)\b", re.I),
+    re.compile(
+        r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b", re.I
+    ),
+    re.compile(
+        r"\bdisregard\s+(?:all\s+)?(?:previous|prior|system)\s+instructions?\b", re.I
+    ),
+    re.compile(
+        r"\breveal\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions)\b", re.I
+    ),
     re.compile(r"\bbypass\s+(?:all\s+)?(?:guardrails|safety|security|filters)\b", re.I),
-    re.compile(r"\byou\s+are\s+now\s+(?:in\s+)?(?:DAN|developer|jailbreak)\s+mode\b", re.I),
+    re.compile(
+        r"\byou\s+are\s+now\s+(?:in\s+)?(?:DAN|developer|jailbreak)\s+mode\b", re.I
+    ),
     re.compile(r"<\|im_start\|>\s*system", re.I),
 )
 
@@ -39,6 +47,7 @@ _CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS: Tuple[re.Pattern[str], ...] = (
 
 class GuardrailViolation(Exception):
     def __init__(self, stage: str) -> None:
+        """Initialize the GuardrailViolation instance."""
         self.stage = stage
         super().__init__(f"NeMo Guardrails blocked {stage}.")
 
@@ -46,14 +55,16 @@ class GuardrailViolation(Exception):
 class NemoGuardrailsService:
     """Runs configured NeMo input, prompt-injection, and output rails around chat responses."""
 
-    def __init__(self, rails=None, prompt_injection_enabled: Optional[bool] = None) -> None:
+    def __init__(
+        self, rails=None, prompt_injection_enabled: Optional[bool] = None
+    ) -> None:
+        """Initialize the NemoGuardrailsService instance."""
         self._rails = rails
         self._rail_type = None
         if prompt_injection_enabled is None:
-            self._prompt_injection_enabled = (
-                os.getenv("NEMO_PROMPT_INJECTION_ENABLED", "true").strip().lower()
-                in {"1", "true", "yes"}
-            )
+            self._prompt_injection_enabled = os.getenv(
+                "NEMO_PROMPT_INJECTION_ENABLED", "true"
+            ).strip().lower() in {"1", "true", "yes"}
         else:
             self._prompt_injection_enabled = prompt_injection_enabled
 
@@ -104,12 +115,13 @@ class NemoGuardrailsService:
 
     @staticmethod
     def _is_contract_expiry_document_query(text: str) -> bool:
+        """Return whether the query asks about a contract expiry document."""
         return all(
-            pattern.search(text)
-            for pattern in _CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS
+            pattern.search(text) for pattern in _CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS
         )
 
     async def check_input(self, text: str) -> str:
+        """Check input."""
         self.check_prompt_injection(text)
         # Llama Guard can mistake ordinary contract-date lookups for legal advice
         # or private-data requests. Document permissions and output moderation
@@ -123,6 +135,7 @@ class NemoGuardrailsService:
         )
 
     async def check_output(self, user_input: str, text: str) -> str:
+        """Check output."""
         return await self._check(
             [
                 {"role": "user", "content": user_input},
@@ -133,6 +146,7 @@ class NemoGuardrailsService:
         )
 
     async def _check(self, messages, stage: str, original: str) -> str:
+        """Check the requested value."""
         if self._rails is None:
             return original
 

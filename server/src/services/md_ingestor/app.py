@@ -24,11 +24,12 @@ DATE_FORMAT = settings.DATE_FORMAT
 
 class MdIngestor(Microservice[InputData, OutputData]):
     def __init__(self):
+        """Initialize the MdIngestor instance."""
         super().__init__(input_model=InputData, output_model=OutputData)
 
-        self.logger = DebugLogger(class_name=self.__class__.__name__,
-                                  main_feature="DOC",
-                                  user="system")
+        self.logger = DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC", user="system"
+        )
 
         self.logger.info("Initializing DocIngestor...")
         try:
@@ -59,7 +60,7 @@ class MdIngestor(Microservice[InputData, OutputData]):
                 vector_manager=self.vector_manager,
                 db_manager_neo4j=self.db_manager_neo4j,
                 db_manager=self.db_manager,
-                db_manager_s3=self.db_manager_s3
+                db_manager_s3=self.db_manager_s3,
             )
 
             self.logger.info("Initializing custom routes...")
@@ -75,34 +76,38 @@ class MdIngestor(Microservice[InputData, OutputData]):
         Wraps the core deletion logic to use BackgroundTasks and Redis tracking,
         matching the base Microservice architecture.
         """
+
         async def batch_delete_wrapper(
-            request: Request, 
-            background_tasks: BackgroundTasks, 
-            body: InputData
+            request: Request, background_tasks: BackgroundTasks, body: InputData
         ):
+            """Wrap the batch-delete endpoint with request handling."""
             try:
                 user = jwt_manager.authenticate_request(request)
                 self.logger.set_user(user)
-                
+
                 task_id = str(uuid.uuid4())
                 task_data = {
                     "task_id": task_id,
                     "status": self.STATUS_PENDING,
                     "result": None,
                     "error": None,
-                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d_%H:%M:%S"),
-                    "user": user
+                    "created_at": datetime.now(timezone.utc).strftime(
+                        "%Y-%m-%d_%H:%M:%S"
+                    ),
+                    "user": user,
                 }
                 await self._save_task(task_id=task_id, data=task_data)
 
-                background_tasks.add_task(self._background_delete_handler, task_id, body, user)
+                background_tasks.add_task(
+                    self._background_delete_handler, task_id, body, user
+                )
                 self.logger.info(f"Delete Task {task_id} queued for user {user}")
                 return TaskSubmission(
-                    task_id=task_id, 
+                    task_id=task_id,
                     status=self.STATUS_PENDING,
-                    message="Delete task submitted successfully."
+                    message="Delete task submitted successfully.",
                 )
-                
+
             except HTTPException as e:
                 raise e
             except Exception as e:
@@ -114,66 +119,96 @@ class MdIngestor(Microservice[InputData, OutputData]):
             endpoint=batch_delete_wrapper,
             methods=["POST"],
             response_model=TaskSubmission,
-            status_code=202,              
-            name="Batch Delete Documents"
+            status_code=202,
+            name="Batch Delete Documents",
         )
 
-    async def _background_delete_handler(self, task_id: str, input_data: InputData, user: str):
+    async def _background_delete_handler(
+        self, task_id: str, input_data: InputData, user: str
+    ):
+        """Delete uploaded documents in a background task."""
         try:
-            await self._update_task_status(task_id=task_id, status=self.STATUS_PROCESSING)
+            await self._update_task_status(
+                task_id=task_id, status=self.STATUS_PROCESSING
+            )
 
             result_model: OutputData = await self.batch_delete_documents(
                 input_data=input_data, user=user, task_id=task_id
             )
 
-            await self._update_task_result(task_id=task_id, result=result_model, status=self.STATUS_COMPLETED)
+            await self._update_task_result(
+                task_id=task_id, result=result_model, status=self.STATUS_COMPLETED
+            )
             self.logger.success(f"Delete Task {task_id} completed.")
 
         except Exception as e:
             self.logger.error(f"Delete Task {task_id} failed: {e}")
-            await self._update_task_error(task_id=task_id, error_msg=str(e), status=self.STATUS_FAILED)
+            await self._update_task_error(
+                task_id=task_id, error_msg=str(e), status=self.STATUS_FAILED
+            )
 
-    async def batch_delete_documents(self, input_data: InputData, user: str, task_id: str) -> OutputData:
+    async def batch_delete_documents(
+        self, input_data: InputData, user: str, task_id: str
+    ) -> OutputData:
         """
         This is the core logic that runs a batch deletion of documents.
         """
-        self.logger.info(f"Starting execution of task '{task_id}' requested by user '{user}'.")
+        self.logger.info(
+            f"Starting execution of task '{task_id}' requested by user '{user}'."
+        )
         start_time = datetime.now()
 
         docs = input_data.docs_to_delete
 
         if not docs:
             self.logger.warning("Batch delete called but no documents were provided.")
-            raise HTTPException(status_code=400, detail="No documents provided in 'docs_to_delete'.")
+            raise HTTPException(
+                status_code=400, detail="No documents provided in 'docs_to_delete'."
+            )
 
-        docs = [DocumentToDelete(filename=d.filename,
-                                 s3_bucket=d.s3_bucket,
-                                 s3_path=d.s3_path,
-                                 og_filename=d.og_filename,
-                                 source_filepath=d.source_filepath) if isinstance(d, DocumentToProcess) else d for d in docs]
-        
-        self.logger.info(f"Received batch delete request for {len(docs)} files by user '{user}'.")
-        
+        docs = [
+            DocumentToDelete(
+                filename=d.filename,
+                s3_bucket=d.s3_bucket,
+                s3_path=d.s3_path,
+                og_filename=d.og_filename,
+                source_filepath=d.source_filepath,
+            )
+            if isinstance(d, DocumentToProcess)
+            else d
+            for d in docs
+        ]
+
+        self.logger.info(
+            f"Received batch delete request for {len(docs)} files by user '{user}'."
+        )
+
         results = await self.doc_ingestor.delete_documents_from_kb(docs)
-        
+
         self.logger.success(f"Batch delete for {len(docs)} files completed.")
-        
-        return OutputData(docs_succeeded=[f for f in results["deleted"]],
-                          docs_failed=[f for f in results["failed"]],
-                          processing_time=(datetime.now() - start_time).total_seconds(),
-                          timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT))
-        
-    async def process_request(self, input_data: InputData, user: str, task_id: str) -> OutputData:
+
+        return OutputData(
+            docs_succeeded=[f for f in results["deleted"]],
+            docs_failed=[f for f in results["failed"]],
+            processing_time=(datetime.now() - start_time).total_seconds(),
+            timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT),
+        )
+
+    async def process_request(
+        self, input_data: InputData, user: str, task_id: str
+    ) -> OutputData:
         """
         This is the core logic that runs in the BackgroundTask.
         """
-        self.logger.info(f"Starting execution of task '{task_id}' requested by user '{user}'.")
+        self.logger.info(
+            f"Starting execution of task '{task_id}' requested by user '{user}'."
+        )
         start_time = datetime.now()
 
         docs_to_ingest = input_data.docs_to_ingest
         docs_success_list = []
         docs_failed_list = []
-        
+
         if not docs_to_ingest:
             self.logger.error("No documents to ingest.")
         else:
@@ -197,7 +232,9 @@ class MdIngestor(Microservice[InputData, OutputData]):
 
             # Clean up failed documents
             if docs_failed_list:
-                self.logger.info(f"Cleaning up {len(docs_failed_list)} failed documents from databases...")
+                self.logger.info(
+                    f"Cleaning up {len(docs_failed_list)} failed documents from databases..."
+                )
                 await self.doc_ingestor.delete_documents_from_kb(docs_failed_list)
 
             if docs_success_list:
@@ -206,10 +243,12 @@ class MdIngestor(Microservice[InputData, OutputData]):
                     if d.source_filepath and d.source_filepath.exists():
                         os.remove(d.source_filepath)
 
-        return OutputData(docs_succeeded=[f.og_filename for f in docs_success_list],
-                          docs_failed=[f.og_filename for f in docs_failed_list],
-                          processing_time=(datetime.now() - start_time).total_seconds(),
-                          timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT))
+        return OutputData(
+            docs_succeeded=[f.og_filename for f in docs_success_list],
+            docs_failed=[f.og_filename for f in docs_failed_list],
+            processing_time=(datetime.now() - start_time).total_seconds(),
+            timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT),
+        )
 
 
 microservice = MdIngestor()

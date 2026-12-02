@@ -32,6 +32,7 @@ class EmbeddingModel:
         dimensions: Optional[int] = None,
         google_client: Any = None,
     ) -> None:
+        """Initialize the EmbeddingModel instance."""
         self.model_name = model_name
         self.provider = provider
         self.client = client
@@ -42,6 +43,7 @@ class EmbeddingModel:
         self._hf_tokenizer = None
 
     def get_query_embedding(self, text: str) -> list[float]:
+        """Return query embedding."""
         if self.provider == "google":
             result = self.google_client.models.embed_content(
                 model=self.model_name,
@@ -56,6 +58,7 @@ class EmbeddingModel:
         return self.client.embeddings.create(**params).data[0].embedding
 
     async def aget_text_embedding(self, text: str) -> list[float]:
+        """Create text embeddings asynchronously."""
         if self.provider == "google":
             import asyncio
 
@@ -71,6 +74,7 @@ class EmbeddingModel:
         return response.data[0].embedding
 
     def _huggingface_embedding(self, text: str) -> list[float]:
+        """Create embeddings with the configured Hugging Face model."""
         if self._hf_model is None:
             import torch
             from transformers import AutoModel, AutoTokenizer
@@ -112,26 +116,32 @@ class ModelManager:
     _instance = None
 
     def __new__(cls, *args, **kwargs):
+        """Create or return the ModelManager instance."""
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._initialized = False
         return cls._instance
 
     def __init__(self, logger: DebugLogger = None) -> None:
+        """Initialize the ModelManager instance."""
         if self._initialized:
             return
         self.logger = logger or DebugLogger(
             class_name=self.__class__.__name__,
             main_feature="SYSTEM",
         )
-        self._embedding_models: dict[tuple[str, str, Optional[int]], EmbeddingModel] = {}
+        self._embedding_models: dict[
+            tuple[str, str, Optional[int]], EmbeddingModel
+        ] = {}
         self._initialized = True
 
     def config_log(self, user: Optional[str]) -> None:
+        """Set the logging context for model operations."""
         self.logger.set_user(user)
 
     @staticmethod
     def _model_name(name: str) -> tuple[Optional[str], str]:
+        """Return the configured model name."""
         if ":" not in name:
             return None, name
         provider, model = name.split(":", 1)
@@ -146,6 +156,7 @@ class ModelManager:
         return provider.lower(), model
 
     def _openrouter_headers(self) -> Dict[str, str]:
+        """Build the headers for an OpenRouter request."""
         config = settings.models_secrets.openrouter
         headers = {}
         if config.site_url:
@@ -155,7 +166,10 @@ class ModelManager:
         return headers
 
     def _require_openrouter_api_key(self) -> str:
-        api_key = settings.models_secrets.openrouter.api_key or os.getenv("OPENROUTER_API_KEY")
+        """Require a configured OpenRouter API key."""
+        api_key = settings.models_secrets.openrouter.api_key or os.getenv(
+            "OPENROUTER_API_KEY"
+        )
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY is required for OpenRouter models.")
         return api_key
@@ -170,6 +184,7 @@ class ModelManager:
         max_retries: Optional[int] = None,
         timeout: Optional[int] = None,
     ) -> Model:
+        """Create the OpenRouter language model client."""
         self._require_openrouter_api_key()
         return build_pydantic_ai_model(
             provider="openrouter",
@@ -181,6 +196,7 @@ class ModelManager:
         model_name: str,
         embedding_dimensions: Optional[int] = None,
     ) -> EmbeddingModel:
+        """Create the OpenRouter embedding client."""
         return self._create_embedder(
             "openrouter",
             model_name,
@@ -188,6 +204,7 @@ class ModelManager:
         )
 
     def get_agent_vision_model(self) -> Model:
+        """Return agent vision model."""
         config = settings.llm_vision
         if (config.provider or "").lower() != "openrouter":
             raise ValueError("The configured image-reading model must use OpenRouter.")
@@ -197,12 +214,13 @@ class ModelManager:
             context_window=config.context_window,
             temperature=config.temperature,
             max_tokens=config.max_tokens,
-            additional_kwargs={
-                "reasoning": config.get_reasoning_config()
-            } if config.get_reasoning_config() else {},
+            additional_kwargs={"reasoning": config.get_reasoning_config()}
+            if config.get_reasoning_config()
+            else {},
         )
 
     def _create_llm(self, provider: str, model_name: str) -> Model:
+        """Create llm."""
         model_name_provider, actual_name = self._model_name(model_name)
         provider = provider.lower() if provider else model_name_provider
         if model_name_provider and provider and model_name_provider != provider:
@@ -214,7 +232,11 @@ class ModelManager:
         if provider == "openrouter":
             return self.openrouter_llm(actual_name)
         if provider == "openai":
-            api_key = MODELS_SECRETS.openai.api_key or os.getenv("OPENAI_API_KEY") or "openai-placeholder"
+            api_key = (
+                MODELS_SECRETS.openai.api_key
+                or os.getenv("OPENAI_API_KEY")
+                or "openai-placeholder"
+            )
             return OpenAIModel(actual_name, api_key=api_key)
         if provider == "azure":
             return build_pydantic_ai_model(
@@ -227,7 +249,9 @@ class ModelManager:
                 model_name=actual_name,
             )
         if provider == "huggingface":
-            endpoint = os.getenv("HF_INFERENCE_ENDPOINT") or os.getenv("OPENAI_BASE_URL")
+            endpoint = os.getenv("HF_INFERENCE_ENDPOINT") or os.getenv(
+                "OPENAI_BASE_URL"
+            )
             if not endpoint:
                 raise ValueError(
                     "HF_INFERENCE_ENDPOINT is required for PydanticAI Hugging Face models."
@@ -245,6 +269,7 @@ class ModelManager:
         model_name: str,
         dimensions: Optional[int],
     ) -> EmbeddingModel:
+        """Create embedder."""
         model_provider, actual_name = self._model_name(model_name)
         provider = provider.lower() if provider else model_provider
         if model_provider and provider and model_provider != provider:
@@ -273,7 +298,11 @@ class ModelManager:
                 dimensions=dimensions,
             )
         elif provider == "openai":
-            api_key = config.openai.api_key or os.getenv("OPENAI_API_KEY") or "openai-placeholder"
+            api_key = (
+                config.openai.api_key
+                or os.getenv("OPENAI_API_KEY")
+                or "openai-placeholder"
+            )
             embedding = EmbeddingModel(
                 actual_name,
                 provider,
@@ -322,6 +351,7 @@ class ModelManager:
 
     @staticmethod
     def get_google_credentials():
+        """Return google credentials."""
         if not GOOGLE_CREDENTIALS_PATH or not os.path.exists(GOOGLE_CREDENTIALS_PATH):
             return None
         scopes = [
@@ -338,6 +368,7 @@ class ModelManager:
         model_config: Union[LLMConfig, EmbedderConfig],
         **kwargs,
     ) -> ModelType:
+        """Return model from config."""
         provider = model_config.provider
         model_name = model_config.model_name
         if isinstance(model_config, EmbedderConfig):

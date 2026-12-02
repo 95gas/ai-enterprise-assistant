@@ -5,13 +5,16 @@ from src.common.document_processing.services import llm_service
 
 
 def test_arun_keeps_configured_system_and_user_prompts_separate(monkeypatch):
+    """Test that arun keeps configured system and user prompts separate."""
     captured = {}
 
     class FakeLLMCallManager:
         def __init__(self, **_kwargs):
+            """Initialize this test helper."""
             pass
 
         async def _aexecute_llm_call(self, **kwargs):
+            """Provide aexecute llm call for the test."""
             captured.update(kwargs)
             yield "description"
 

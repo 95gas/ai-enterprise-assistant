@@ -5,10 +5,12 @@ from src.services.chat.agents.orchestrator import OrchestratorAgent
 
 
 def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
+    """Test that document progress is sent to the requesting socket."""
     emitted = []
 
     class FakeSocketIO:
         def emit(self, event, payload, **kwargs):
+            """Record the emitted socket event."""
             emitted.append((event, payload, kwargs))
 
     monkeypatch.setattr(realtime, "_socketio_emitter", FakeSocketIO())
@@ -37,12 +39,14 @@ def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
 
 
 def test_document_progress_without_a_socket_does_not_create_an_emitter(monkeypatch):
+    """Test that document progress without a socket does not create an emitter."""
     monkeypatch.setattr(realtime, "_socketio_emitter", None)
     realtime.emit_document_progress(None, stage="queued", filename="manual.pdf")
     assert realtime._socketio_emitter is None
 
 
 def test_agent_streams_only_concise_user_safe_progress():
+    """Test that agent streams only concise user safe progress."""
     events = []
     OrchestratorAgent._progress(
         SimpleNamespace(write_event_to_stream=events.append),

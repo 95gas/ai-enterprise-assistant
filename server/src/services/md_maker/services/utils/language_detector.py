@@ -14,13 +14,16 @@ from src.services.md_maker.schemas.schemas import LanguageCode
 
 
 class PdfLanguageDetector:
-
-    def __init__(self,
-                 vllm: Model,
-                 llm_doc_service: LLMService,
-                 logger: Optional[DebugLogger] = None,
-                 ):
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+    def __init__(
+        self,
+        vllm: Model,
+        llm_doc_service: LLMService,
+        logger: Optional[DebugLogger] = None,
+    ):
+        """Initialize the PdfLanguageDetector instance."""
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing pdf lang detector...")
         self.llm_doc_service = llm_doc_service
         self.vllm = vllm
@@ -30,12 +33,13 @@ class PdfLanguageDetector:
         self.logger.success("Pdf lang detector ready.")
 
     def config_log(self, user: str):
+        """Set the logging context for language detection."""
         self.llm_doc_service.config_log(user)
         self.logger.set_user(user)
 
     @staticmethod
-    def get_random_page_images(file_path: str,
-                               pages_to_take: int = 3):
+    def get_random_page_images(file_path: str, pages_to_take: int = 3):
+        """Return random page images."""
         try:
             doc = fitz.open(file_path)
             num_pages = len(doc)
@@ -57,9 +61,8 @@ class PdfLanguageDetector:
         except Exception as e:
             raise Exception("An error occurred while taking random pages! " + str(e))
 
-
-    async def detect_pdf_language(self,
-                            file_path: str):
+    async def detect_pdf_language(self, file_path: str):
+        """Detect the language used in a PDF document."""
         self.logger.info("Detecting pdf language...")
         images_page = self.get_random_page_images(file_path=file_path, pages_to_take=2)
 
@@ -74,7 +77,7 @@ class PdfLanguageDetector:
             label="DETECT_PDF_LANGUAGE",
         )
 
-        lang_code = answer.main_language 
+        lang_code = answer.main_language
         if not Language.get(lang_code).is_valid():
             try:
                 lang_code = str(langcodes.find(lang_code))

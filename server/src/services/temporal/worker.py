@@ -28,20 +28,25 @@ async def run_microservices_worker(
 
     server_target = target or os.getenv("TEMPORAL_ADDRESS", "localhost:7233")
     client_namespace = namespace or os.getenv("TEMPORAL_NAMESPACE", "default")
-    queue = task_queue or os.getenv("TEMPORAL_MICROSERVICES_TASK_QUEUE", "ask-microservices")
+    queue = task_queue or os.getenv(
+        "TEMPORAL_MICROSERVICES_TASK_QUEUE", "ask-microservices"
+    )
 
     client = await Client.connect(server_target, namespace=client_namespace)
 
     @activity.defn(name="extract_document_activity")
     async def extract_activity(payload: dict) -> dict:
+        """Extract activity."""
         return await extract_document_activity(payload)
 
     @activity.defn(name="ingest_document_activity")
     async def ingest_activity(payload: dict) -> dict:
+        """Run the document-ingestion activity."""
         return await ingest_document_activity(payload)
 
     @activity.defn(name="delete_document_activity")
     async def delete_activity(payload: dict) -> dict:
+        """Delete activity."""
         return await delete_document_activity(payload)
 
     worker = Worker(
@@ -51,10 +56,13 @@ async def run_microservices_worker(
         activities=[extract_activity, ingest_activity, delete_activity],
     )
 
-    print(f"Starting Temporal microservices worker on queue '{queue}' connecting to '{server_target}'...")
+    print(
+        f"Starting Temporal microservices worker on queue '{queue}' connecting to '{server_target}'..."
+    )
     await worker.run()
 
 
 if __name__ == "__main__":
     import asyncio
+
     asyncio.run(run_microservices_worker())

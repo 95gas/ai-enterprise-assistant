@@ -2,6 +2,7 @@ import app as app_module
 
 
 def test_unknown_route_returns_json_not_missing_template(monkeypatch):
+    """Test that unknown route returns json not missing template."""
     monkeypatch.setattr(app_module, "configure_telemetry", lambda app: None)
     monkeypatch.setattr(app_module, "temporal_enabled", lambda: False)
     app = app_module.create_app(

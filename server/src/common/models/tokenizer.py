@@ -8,16 +8,22 @@ from typing import Optional
 import google.generativeai as genai
 from src.common.logging.logger import DebugLogger
 
+
 class TokenizerStrategy(abc.ABC):
     """
     Abstract base class for tokenizer strategies.
     Defines the common interface for all tokenizers.
     """
+
     def __init__(self):
-        self.logger = DebugLogger(class_name=self.__class__.__name__, main_feature="SYSTEM")
+        """Initialize the TokenizerStrategy instance."""
+        self.logger = DebugLogger(
+            class_name=self.__class__.__name__, main_feature="SYSTEM"
+        )
         self.encoding = lambda x: ""
 
     def get_encoding(self):
+        """Return encoding."""
         return self.encoding
 
     @abc.abstractmethod
@@ -36,9 +42,7 @@ class OpenAITokenizer(TokenizerStrategy):
     Tokenizer for OpenAI models using the 'tiktoken' library.
     """
 
-    def __init__(self,
-                 model_name: str = "gpt-4",
-                 logger: DebugLogger = DebugLogger()):
+    def __init__(self, model_name: str = "gpt-4", logger: DebugLogger = DebugLogger()):
         """
         Initializes the OpenAITokenizer.
 
@@ -68,7 +72,12 @@ class GoogleTokenizer(TokenizerStrategy):
     Tokenizer for Google's Gemini models.
     """
 
-    def __init__(self, model_name: str = "gemini-pro", api_key: str = None, logger: DebugLogger = DebugLogger()):
+    def __init__(
+        self,
+        model_name: str = "gemini-pro",
+        api_key: str = None,
+        logger: DebugLogger = DebugLogger(),
+    ):
         """
         Initializes the GoogleTokenizer.
 
@@ -104,6 +113,7 @@ class HuggingFaceTokenizer(TokenizerStrategy):
     """Token counter backed by the configured local Hugging Face tokenizer."""
 
     def __init__(self, model_name: str, logger: Optional[DebugLogger] = None):
+        """Initialize the HuggingFaceTokenizer instance."""
         super().__init__()
         self.logger = logger or self.logger
         from transformers import AutoTokenizer
@@ -113,6 +123,7 @@ class HuggingFaceTokenizer(TokenizerStrategy):
         self.logger.info(f"Initialized Hugging Face tokenizer for model '{model_name}'")
 
     def count_tokens(self, text: str) -> int:
+        """Count tokens."""
         return len(self.tokenizer.encode(text))
 
 
@@ -120,10 +131,17 @@ class TokenCounter:
     """
     A facade class to simplify token counting for different LLM providers.
     """
+
     # Class-level dictionary to store instances
     _instances = {}
 
-    def __new__(cls, provider: str, model_name: str, logger: Optional[DebugLogger] = None, **kwargs):
+    def __new__(
+        cls,
+        provider: str,
+        model_name: str,
+        logger: Optional[DebugLogger] = None,
+        **kwargs,
+    ):
         """
         Override __new__ to control instance creation.
         """
@@ -131,7 +149,9 @@ class TokenCounter:
         key_parts = [provider_low, model_name]
 
         if provider_low == "google":
-            key_parts.append(kwargs.get("api_key") or os.environ.get("GOOGLE_API_TOKENIZER"))
+            key_parts.append(
+                kwargs.get("api_key") or os.environ.get("GOOGLE_API_TOKENIZER")
+            )
         instance_key = tuple(key_parts)
 
         if instance_key not in cls._instances:
@@ -143,7 +163,13 @@ class TokenCounter:
 
         return cls._instances[instance_key]
 
-    def __init__(self, provider: str, model_name: str, logger: Optional[DebugLogger]=None, **kwargs):
+    def __init__(
+        self,
+        provider: str,
+        model_name: str,
+        logger: Optional[DebugLogger] = None,
+        **kwargs,
+    ):
         """
         Initializes the TokenCounter with a specific provider and model.
 
@@ -153,10 +179,12 @@ class TokenCounter:
                        e.g., `api_key` for 'google'.
         """
         # Check if this instance has already been initialized
-        if getattr(self, '_initialized', False):
+        if getattr(self, "_initialized", False):
             return
 
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="SYSTEM")
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="SYSTEM"
+        )
         self.logger.set_class_name(self.__class__.__name__)
         self.provider = provider.lower()
         self.model_name = model_name
@@ -165,6 +193,7 @@ class TokenCounter:
         self._initialized = True
 
     def get_encoding(self):
+        """Return encoding."""
         return self.tokenizer.encoding
 
     def _get_tokenizer(self, **kwargs) -> TokenizerStrategy:
@@ -175,18 +204,19 @@ class TokenCounter:
         :return: An instance of a TokenizerStrategy subclass.
         """
         if self.provider in {"openai", "openrouter", "azure"}:
-            return OpenAITokenizer(model_name=self.model_name,
-                                   logger=self.logger)
+            return OpenAITokenizer(model_name=self.model_name, logger=self.logger)
         elif self.provider == "google":
             api_key = kwargs.get("api_key")
-            return GoogleTokenizer(model_name=self.model_name,
-                                   api_key=api_key,
-                                   logger=self.logger)
+            return GoogleTokenizer(
+                model_name=self.model_name, api_key=api_key, logger=self.logger
+            )
         elif self.provider == "huggingface":
             return HuggingFaceTokenizer(model_name=self.model_name, logger=self.logger)
         else:
-            raise ValueError(f"Unsupported provider: '{self.provider}'. "
-                             "Choose a provider supported by the model configuration.")
+            raise ValueError(
+                f"Unsupported provider: '{self.provider}'. "
+                "Choose a provider supported by the model configuration."
+            )
 
     def count(self, text: str) -> int:
         """

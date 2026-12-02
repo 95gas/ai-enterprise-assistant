@@ -1,6 +1,11 @@
 from typing import List, Optional, Any, Union, Dict
 from src.knowledge.nodes import (
-    BaseNode, ImageNode, IndexNode, NodeWithScore, QueryBundle, TextNode,
+    BaseNode,
+    ImageNode,
+    IndexNode,
+    NodeWithScore,
+    QueryBundle,
+    TextNode,
 )
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.common.logging.logger import DebugLogger
@@ -14,20 +19,20 @@ class CustomRetriever:
     """
 
     def __init__(
-            self,
-            database_manager: Neo4jDBManager,
-            hybrid_mode: bool = True,
-            similarity_top_k: int = 25,
-            text_node_property: str = "text",
-            embedding_node_property: str = "embedding",
-            keyword_index_name: str = "keyword",
-            index_name: str = "vector",
-            logger: Optional[DebugLogger] = None,
-            embed_model: Optional[Any] = None,
-            ## text-to-cypher params
-            llm: Any = None,
-            node_postprocessors: Optional[List[Any]] = None,
-            user: Optional[str] = None
+        self,
+        database_manager: Neo4jDBManager,
+        hybrid_mode: bool = True,
+        similarity_top_k: int = 25,
+        text_node_property: str = "text",
+        embedding_node_property: str = "embedding",
+        keyword_index_name: str = "keyword",
+        index_name: str = "vector",
+        logger: Optional[DebugLogger] = None,
+        embed_model: Optional[Any] = None,
+        ## text-to-cypher params
+        llm: Any = None,
+        node_postprocessors: Optional[List[Any]] = None,
+        user: Optional[str] = None,
     ) -> None:
         """
         Initialize the custom retriever with parameters for search configuration.
@@ -40,9 +45,9 @@ class CustomRetriever:
         :param index_name: Name of the vector index for similarity search.
         :param logger: (Optional) Injected DebugLogger instance for easier testing.
         """
-        self.logger = logger or DebugLogger(user=user,
-                                            class_name=self.__class__.__name__,
-                                            main_feature="CHAT")
+        self.logger = logger or DebugLogger(
+            user=user, class_name=self.__class__.__name__, main_feature="CHAT"
+        )
         self.logger.info("Initializing CustomRetriever...")
 
         self.database = database_manager
@@ -81,30 +86,41 @@ class CustomRetriever:
         self.groups = groups
 
     def set_selected_documents(self, file_names: List[str]) -> None:
+        """Set selected documents."""
         self.selected_documents = file_names
         self.logger.success(f"Selected docs: {len(self.selected_documents)}")
 
     def set_selected_chunk_numbers(self, chunk_numbers: List[int]) -> None:
+        """Set selected chunk numbers."""
         self.selected_chunk_numbers = chunk_numbers
-        self.logger.success(f"Selected chunk numbers: {len(self.selected_chunk_numbers)}")
+        self.logger.success(
+            f"Selected chunk numbers: {len(self.selected_chunk_numbers)}"
+        )
 
     def set_selected_page_numbers(self, page_numbers: List[int]) -> None:
+        """Set selected page numbers."""
         self.selected_page_numbers = page_numbers
         self.logger.success(f"Selected page numbers: {len(self.selected_page_numbers)}")
 
     def add_excluded_ids(self, excluded_ids: List[str]) -> None:
+        """Add excluded ids."""
         self.excluded_ids.update(excluded_ids)
-        self.logger.success(f"Excluded {len(excluded_ids)} ids. Total excluded ids: {len(self.excluded_ids)}")
+        self.logger.success(
+            f"Excluded {len(excluded_ids)} ids. Total excluded ids: {len(self.excluded_ids)}"
+        )
 
     def set_focus_mode(self, focus_mode: bool) -> None:
+        """Set focus mode."""
         self.focus_mode = focus_mode
         self.logger.success(f"Focus mode: {str(focus_mode)}")
 
     def set_random_mode(self, random_mode: bool) -> None:
+        """Set random mode."""
         self.random_mode = random_mode
         self.logger.success(f"Random mode: {str(random_mode)}")
 
     def get_start_query(self) -> tuple[str, Dict[str, List[str]]]:
+        """Return start query."""
         return build_start_query(
             groups=self.groups,
             selected_documents=self.selected_documents,
@@ -115,10 +131,13 @@ class CustomRetriever:
 
     @DebugLogger.profile
     def get_tokens_from_selected(self) -> float:
+        """Return tokens from selected."""
         try:
             start_query, parameters = self.get_start_query()
             end_query = "RETURN sum(COALESCE(node.table_tokens, node.tokens))"
-            num_tokens = self.database.RunQueryTool.query_graph_db(start_query + end_query, params=parameters)
+            num_tokens = self.database.RunQueryTool.query_graph_db(
+                start_query + end_query, params=parameters
+            )
             return num_tokens[1:][0][0]
         except Exception as e:
             self.logger.error(f"Failed to retrieve nodes: {e}", exc_info=True)
@@ -126,6 +145,7 @@ class CustomRetriever:
 
     @DebugLogger.profile
     def retrieve(self, query_bundle: QueryBundle | str) -> List[NodeWithScore]:
+        """Retrieve relevant nodes for a query."""
         if isinstance(query_bundle, str):
             query_bundle = QueryBundle(query_bundle)
         return self._retrieve(query_bundle)
@@ -153,15 +173,15 @@ class CustomRetriever:
             self.logger.error(f"Failed to retrieve nodes: {e}", exc_info=True)
             raise e
 
-    def retrieve_default(self,
-                         query_bundle: QueryBundle):
+    def retrieve_default(self, query_bundle: QueryBundle):
+        """Retrieve relevant nodes using the default search strategy."""
         query = self._to_lower_case(query_bundle.query_str)
         query_bundle = QueryBundle(query)
         vector_nodes = self._retrieve_vector_nodes(query_bundle)
         vector_nodes = self.post_process_nodes(vector_nodes, query_bundle)
-        '''
+        """
         vector_nodes = self.rerank_nodes(vector_nodes, query_bundle)
-        '''
+        """
         return vector_nodes
 
     def retrieve_all_nodes(self) -> List[NodeWithScore]:
@@ -179,7 +199,9 @@ class CustomRetriever:
                 f"`{self.embedding_node_property}`: Null}} AS metadata"
             )
 
-            vector_nodes = self.database.RunQueryTool.query_graph_db(start_query + end_query, params=parameters)
+            vector_nodes = self.database.RunQueryTool.query_graph_db(
+                start_query + end_query, params=parameters
+            )
             vector_nodes = vector_nodes[1:]  # Skip column names
             vector_nodes = self._convert_to_nodes_with_score(vector_nodes)
             return vector_nodes
@@ -203,7 +225,9 @@ class CustomRetriever:
                 f"node {{.*, `{self.text_node_property}`: Null, "
                 f"`{self.embedding_node_property}`: Null }} AS metadata"
             )
-            vector_nodes = self.database.RunQueryTool.query_graph_db(start_query + end_query, params=parameters)
+            vector_nodes = self.database.RunQueryTool.query_graph_db(
+                start_query + end_query, params=parameters
+            )
             vector_nodes = vector_nodes[1:]  # Skip column names
             vector_nodes = self._convert_to_nodes_with_score(vector_nodes)
             return vector_nodes
@@ -211,36 +235,38 @@ class CustomRetriever:
             self.logger.error(f"Failed to retrieve nodes: {e}", exc_info=True)
             raise
 
-    def post_process_nodes(self,
-                           nodes: List[NodeWithScore],
-                           query_bundle: QueryBundle) \
-            -> List[NodeWithScore]:
+    def post_process_nodes(
+        self, nodes: List[NodeWithScore], query_bundle: QueryBundle
+    ) -> List[NodeWithScore]:
+        """Post-process retrieved nodes before returning them."""
         self.logger.info("Postprocessing nodes after retrieval...")
         for postprocessor in self._node_postprocessors:
-            nodes = postprocessor.postprocess_nodes(
-                nodes, query_bundle=query_bundle
-            )
+            nodes = postprocessor.postprocess_nodes(nodes, query_bundle=query_bundle)
         return nodes
 
     @staticmethod
     def cypher_validator(cypher_query: str) -> str:
-        result = re.search('\`\`\`cypher\n(.*)\n\`\`\`', cypher_query)
+        """Validate a generated Cypher query."""
+        result = re.search("\`\`\`cypher\n(.*)\n\`\`\`", cypher_query)
         if result:
             return result.group(1)
-        result = re.search('\`\`\`\n(.*)\n\`\`\`', cypher_query)
+        result = re.search("\`\`\`\n(.*)\n\`\`\`", cypher_query)
         if result:
             return result.group(1)
         return cypher_query
 
-    def _retrieve_vector_nodes(self,
-                               query_bundle: QueryBundle,
-                               ) -> List[NodeWithScore]:
-
+    def _retrieve_vector_nodes(
+        self,
+        query_bundle: QueryBundle,
+    ) -> List[NodeWithScore]:
+        """Retrieve candidate nodes from the vector store."""
         self.logger.info("Starting vector node retrieval...")
         start_query = self._get_search_index_query(self._hybrid_search)
 
-
-        query_embedding = query_bundle.embedding or self._embed_model.get_query_embedding(query_bundle.query_str)
+        query_embedding = (
+            query_bundle.embedding
+            or self._embed_model.get_query_embedding(query_bundle.query_str)
+        )
 
         query = self._remove_illegal_lucene_chars(query_bundle.query_str)
         query = self._enable_lucene_chars(query)
@@ -248,11 +274,11 @@ class CustomRetriever:
         parameters = {
             "index": self._index_name,
             "k": self._similarity_top_k,
-            "q_k": self._similarity_top_k*4,
+            "q_k": self._similarity_top_k * 4,
             "embedding": query_embedding,
             "keyword_index": self._keyword_index_name,
             "query": query,
-            "groups": self.groups
+            "groups": self.groups,
         }
 
         if self.selected_documents:
@@ -265,19 +291,25 @@ class CustomRetriever:
             f"node {{.*, `{self.text_node_property}`: Null, "
             f"`{self.embedding_node_property}`: Null }} AS metadata"
         )
-        vector_nodes = self.database.RunQueryTool.query_graph_db(start_query + end_query, params=parameters)
+        vector_nodes = self.database.RunQueryTool.query_graph_db(
+            start_query + end_query, params=parameters
+        )
         vector_nodes = vector_nodes[1:]  # Skip column names
         seen = set()
         vector_nodes = self._convert_to_nodes_with_score(vector_nodes)
-        vector_nodes_no_dupe = [n for n in vector_nodes  # Skip column names
-                                if not (n.node.hash in seen or seen.add(n.node.hash))
-                                # type: ignore[func-returns-value]
-                                ]
+        vector_nodes_no_dupe = [
+            n
+            for n in vector_nodes  # Skip column names
+            if not (n.node.hash in seen or seen.add(n.node.hash))
+            # type: ignore[func-returns-value]
+        ]
         self.logger.success(f"Retrieved {len(vector_nodes)} vector nodes successfully.")
 
         return vector_nodes_no_dupe
 
-    def _convert_to_nodes_with_score(self, vector_nodes: List[List[Any]]) -> List[NodeWithScore]:
+    def _convert_to_nodes_with_score(
+        self, vector_nodes: List[List[Any]]
+    ) -> List[NodeWithScore]:
         """
         Process retrieved nodes and convert them into NodeWithScore objects.
         :param vector_nodes: Raw query results from the database.
@@ -327,7 +359,7 @@ class CustomRetriever:
                 "WITH node, max(score) AS score "
                 "ORDER BY score DESC "
                 "LIMIT $k "
-                )
+            )
         return (
             "MATCH (node:Chunk) "
             "WHERE ANY(visibility_groups IN node.visibility_groups WHERE visibility_groups IN $groups) "
@@ -336,6 +368,7 @@ class CustomRetriever:
 
     @staticmethod
     def _get_search_index_query_by_file_name() -> str:
+        """Return search index query by file name."""
         return (
             "CALL () { "
             "CALL db.index.vector.queryNodes($index, $q_k, $embedding) "
@@ -368,7 +401,7 @@ class CustomRetriever:
         """
         if not text:
             return None
-        special_chars = "!(){}[]^\"/:"
+        special_chars = '!(){}[]^"/:'
         for char in text:
             if char in special_chars:
                 text = text.replace(char, "")
@@ -400,7 +433,9 @@ class CustomRetriever:
         :return: BaseNode object.
         """
         node_type = metadata.get("_node_type", None)
-        metadata.pop("_node_content", None) # No need of _node_content (contains original node metadata)
+        metadata.pop(
+            "_node_content", None
+        )  # No need of _node_content (contains original node metadata)
         node_json = json.dumps({"metadata": metadata})
 
         if not node_json:
@@ -412,7 +447,7 @@ class CustomRetriever:
             node = ImageNode.from_json(node_json)
         else:
             node = TextNode.from_json(node_json)
-        
+
         if text:
             node.set_content(text)
         return node

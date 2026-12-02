@@ -30,7 +30,7 @@ flowchart TB
 
     subgraph DataLayer["Polyglot Persistence & External Connectors"]
         PG[("PostgreSQL<br/>Users, Chats, Messages,<br/>Tokens, Feedback")]
-        Neo4j[("Neo4j<br/>Knowledge Graph")]
+        Neo4j[("Neo4j<br/>Vector Store")]
         Vec[("Vector Store<br/>Dense Embeddings")]
         S3[("S3 Storage<br/>Raw & Markdown Docs")]
         SP["SharePoint<br/>Enterprise Docs"]
@@ -123,11 +123,11 @@ All microservices follow a standardized layout enforced by `server/src/common/mi
   - `memory/manager.py` & `validator.py`: Intermediate state tracking and Markdown schema validation.
 
 ### 6. Markdown Ingestor Service (`server/src/services/md_ingestor/`)
-- **Role**: Transforms normalized Markdown artifacts into searchable vector embeddings and knowledge graph triples.
+- **Role**: Transforms normalized Markdown artifacts into searchable vector embeddings.
 - **Key Modules**:
   - `pipeline/chunker.py`: Structure-aware semantic text splitting with configurable overlap.
   - `pipeline/embedder.py`: Batch embedding generation via `server/src/common/models/`.
-  - `pipeline/ingestor.py`: Atomic writes to the Vector Store, Neo4j Knowledge Graph, and S3 artifact storage.
+  - `pipeline/ingestor.py`: Atomic writes to the Vector Store and S3 artifact storage.
 
 ### 7. Temporal Durable Execution Service (`server/src/services/temporal/`)
 - **Role**: Guarantees fault tolerance, retries, and state durability for long-running background operations.

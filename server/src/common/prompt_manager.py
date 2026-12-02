@@ -6,14 +6,14 @@ from src.common.logging.logger import DebugLogger
 
 
 class PromptManager:
-    def __init__(self,
-                 user: str = None,
-                 prompts_folder: Optional[Union[str, Path]] = None
-                 ):
+    def __init__(
+        self, user: str = None, prompts_folder: Optional[Union[str, Path]] = None
+    ):
+        """Initialize the PromptManager instance."""
         self.user = user
-        self.logger = DebugLogger(user=self.user,
-                                  class_name=self.__class__.__name__,
-                                  main_feature="PROMPTS")
+        self.logger = DebugLogger(
+            user=self.user, class_name=self.__class__.__name__, main_feature="PROMPTS"
+        )
         self.custom_prompts_folder = Path(prompts_folder) if prompts_folder else None
 
     def _fetch_prompt(self, prompt_name: str) -> str:
@@ -30,9 +30,7 @@ class PromptManager:
         )
 
         for path in search_paths:
-
             if path.exists() and path.is_file():
-
                 try:
                     with open(path, "r", encoding="utf-8") as f:
                         prompt = f.read().strip()
@@ -43,9 +41,11 @@ class PromptManager:
         searched_locations = "\n".join([str(p) for p in search_paths])
         raise FileNotFoundError(
             f"Prompt file '{prompt_name}.md' not found in any of the following locations:\n"
-            f"{searched_locations or 'No prompt folder was configured.'}")
+            f"{searched_locations or 'No prompt folder was configured.'}"
+        )
 
     def _get_param(self, arg_name: str) -> Optional[str]:
+        """Return param."""
         if arg_name == "datetime":
             return datetime.now(timezone.utc).strftime("%Y/%m/%d %H:%M:%S %Z")
         elif arg_name == "username":
@@ -53,6 +53,7 @@ class PromptManager:
         return None
 
     def get_prompt(self, prompt_name: str, **kwargs) -> PromptTemplate:
+        """Return prompt."""
         try:
             prompt_md = self._fetch_prompt(prompt_name=prompt_name.lower())
             prompt_tmpl = PromptTemplate(prompt_md)
@@ -70,7 +71,9 @@ class PromptManager:
                     else:
                         missing_args.append(arg)
             if missing_args:
-                self.logger.warning(f"Prompt '{prompt_name}' not fully initialized, missing arguments: {missing_args}")
+                self.logger.warning(
+                    f"Prompt '{prompt_name}' not fully initialized, missing arguments: {missing_args}"
+                )
             return prompt_tmpl.partial_format(**params)
 
         except Exception as e:

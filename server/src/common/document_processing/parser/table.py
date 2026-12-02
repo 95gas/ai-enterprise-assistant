@@ -1,6 +1,9 @@
 import sys
 import os
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..')))
+
+sys.path.append(
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+)
 
 import os
 from typing import Any, List, Dict, Optional
@@ -16,18 +19,23 @@ from src.common.logging.logger import DebugLogger
 from src.common.models.tokenizer import TokenCounter
 from src.common.document_processing.schemas.schemas import TableDescription
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
+
 
 class TableHelper:
     """Handles the different steps of processing the tables for a better retrieval and understanding from the llm."""
 
-    def __init__(self,
-                 llm_doc_service: LLMService,
-                 logger: Optional[DebugLogger] = None,
-                 max_retry: int = 5,
-                ):
-
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+    def __init__(
+        self,
+        llm_doc_service: LLMService,
+        logger: Optional[DebugLogger] = None,
+        max_retry: int = 5,
+    ):
+        """Initialize the TableHelper instance."""
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing TableHelper...")
 
         base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -42,14 +50,14 @@ class TableHelper:
         )
         self.logger.success("TableHelper ready.")
 
-    def config_log(self, user:str):
+    def config_log(self, user: str):
+        """Set the logging context for table processing."""
         self.logger.set_user(user)
         self.tokenizer.logger.set_user(user)
         self.llm_doc_service.config_log(user)
 
     @staticmethod
-    def _find_html_tables(md_text) \
-            -> List[str]:
+    def _find_html_tables(md_text) -> List[str]:
         """
         Extracts html tables from markdown text.
         :param md_text: markdown text.
@@ -57,19 +65,13 @@ class TableHelper:
         """
         # Regex pattern to capture all Markdown tables
         regex = r"(<html>.*<\/html>)"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
 
         # Find all occurrences
         matches = table_pattern.finditer(md_text)
         return [match.group() for match in matches]
 
-
-    def _convert_html_table_to_md(self,
-                                  html_tables) \
-            -> List[str]:
+    def _convert_html_table_to_md(self, html_tables) -> List[str]:
         """
         Convert html tables to markdown text.
         :param html_tables: the html tables.
@@ -78,7 +80,9 @@ class TableHelper:
         md_tables = []
         for html_table in html_tables:
             try:
-                html = pd.read_html(html_table, index_col=0, header=0, keep_default_na=False)
+                html = pd.read_html(
+                    html_table, index_col=0, header=0, keep_default_na=False
+                )
                 md_table = html[0].to_markdown(tablefmt="github")
                 md_table = self.normalize_pandas_header(md_table, html[0])
                 md_tables.append(md_table)
@@ -88,9 +92,12 @@ class TableHelper:
         return md_tables
 
     def reset_counter_max_retry(self):
+        """Reset the table parser retry counter."""
         self.counter = 0
 
-    async def descr_table(self, table_md, main_llm, helper_llm=None, max_retries=3) -> str:
+    async def descr_table(
+        self, table_md, main_llm, helper_llm=None, max_retries=3
+    ) -> str:
         """Main entry point for describing a table. Retries handled by LLMCallManager."""
         prompt = self.prompt_manager.get_prompt("TABLE_DESCR").format()
         result = await self.llm_doc_service.arun(
@@ -101,7 +108,7 @@ class TableHelper:
             max_retries=max_retries,
             structured=True,
             output_cls=TableDescription,
-            label="TABLE_DESCRIPTION"
+            label="TABLE_DESCRIPTION",
         )
 
         if isinstance(result, TableDescription):
@@ -123,7 +130,7 @@ class TableHelper:
         if not md_table:
             return True
 
-        lines = [line.strip() for line in md_table.strip().split('\n') if line.strip()]
+        lines = [line.strip() for line in md_table.strip().split("\n") if line.strip()]
         if not lines:
             return True
 
@@ -131,8 +138,8 @@ class TableHelper:
         content_lines = []
         for line in lines:
             # Remove borders to effectively check if it's just a separator string
-            inner_content = line.strip('|')
-            if not re.match(r'^[\s\-:]+$', inner_content):
+            inner_content = line.strip("|")
+            if not re.match(r"^[\s\-:]+$", inner_content):
                 content_lines.append(line)
 
         num_rows = len(content_lines)
@@ -140,19 +147,21 @@ class TableHelper:
             return True
 
         # Count columns in the first row (header row)
-        first_row = content_lines[0].strip('|')
-        num_cols = len(first_row.split('|'))
+        first_row = content_lines[0].strip("|")
+        num_cols = len(first_row.split("|"))
 
         return num_rows < 5 and num_cols < 5
 
-    async def process_single_table(self,
-                             table_data: tuple,
-                             filename: str,
-                             cache_dir: str,
-                             header_rows: int,
-                             max_token_table: int,
-                             main_llm: Any,
-                             helper_llm: Any) -> List[Dict[str, Any]]:
+    async def process_single_table(
+        self,
+        table_data: tuple,
+        filename: str,
+        cache_dir: str,
+        header_rows: int,
+        max_token_table: int,
+        main_llm: Any,
+        helper_llm: Any,
+    ) -> List[Dict[str, Any]]:
         """
         Worker method to process a single table asynchronously.
         """
@@ -162,7 +171,9 @@ class TableHelper:
 
         # Check if table is small to skip LLM description
         if self._is_small_table(md_table):
-            self.logger.info(f"Skipping description for table: {filename}_{table_index}")
+            self.logger.info(
+                f"Skipping description for table: {filename}_{table_index}"
+            )
             metadata = deepcopy(table_element["metadata"])
             metadata["table_tokens"] = self.tokenizer.count(md_table)
 
@@ -175,7 +186,9 @@ class TableHelper:
             tot_sub = len(sub_tables)
 
             for i, sub_table in enumerate(sub_tables):
-                debug_path = os.path.join(cache_dir, f"{filename}_{table_index}_part_{i}.md")
+                debug_path = os.path.join(
+                    cache_dir, f"{filename}_{table_index}_part_{i}.md"
+                )
                 with open(debug_path, "w", encoding="utf-8") as file:
                     file.write(sub_table)
 
@@ -189,12 +202,14 @@ class TableHelper:
 
                 # Metadata updates
                 metadata = deepcopy(table_element["metadata"])
-                metadata.update({
-                    "markdown_table": sub_table,
-                    "chunk_number": metadata["chunk_number"] + (i / tot_sub),
-                    "part": i,
-                    "table_tokens": self.tokenizer.count(sub_table)
-                })
+                metadata.update(
+                    {
+                        "markdown_table": sub_table,
+                        "chunk_number": metadata["chunk_number"] + (i / tot_sub),
+                        "part": i,
+                        "table_tokens": self.tokenizer.count(sub_table),
+                    }
+                )
                 sub_table_elements.append({"text": descr, "metadata": metadata})
         else:
             # Non-split logic
@@ -216,10 +231,8 @@ class TableHelper:
 
         return sub_table_elements
 
-
     @staticmethod
-    def _extract_tables_from_md(md_text:str) \
-            -> List[str]:
+    def _extract_tables_from_md(md_text: str) -> List[str]:
         """
         Extracts tables from markdown text.
         :param md_text: markdown text.
@@ -227,20 +240,15 @@ class TableHelper:
         """
         # Regex pattern to capture all Markdown tables
         regex = r"(\|.*\|\s?)+"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
 
         # Find all occurrences
         matches = table_pattern.finditer(md_text)
         return [match.group() for match in matches]
 
-    def need_split(self,
-                   md_table: str,
-                   header_rows: int = 10,
-                   limit_tokens_sub_table: int = 10000) \
-            -> bool:
+    def need_split(
+        self, md_table: str, header_rows: int = 10, limit_tokens_sub_table: int = 10000
+    ) -> bool:
         """
         Determine if a table needs to be split.
         :param md_table: the markdown table.
@@ -250,8 +258,15 @@ class TableHelper:
         """
         if self.tokenizer.count(md_table) > limit_tokens_sub_table:
             file = StringIO(md_table)
-            df_table = pd.read_table(file, sep="|", header=0, index_col=0, skipinitialspace=True,
-                                     keep_default_na=False, on_bad_lines='skip').iloc[1:]
+            df_table = pd.read_table(
+                file,
+                sep="|",
+                header=0,
+                index_col=0,
+                skipinitialspace=True,
+                keep_default_na=False,
+                on_bad_lines="skip",
+            ).iloc[1:]
 
             # drop last column
             df_table = df_table.iloc[:, :-1]
@@ -269,16 +284,15 @@ class TableHelper:
             _sub_table = sub_table_df.to_markdown(tablefmt="github", index=False)
             _sub_table = self.remove_pandas_headers(_sub_table)
             tokens_table_num = self.tokenizer.count(_sub_table)
-            num_sub_tables = math.ceil(tokens_table_num / (limit_tokens_sub_table - tokens_header_num))
+            num_sub_tables = math.ceil(
+                tokens_table_num / (limit_tokens_sub_table - tokens_header_num)
+            )
             return num_sub_tables > 1
         return False
 
-
-    def split_table(self,
-                    md_table : str,
-                    header_rows: int = 10,
-                    limit_tokens_sub_table: int = 10000) \
-        -> list[str]:
+    def split_table(
+        self, md_table: str, header_rows: int = 10, limit_tokens_sub_table: int = 10000
+    ) -> list[str]:
         """
         Split a markdown table into multiple markdown tables.
         :param md_table: the markdown table.
@@ -288,8 +302,15 @@ class TableHelper:
         """
 
         file = StringIO(md_table)
-        df_table = pd.read_table(file, sep="|", header=0, index_col=0, skipinitialspace=True,
-                                 keep_default_na=False, on_bad_lines='skip').iloc[1:]
+        df_table = pd.read_table(
+            file,
+            sep="|",
+            header=0,
+            index_col=0,
+            skipinitialspace=True,
+            keep_default_na=False,
+            on_bad_lines="skip",
+        ).iloc[1:]
 
         # drop last column
         df_table = df_table.iloc[:, :-1]
@@ -309,7 +330,9 @@ class TableHelper:
         tokens_table_num = self.tokenizer.count(_sub_table)
 
         # split sub_table
-        num_sub_tables = math.ceil(tokens_table_num / (limit_tokens_sub_table - tokens_header_num))
+        num_sub_tables = math.ceil(
+            tokens_table_num / (limit_tokens_sub_table - tokens_header_num)
+        )
         sub_tables = np.array_split(sub_table_df, num_sub_tables)
         _sub_table_md = []
         for sub_table in sub_tables:
@@ -319,13 +342,13 @@ class TableHelper:
             _sub_table_md.append(_sub_table)
 
         # add header
-        final_sub_tables = [_header_table +"\n"+ table_md for table_md in _sub_table_md]
+        final_sub_tables = [
+            _header_table + "\n" + table_md for table_md in _sub_table_md
+        ]
         return final_sub_tables
 
-
     @staticmethod
-    def get_rows_from_md(md_table: str)\
-        ->List[str]:
+    def get_rows_from_md(md_table: str) -> List[str]:
         """
         Count the number of rows in a markdown table.
         :param md_table: markdown table.
@@ -333,18 +356,12 @@ class TableHelper:
         """
         # Regex pattern to capture all the first empty cells
         regex = r"^\|.*((\|\n)|\|)"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
         matches = table_pattern.finditer(md_table)
 
         return [match.group() for match in matches]
 
-
-    def remove_first_empty_column(self,
-                                  md_table: str)\
-        ->str:
+    def remove_first_empty_column(self, md_table: str) -> str:
         """
         Remove the first column from the markdown table if emtpy.
         Examples:
@@ -362,10 +379,7 @@ class TableHelper:
         """
         # Regex pattern to capture all the first empty cells
         regex = r"^\|(\s*|\-*)+\|"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
         matches = table_pattern.finditer(md_table)
         empty_cells = [match.group() for match in matches]
 
@@ -376,15 +390,13 @@ class TableHelper:
             for index, row in enumerate(md_rows):
                 cell = empty_cells[index]
                 row = row.replace(cell, "", 1)
-                table += "|"+row
+                table += "|" + row
             return table
         return md_table
 
-
-    def normalize_pandas_header(self,
-                                md_table: str,
-                                df_table: pd.DataFrame = None)\
-            ->str:
+    def normalize_pandas_header(
+        self, md_table: str, df_table: pd.DataFrame = None
+    ) -> str:
         """
         Remove artifact headers added when reading a string with pandas
         Examples:
@@ -417,7 +429,9 @@ class TableHelper:
             # Remove numbers
             for word in pandas_header.split():
                 if word.isdigit():
-                    pandas_header = re.sub(fr'\b{word}\b', " " * len(word), pandas_header)
+                    pandas_header = re.sub(
+                        rf"\b{word}\b", " " * len(word), pandas_header
+                    )
             md_table = md_table.replace(header, pandas_header)
 
         # remove rows header
@@ -425,10 +439,8 @@ class TableHelper:
             md_table = self.remove_artifact_rows_pandas_header(md_table, df_table)
         return md_table
 
-
     @staticmethod
-    def get_artifact_pandas_column_header(
-            md_table:str) -> list[str]:
+    def get_artifact_pandas_column_header(md_table: str) -> list[str]:
         """
         Return the artifact column header from the markdown table.
         :param md_table: markdown table.
@@ -436,20 +448,13 @@ class TableHelper:
         """
         # Regex pattern to capture all pandas header that is | unnamed: 0 | unnamed: 1 | ..
         regex = r"^\|((\s*\|)*(\s*(unnamed:|Unnamed:)* \d{1,}\s*\|)+)\n"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
 
         # Find all occurrences
         matches = table_pattern.finditer(md_table)
         return [match.group() for match in matches]
 
-
-    def remove_pandas_headers(
-            self,
-            md_text)\
-            ->str:
+    def remove_pandas_headers(self, md_text) -> str:
         """
         Replace the headers generated automatically by pandas to an empty header
         Examples:
@@ -464,14 +469,12 @@ class TableHelper:
         :return: the markdown text with the empty header.
         """
         md_text = self.remove_first_empty_column(md_text)
-        return re.sub(r'^\|(.*\|)+\n\|(-*\|)+\n', "", md_text)
-
+        return re.sub(r"^\|(.*\|)+\n\|(-*\|)+\n", "", md_text)
 
     @staticmethod
     def remove_artifact_rows_pandas_header(
-            md_table: str,
-            table_df: pd.DataFrame = None)\
-            ->str:
+        md_table: str, table_df: pd.DataFrame = None
+    ) -> str:
         """
         Remove the artifact row headers added when reading a string with pandas
         Before:
@@ -489,10 +492,7 @@ class TableHelper:
         """
         # Regex pattern to capture all columns header of md table
         regex = r"^\|(\s*\d+\s*|\-+\:)\|"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
 
         # Find all occurrences
         matches = table_pattern.finditer(md_table)
@@ -501,13 +501,11 @@ class TableHelper:
 
         # md adds two more rows: one for the column header and one for the header separator i.e. '---'
         if num_rows_md == num_rows_df + 2:
-            return re.sub(r'^\|(\s*\d*\s*|\-+\:)\|', "", md_table)
+            return re.sub(r"^\|(\s*\d*\s*|\-+\:)\|", "", md_table)
         return md_table
 
-
     @staticmethod
-    def _get_consecutive_empty_rows(md_table) \
-            -> List[str]:
+    def _get_consecutive_empty_rows(md_table) -> List[str]:
         """
         Extracts consecutive emtpy rows from markdown table.
         :param md_table: markdown table.
@@ -515,19 +513,14 @@ class TableHelper:
         """
         # Regex pattern to capture all empty markdown rows
         regex = r"^(\|( +\|)+\n){2,}"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
 
         # Find all occurrences
         matches = table_pattern.finditer(md_table)
         return [match.group() for match in matches]
 
-
     @staticmethod
-    def _get_single_empty_row(md_table) \
-            -> List[str]:
+    def _get_single_empty_row(md_table) -> List[str]:
         """
         Extracts each single empty row from a markdown table.
         :param md_table: markdown table.
@@ -535,19 +528,13 @@ class TableHelper:
         """
         # Regex pattern to capture all empty rows
         regex = r"^\|( +\|)+\n"
-        table_pattern = re.compile(
-            regex,
-            re.MULTILINE
-        )
+        table_pattern = re.compile(regex, re.MULTILINE)
 
         # Find all occurrences
         matches = table_pattern.finditer(md_table)
         return [match.group() for match in matches]
 
-
-    def normalize_consecutive_empty_rows(self,
-                                         md_table: str)\
-            ->str:
+    def normalize_consecutive_empty_rows(self, md_table: str) -> str:
         """
         Replace consecutive empty rows from markdown table with a single empty row for keeping the context separated.
         :param md_table: markdown table.

@@ -16,6 +16,7 @@ settings = SettingsManager.get_instance().get_settings()
 
 
 def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
+    """Test that pipeline yaml files populate typed settings."""
     monkeypatch.delenv("STORAGE_PATH", raising=False)
 
     assert settings.theme == "askme"
@@ -29,7 +30,9 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert settings.CHUNK_OVERLAP == 0
     assert settings.s3.shared_structure == ["common"]
     assert settings.microservices.task_ttl == 86400
-    expected_storage_path = settings.storage_path or Path.home() / "ask_storage" / "docs"
+    expected_storage_path = (
+        settings.storage_path or Path.home() / "ask_storage" / "docs"
+    )
     assert settings.STORAGE_PATH == expected_storage_path
     assert settings.credentials.default_values.tot_token_limit == 10000
     assert settings.llm_chat_name.provider == "openrouter"
@@ -74,6 +77,7 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
 
 
 def test_llm_settings_reject_conflicting_reasoning_options():
+    """Test that llm settings reject conflicting reasoning options."""
     with pytest.raises(ValueError, match="cannot be combined"):
         LLMConfig(reasoning_effort="low", reasoning_max_tokens=256)
     assert LLMConfig(
@@ -86,6 +90,7 @@ def test_llm_settings_reject_conflicting_reasoning_options():
 
 
 def test_settings_manager_is_a_singleton():
+    """Test that settings manager is a singleton."""
     first = SettingsManager.get_instance()
     second = SettingsManager()
 
@@ -94,6 +99,7 @@ def test_settings_manager_is_a_singleton():
 
 
 def test_environment_values_override_pipeline_yaml(monkeypatch):
+    """Test that environment values override pipeline yaml."""
     monkeypatch.setenv("DEVICE", "cpu")
     monkeypatch.setenv("STORAGE_PATH", "custom-docs")
     monkeypatch.setenv("S3_URL", "http://s3.example.test:8333")
@@ -106,6 +112,7 @@ def test_environment_values_override_pipeline_yaml(monkeypatch):
 
 
 def test_postgres_components_override_legacy_database_url(tmp_path):
+    """Test that postgres components override legacy database url."""
     env_file = tmp_path / "secrets.env"
     env_file.write_text(
         "DATABASE_URL=postgresql+psycopg://old:old@localhost:5432/old\n"
@@ -122,7 +129,10 @@ def test_postgres_components_override_legacy_database_url(tmp_path):
     assert configured.url == "postgresql+psycopg://demo:demo@localhost:5433/demo"
 
 
-def test_legacy_database_url_is_supported_without_shared_postgres_values(tmp_path, monkeypatch):
+def test_legacy_database_url_is_supported_without_shared_postgres_values(
+    tmp_path, monkeypatch
+):
+    """Test that legacy database url is supported without shared postgres values."""
     for key in (
         "DATABASE_URL",
         "POSTGRES_HOST",
@@ -145,6 +155,7 @@ def test_legacy_database_url_is_supported_without_shared_postgres_values(tmp_pat
 
 
 def test_env_loader_loads_configured_environment_file(tmp_path, monkeypatch):
+    """Test that env loader loads configured environment file."""
     config_dir = tmp_path / "config"
     config_dir.mkdir()
     (config_dir / "secrets.env").write_text(

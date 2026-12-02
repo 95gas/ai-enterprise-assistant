@@ -4,7 +4,8 @@ from src.common.logging.logger import DebugLogger
 import subprocess
 from pathvalidate import sanitize_filepath
 
-def delete_dir_content(folder_path:str):
+
+def delete_dir_content(folder_path: str):
     """
     Delete all content inside a folder.
     :param folder_path: path of the folder to delete.
@@ -18,8 +19,9 @@ def delete_dir_content(folder_path:str):
             elif os.path.isdir(file_path):
                 shutil.rmtree(file_path)
         except Exception as e:
-            logger.error('Failed to delete %s. Reason: %s' % (file_path, e))
+            logger.error("Failed to delete %s. Reason: %s" % (file_path, e))
             raise e
+
 
 def merge_lists_without_empty(list1, list2):
     """
@@ -38,10 +40,9 @@ def merge_lists_without_empty(list1, list2):
     return [item for item in combined_list if item]
 
 
-def write_md_file(md_pages:list[dict],
-                  out_dir:str,
-                  filename:str,
-                  paginated:bool=False):
+def write_md_file(
+    md_pages: list[dict], out_dir: str, filename: str, paginated: bool = False
+):
     """
     Save markdown pages
     :param filename: Name of the file being processed.
@@ -52,17 +53,22 @@ def write_md_file(md_pages:list[dict],
     os.makedirs(out_dir, exist_ok=True)
     if paginated:
         for index, page in enumerate(md_pages):
-            page_str =  sanitize_filepath(str(page["metadata"]["page_number"])) if "page_number" in page["metadata"].keys() else str(index+1)
-            _filename = out_dir + f'/{filename}_page{page_str}.md'
+            page_str = (
+                sanitize_filepath(str(page["metadata"]["page_number"]))
+                if "page_number" in page["metadata"].keys()
+                else str(index + 1)
+            )
+            _filename = out_dir + f"/{filename}_page{page_str}.md"
             with open(_filename, "w", encoding="utf8") as f:
                 f.write(page["page_content"])
     else:
         md_content = ""
         for index, page in enumerate(md_pages):
             md_content += page["page_content"]
-        _filename = out_dir + f'/{sanitize_filepath(str(filename))}.md'
+        _filename = out_dir + f"/{sanitize_filepath(str(filename))}.md"
         with open(_filename, "w", encoding="utf8") as f:
             f.write(md_content)
+
 
 def delete_file(path: str):
     """Delete file"""
@@ -80,10 +86,12 @@ def convert_file_to_pdf(input_path, output_dir):
     os.makedirs(output_dir, exist_ok=True)
 
     cmd = [
-        'soffice',
-        '--convert-to', 'pdf',
-        '--outdir', str(output_dir),
-        str(input_path)
+        "soffice",
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        str(output_dir),
+        str(input_path),
     ]
 
     process = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -91,4 +99,6 @@ def convert_file_to_pdf(input_path, output_dir):
     if process.returncode != 0:
         error_msg = process.stderr.decode().strip()
         output_msg = process.stdout.decode().strip()
-        raise RuntimeError(f"LibreOffice conversion failed.\nStdErr: {error_msg}\nStdOut: {output_msg}")
+        raise RuntimeError(
+            f"LibreOffice conversion failed.\nStdErr: {error_msg}\nStdOut: {output_msg}"
+        )

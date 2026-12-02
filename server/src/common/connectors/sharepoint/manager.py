@@ -11,6 +11,7 @@ from office365.runtime.auth.client_credential import ClientCredential
 
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 TENANT_ID = settings.connectors.sharepoint_tenant_id
@@ -21,18 +22,27 @@ STORAGE_TEMP_DOCS = settings.STORAGE_TEMP_DOCS
 
 class SharePointManager:
     def __init__(self, site_name: str):
+        """Initialize the SharePointManager instance."""
         self.site_name = site_name
-        self.logger = DebugLogger(class_name=self.__class__.__name__, main_feature="SHAREPOINT")
+        self.logger = DebugLogger(
+            class_name=self.__class__.__name__, main_feature="SHAREPOINT"
+        )
         self.ctx = None
         if not all([TENANT_ID, CLIENT_ID, CLIENT_SECRET]):
-            raise ConnectionAbortedError("SharePoint credentials are missing. Please setup a 'sharepoint.env' in your deployment folder.")
-        self.logger.success(f"{self.__class__.__name__} initiated for site: {self.site_name}")
+            raise ConnectionAbortedError(
+                "SharePoint credentials are missing. Please setup a 'sharepoint.env' in your deployment folder."
+            )
+        self.logger.success(
+            f"{self.__class__.__name__} initiated for site: {self.site_name}"
+        )
 
     def __enter__(self):
+        """Enter the context manager."""
         self._authenticate()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        """Release resources when leaving the context manager."""
         self._disconnect()
         if exc_type:
             self.logger.error(f"Session closed with error: {exc_val}")
@@ -40,6 +50,7 @@ class SharePointManager:
             self.logger.success("Session closed successfully.")
 
     def _authenticate(self):
+        """Authenticate the requested value."""
         site_url = f"https://{TENANT_ID}.sharepoint.com/sites/{self.site_name}"
         try:
             creds = ClientCredential(CLIENT_ID, CLIENT_SECRET)
@@ -51,12 +62,16 @@ class SharePointManager:
             raise ConnectionError(f"SharePoint connection failed: {e}")
 
     def _disconnect(self):
+        """Close the SharePoint connection."""
         self.ctx = None
         self.logger.info("Context cleared (Disconnected).")
 
     def get_files_from_folder(self, folder_name: str):
+        """Return files from folder."""
         if not self.ctx:
-            raise RuntimeError("No active connection. Use 'with SharePointManager(...)'.")
+            raise RuntimeError(
+                "No active connection. Use 'with SharePointManager(...)'."
+            )
 
         try:
             folder_url = f"/sites/{self.site_name}/{folder_name}"
@@ -69,10 +84,12 @@ class SharePointManager:
             self.logger.error(f"Error retrieving files from '{folder_name}': {e}")
             return []
 
-    def get_base_url(self) -> str: 
+    def get_base_url(self) -> str:
+        """Return base url."""
         return self.ctx.base_url.split("/sites/")
 
     def get_file_content(self, file_item):
+        """Return file content."""
         if not self.ctx:
             raise RuntimeError("No active connection.")
         try:
@@ -87,10 +104,11 @@ class SharePointManager:
     def sanitize_name(name: str) -> str:
         """Sanitizes filename while preserving the extension."""
         base_name, ext = os.path.splitext(name)
-        safe_base = re.sub(r'[^a-zA-Z0-9-]', '_', base_name)
+        safe_base = re.sub(r"[^a-zA-Z0-9-]", "_", base_name)
         return safe_base + ext
 
     def save_file_to_local(self, file_item, output_directory: str) -> Dict[str, str]:
+        """Save file to local."""
         try:
             os.makedirs(output_directory, exist_ok=True)
 
@@ -108,9 +126,11 @@ class SharePointManager:
                 f.write(raw_content)
 
             self.logger.success(f"File saved successfully at: {file_path}")
-            return {"file_path": file_path, 
-                    "file_type": file_type,
-                    "file_item": file_item}
+            return {
+                "file_path": file_path,
+                "file_type": file_type,
+                "file_item": file_item,
+            }
         except Exception as e:
             self.logger.error(f"Failed to save binary file: {e}")
             raise e
@@ -151,13 +171,21 @@ class SharePointManager:
         try:
             raw = self.get_file_content(file_item)
         except Exception as e:
-            return {"ext": None, "name": getattr(file_item, "name", None),
-                    "text": f"Failed to download file content: {e}", "success": False}
+            return {
+                "ext": None,
+                "name": getattr(file_item, "name", None),
+                "text": f"Failed to download file content: {e}",
+                "success": False,
+            }
 
         ext = os.path.splitext(getattr(file_item, "name", "") or "")[1].lower()
         if not ext:
-            return {"ext": ext, "name": getattr(file_item, "name", None),
-                    "text": "No extension detected.", "success": False}
+            return {
+                "ext": ext,
+                "name": getattr(file_item, "name", None),
+                "text": "No extension detected.",
+                "success": False,
+            }
 
         try:
             if ext == ".docx":
@@ -174,14 +202,17 @@ class SharePointManager:
                 text = self.parse_xls(raw)
             else:
                 raise ValueError(f"Unsupported extension: {ext}")
-            return {"name": getattr(file_item, "name", None),
-                    "text": text, 
-                    "success": True}
+            return {
+                "name": getattr(file_item, "name", None),
+                "text": text,
+                "success": True,
+            }
         except Exception as e:
-            return {"name": getattr(file_item, "name", None),
-                    "text": f"Processing pipeline error: {e}", 
-                    "success": False}
-        
+            return {
+                "name": getattr(file_item, "name", None),
+                "text": f"Processing pipeline error: {e}",
+                "success": False,
+            }
 
     # --- Doc Processing ------------------------------------------------------------------------------------------------------------------------------------
     def parse_docx(self, binary_data):
@@ -203,20 +234,20 @@ class SharePointManager:
 
             # 1) Extract paragraph text from the main document part (body).
             #    Using the underlying XML finds paragraphs inside tables and many kinds of textboxes.
-            for p in doc.element.body.findall('.//w:p', ns):
-                texts = [t.text for t in p.findall('.//w:t', ns) if t.text]
+            for p in doc.element.body.findall(".//w:p", ns):
+                texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
                 if texts:
-                    paragraphs.append(''.join(texts))
+                    paragraphs.append("".join(texts))
 
             # 2) Extract headers and footers for each section (covers header/footer text and many textboxes inside them).
             for section in doc.sections:
                 # Header
                 try:
                     header_elm = section.header._element
-                    for p in header_elm.findall('.//w:p', ns):
-                        texts = [t.text for t in p.findall('.//w:t', ns) if t.text]
+                    for p in header_elm.findall(".//w:p", ns):
+                        texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
                         if texts:
-                            paragraphs.append(''.join(texts))
+                            paragraphs.append("".join(texts))
                 except Exception:
                     # If header not present or some sections not linked, ignore and continue
                     pass
@@ -224,10 +255,10 @@ class SharePointManager:
                 # Footer
                 try:
                     footer_elm = section.footer._element
-                    for p in footer_elm.findall('.//w:p', ns):
-                        texts = [t.text for t in p.findall('.//w:t', ns) if t.text]
+                    for p in footer_elm.findall(".//w:p", ns):
+                        texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
                         if texts:
-                            paragraphs.append(''.join(texts))
+                            paragraphs.append("".join(texts))
                 except Exception:
                     pass
 
@@ -237,33 +268,42 @@ class SharePointManager:
         except Exception as e:
             return f"Error parsing DOCX: {e}"
 
-
     def parse_txt(self, binary_data):
         """Attempts to decode binary data as UTF-8 text."""
         try:
-            return binary_data.decode('utf-8')
+            return binary_data.decode("utf-8")
         except UnicodeDecodeError:
             return "Binary data (PDF/Image/Etc.) - Cannot decode as text."
-    
+
     def parse_doc(self, binary_data):
+        """Parse doc."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             input_path = os.path.join(tmp_dir, "temp_doc.doc")
-            
+
             with open(input_path, "wb") as f:
                 f.write(binary_data)
-                
-            subprocess.run([
-                'soffice', '--headless', '--convert-to', 'docx', 
-                input_path, '--outdir', tmp_dir
-            ], check=True, capture_output=True)
-            
+
+            subprocess.run(
+                [
+                    "soffice",
+                    "--headless",
+                    "--convert-to",
+                    "docx",
+                    input_path,
+                    "--outdir",
+                    tmp_dir,
+                ],
+                check=True,
+                capture_output=True,
+            )
+
             output_path = os.path.join(tmp_dir, "temp_docx.docx")
             with open(output_path, "rb") as f:
                 converted_data = f.read()
         return self.parse_docx(converted_data)
-    
 
     def update_metadata(self, file_item, metadata_dict):
+        """Update metadata."""
         try:
             # 1. Ensure we have the ListItem associated with the File
             item = file_item.listItemAllFields
@@ -284,18 +324,18 @@ class SharePointManager:
             # 3. Execute the update
             item.validate_update_list_item(updates)
             self.ctx.execute_query()
-            
+
             print(f"Successfully updated: {file_item.name}")
             return True
         except Exception as e:
             print(f"Error updating item: {e}")
             return False
 
-
     def parse_pptx(self, binary_data):
         """Extract text from PPTX slides and tables using python-pptx."""
         try:
             from pptx import Presentation
+
             prs = Presentation(io.BytesIO(binary_data))
             texts = []
             for slide in prs.slides:
@@ -324,12 +364,14 @@ class SharePointManager:
         except Exception as e:
             return f"Error parsing PPTX: {e}"
 
-
     def parse_xlsx(self, binary_data):
         """Extract text from XLSX using openpyxl (read-only)."""
         try:
             from openpyxl import load_workbook
-            wb = load_workbook(filename=io.BytesIO(binary_data), read_only=True, data_only=True)
+
+            wb = load_workbook(
+                filename=io.BytesIO(binary_data), read_only=True, data_only=True
+            )
             texts = []
             for ws in wb.worksheets:
                 for row in ws.iter_rows(values_only=True):
@@ -340,11 +382,11 @@ class SharePointManager:
         except Exception as e:
             return f"Error parsing XLSX: {e}"
 
-
     def parse_xls(self, binary_data):
         """Extract text from legacy XLS using xlrd (via a temporary file)."""
         try:
             import xlrd
+
             with tempfile.NamedTemporaryFile(suffix=".xls") as tmp:
                 tmp.write(binary_data)
                 tmp.flush()
@@ -359,12 +401,12 @@ class SharePointManager:
                 return "\n".join(texts)
         except Exception as e:
             return f"Error parsing XLS: {e}"
-    
 
     def parse_pdf(self, binary_data):
         """Extract text from PDF using PyPDF2."""
         try:
             from PyPDF2 import PdfReader
+
             reader = PdfReader(io.BytesIO(binary_data))
             pages = []
             for p in reader.pages:

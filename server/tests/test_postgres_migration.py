@@ -2,6 +2,7 @@ from scripts.migrate_elasticsearch_to_postgres import record_for_table
 
 
 def test_legacy_user_mapping_preserves_identity_and_uses_configured_defaults():
+    """Test that legacy user mapping preserves identity and uses configured defaults."""
     record = record_for_table(
         "users",
         "person@example.com",
@@ -20,6 +21,7 @@ def test_legacy_user_mapping_preserves_identity_and_uses_configured_defaults():
 
 
 def test_legacy_token_mapping_keeps_ids_and_usage_metadata():
+    """Test that legacy token mapping keeps ids and usage metadata."""
     record = record_for_table(
         "token_usage",
         "legacy-token-id",

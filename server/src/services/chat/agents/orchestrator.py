@@ -40,7 +40,9 @@ from src.services.chat.workflows.base import BaseWorkflow, StreamingEvent
 settings = SettingsManager.get_instance().get_settings()
 logger = logging.getLogger(__name__)
 
-Action = Literal["web_search", "document_search", "read_files", "write_markdown", "code"]
+Action = Literal[
+    "web_search", "document_search", "read_files", "write_markdown", "code"
+]
 
 
 class SubTask(BaseModel):
@@ -82,6 +84,7 @@ class OrchestratorAgent(BaseWorkflow):
     name = "Orchestrator"
 
     def __init__(self, vision_llm=None, **kwargs):
+        """Initialize the OrchestratorAgent instance."""
         super().__init__(**kwargs)
         self.vision_llm = vision_llm or self._llm
 
@@ -95,26 +98,28 @@ class OrchestratorAgent(BaseWorkflow):
         message: str,
         duration_ms: Optional[int] = None,
     ) -> None:
-        ctx.write_event_to_stream(StreamingEvent(
-            progress_id=progress_id,
-            progress_phase=phase,
-            progress_agent="Orchestrator",
-            progress_tool_name=tool_name,
-            progress_label=label,
-            progress_message=message,
-            duration_ms=duration_ms,
-        ))
+        """Build a progress update for the current agent operation."""
+        ctx.write_event_to_stream(
+            StreamingEvent(
+                progress_id=progress_id,
+                progress_phase=phase,
+                progress_agent="Orchestrator",
+                progress_tool_name=tool_name,
+                progress_label=label,
+                progress_message=message,
+                duration_ms=duration_ms,
+            )
+        )
 
     @step
     async def run_agent(self, ctx: Context, ev: StartEvent) -> OrchestratorResponse:
+        """Run agent."""
         chat_history: List[ChatMessage] = list(ev.chat_history or [])
         if not chat_history:
             raise ValueError("A user message is required.")
 
         user_query = str(chat_history[-1].content or "")
-        attachments = decode_chat_attachments(
-            getattr(ev, "uploaded_files", None) or []
-        )
+        attachments = decode_chat_attachments(getattr(ev, "uploaded_files", None) or [])
         workspace_files = dict(getattr(ev, "workspace_files", None) or {})
         workspace_files.update(code_workspace_from_attachments(attachments))
         if workspace_files:
@@ -128,7 +133,11 @@ class OrchestratorAgent(BaseWorkflow):
         }
         progress_id = str(uuid.uuid4())
         self._progress(
-            ctx, progress_id, "start", "reasoning", "Reasoning",
+            ctx,
+            progress_id,
+            "start",
+            "reasoning",
+            "Reasoning",
             "Understanding your request",
         )
         history = chat_history[:-1]
@@ -146,7 +155,11 @@ class OrchestratorAgent(BaseWorkflow):
             chat_name = None
             plan = await self._plan(ctx, user_query, history, attachments, ev)
         self._progress(
-            ctx, progress_id, "complete", "reasoning", "Reasoning",
+            ctx,
+            progress_id,
+            "complete",
+            "reasoning",
+            "Reasoning",
             "Understanding your request",
         )
         summaries = []
@@ -182,11 +195,17 @@ class OrchestratorAgent(BaseWorkflow):
         if web_subqueries and getattr(ev, "web_search", False):
             unique_web_queries = list(dict.fromkeys(web_subqueries))
             for sub_q in unique_web_queries:
-                label = f"Web research ({sub_q})" if len(unique_web_queries) > 1 else "Web research"
-                parallel_tasks.append((
-                    label,
-                    self._web_research(ctx, sub_q, state),
-                ))
+                label = (
+                    f"Web research ({sub_q})"
+                    if len(unique_web_queries) > 1
+                    else "Web research"
+                )
+                parallel_tasks.append(
+                    (
+                        label,
+                        self._web_research(ctx, sub_q, state),
+                    )
+                )
 
         doc_subqueries = [
             task.sub_query.strip() or fallback_query
@@ -196,17 +215,25 @@ class OrchestratorAgent(BaseWorkflow):
         if doc_subqueries and getattr(ev, "doc_search", False):
             unique_doc_queries = list(dict.fromkeys(doc_subqueries))
             for sub_q in unique_doc_queries:
-                label = f"Document search ({sub_q})" if len(unique_doc_queries) > 1 else "Document search"
-                parallel_tasks.append((
-                    label,
-                    self._document_research(ctx, sub_q, state),
-                ))
+                label = (
+                    f"Document search ({sub_q})"
+                    if len(unique_doc_queries) > 1
+                    else "Document search"
+                )
+                parallel_tasks.append(
+                    (
+                        label,
+                        self._document_research(ctx, sub_q, state),
+                    )
+                )
 
         if "read_files" in planned_actions and attachments:
-            parallel_tasks.append((
-                "Uploaded files",
-                self._read_files(ctx, attachments, user_query, state),
-            ))
+            parallel_tasks.append(
+                (
+                    "Uploaded files",
+                    self._read_files(ctx, attachments, user_query, state),
+                )
+            )
         code_requires_approval = (
             "code" in planned_actions and self._requests_code_execution(user_query)
         )
@@ -219,16 +246,18 @@ class OrchestratorAgent(BaseWorkflow):
             and not code_requires_approval
             and not code_requires_file_context
         ):
-            parallel_tasks.append((
-                "Code",
-                self._generate_code(
-                    ctx,
-                    user_query,
-                    history,
-                    state["workspace_files"],
-                    getattr(ev, "approval_id", None),
-                ),
-            ))
+            parallel_tasks.append(
+                (
+                    "Code",
+                    self._generate_code(
+                        ctx,
+                        user_query,
+                        history,
+                        state["workspace_files"],
+                        getattr(ev, "approval_id", None),
+                    ),
+                )
+            )
 
         if parallel_tasks:
             results = await asyncio.gather(
@@ -266,7 +295,12 @@ class OrchestratorAgent(BaseWorkflow):
 
         if "write_markdown" in planned_actions:
             summary = await self._write_markdown(
-                ctx, user_query, history, summaries, state["sources"], state["generated_files"]
+                ctx,
+                user_query,
+                history,
+                summaries,
+                state["sources"],
+                state["generated_files"],
             )
             if summary:
                 summaries.append(("Markdown document", summary))
@@ -303,6 +337,7 @@ class OrchestratorAgent(BaseWorkflow):
         llm_config: LLMConfig,
         **agent_options,
     ):
+        """Build agent."""
         config = llm_config
         configured_name = config.model_name
         provider = config.provider
@@ -341,6 +376,7 @@ class OrchestratorAgent(BaseWorkflow):
         attachments: List[ChatAttachment],
         ev: StartEvent,
     ) -> IntentPlan:
+        """Plan the steps needed to answer the request."""
         agent = self._build_agent(
             llm_config=settings.llm_intent,
             result_type=IntentPlan,
@@ -388,7 +424,9 @@ class OrchestratorAgent(BaseWorkflow):
             allowed.discard("read_files")
 
         # Filter and normalize decomposed tasks
-        fallback_q = plan.search_query.strip() or self._contextualize_query(query, history)
+        fallback_q = plan.search_query.strip() or self._contextualize_query(
+            query, history
+        )
         valid_tasks: List[SubTask] = [
             SubTask(
                 action=task.action,
@@ -421,19 +459,17 @@ class OrchestratorAgent(BaseWorkflow):
         if attachments:
             requested.append("read_files")
 
-        deduped_actions = list(dict.fromkeys(action for action in requested if action in allowed))
+        deduped_actions = list(
+            dict.fromkeys(action for action in requested if action in allowed)
+        )
         existing_task_actions = {task.action for task in valid_tasks}
         for action in deduped_actions:
             if action not in existing_task_actions:
-                valid_tasks.append(
-                    SubTask(action=action, sub_query=fallback_q)
-                )
+                valid_tasks.append(SubTask(action=action, sub_query=fallback_q))
 
         plan.tasks = valid_tasks[:6]  # Cap parallel fan-out to avoid rate limits
         plan.actions = deduped_actions
-        task_summary = ", ".join(
-            f"{t.action}({t.sub_query[:35]})" for t in plan.tasks
-        )
+        task_summary = ", ".join(f"{t.action}({t.sub_query[:35]})" for t in plan.tasks)
         self._progress(
             ctx,
             str(uuid.uuid4()),
@@ -445,10 +481,15 @@ class OrchestratorAgent(BaseWorkflow):
         return plan
 
     async def _web_research(self, ctx: Context, query: str, state: Dict) -> str:
+        """Research the request using web sources."""
         progress_id = str(uuid.uuid4())
         started = time.perf_counter()
         self._progress(
-            ctx, progress_id, "start", "web_search", "Web research",
+            ctx,
+            progress_id,
+            "start",
+            "web_search",
+            "Web research",
             f"Searching the web for: {query}",
         )
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -458,7 +499,9 @@ class OrchestratorAgent(BaseWorkflow):
             )
         response.raise_for_status()
         payload = response.json()
-        if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        if not isinstance(payload, dict) or not isinstance(
+            payload.get("results"), list
+        ):
             raise ValueError("SearXNG returned an invalid search response.")
 
         sources: List[Source] = []
@@ -467,7 +510,10 @@ class OrchestratorAgent(BaseWorkflow):
             if not isinstance(item, dict):
                 continue
             clean_url = str(item.get("url") or "").strip().rstrip(".,;:")
-            if not clean_url.startswith(("http://", "https://")) or clean_url in seen_urls:
+            if (
+                not clean_url.startswith(("http://", "https://"))
+                or clean_url in seen_urls
+            ):
                 continue
             seen_urls.add(clean_url)
             title = str(item.get("title") or clean_url).strip()
@@ -481,16 +527,18 @@ class OrchestratorAgent(BaseWorkflow):
                 uploaded_by=self.user,
             )
             default_provenance_tracker.advance_stage(source_id, "retrieved")
-            sources.append(Source(
-                type="web",
-                knowledge_source_id=source_id,
-                source_kind="web",
-                filename=title,
-                chunk_number=1,
-                uri=clean_url,
-                text=content[:8000],
-                id=hashlib.sha256(clean_url.encode("utf-8")).hexdigest(),
-            ))
+            sources.append(
+                Source(
+                    type="web",
+                    knowledge_source_id=source_id,
+                    source_kind="web",
+                    filename=title,
+                    chunk_number=1,
+                    uri=clean_url,
+                    text=content[:8000],
+                    id=hashlib.sha256(clean_url.encode("utf-8")).hexdigest(),
+                )
+            )
             if len(sources) >= settings.WEB_SEARCH_TOP_PAGES:
                 break
         self._append_sources(state, sources)
@@ -499,7 +547,11 @@ class OrchestratorAgent(BaseWorkflow):
             "WebResearcher", query, sources, settings.llm_searchweb
         )
         self._progress(
-            ctx, progress_id, "complete", "web_search", "Web research",
+            ctx,
+            progress_id,
+            "complete",
+            "web_search",
+            "Web research",
             f"Retrieved {len(sources)} web source(s)",
             int((time.perf_counter() - started) * 1000),
         )
@@ -523,7 +575,11 @@ class OrchestratorAgent(BaseWorkflow):
 
         is_short = len(clean.split()) <= 8
         is_correction_or_anaphora = bool(
-            re.match(r"^(no\b|non\b|intendo|scusa|anzi|e\b|ma\b|what about|and\b|no,)", clean, re.I)
+            re.match(
+                r"^(no\b|non\b|intendo|scusa|anzi|e\b|ma\b|what about|and\b|no,)",
+                clean,
+                re.I,
+            )
             or re.search(
                 r"\b(l'azienda|la società|il fondatore|i fondatori|the company|it|its|they|their|questo|questa|quello)\b",
                 clean,
@@ -555,16 +611,23 @@ class OrchestratorAgent(BaseWorkflow):
         if prior_user_msgs:
             # Extract likely proper nouns from the last 2 user turns
             recent_text = " ".join(prior_user_msgs[-2:])
-            entities = list(dict.fromkeys(re.findall(r"\b[A-Z][a-zA-Z0-9]{2,}\b", recent_text)))
+            entities = list(
+                dict.fromkeys(re.findall(r"\b[A-Z][a-zA-Z0-9]{2,}\b", recent_text))
+            )
             if entities:
                 return f"{sub_query} ({' '.join(entities)})"
         return sub_query
 
     async def _document_research(self, ctx: Context, query: str, state: Dict) -> str:
+        """Research the request using indexed documents."""
         progress_id = str(uuid.uuid4())
         started = time.perf_counter()
         self._progress(
-            ctx, progress_id, "start", "document_search", "Document search",
+            ctx,
+            progress_id,
+            "start",
+            "document_search",
+            "Document search",
             "Searching authorized documents",
         )
         nodes = await self._get_nodes(query=query, max_nodes=20)
@@ -576,7 +639,11 @@ class OrchestratorAgent(BaseWorkflow):
             "DocumentResearcher", query, sources, settings.llm_searchdocs
         )
         self._progress(
-            ctx, progress_id, "complete", "document_search", "Document search",
+            ctx,
+            progress_id,
+            "complete",
+            "document_search",
+            "Document search",
             f"Summarized {len(sources)} authorized passage(s)",
             int((time.perf_counter() - started) * 1000),
         )
@@ -589,10 +656,15 @@ class OrchestratorAgent(BaseWorkflow):
         query: str,
         state: Dict,
     ) -> str:
+        """Read files."""
         progress_id = str(uuid.uuid4())
         started = time.perf_counter()
         self._progress(
-            ctx, progress_id, "start", "file_reader", "File reader",
+            ctx,
+            progress_id,
+            "start",
+            "file_reader",
+            "File reader",
             "Reading uploaded files",
         )
         extracted = [extract_chat_attachment(file) for file in attachments]
@@ -631,12 +703,17 @@ class OrchestratorAgent(BaseWorkflow):
             self._append_sources(state, [source])
             evidence.append(f"[{source.reference_id}] {item.filename}\n{text[:12000]}")
         summary = await self._summarize(
-            "FileReader", query,
+            "FileReader",
+            query,
             "\n\n".join(evidence),
             settings.llm_readfiles,
         )
         self._progress(
-            ctx, progress_id, "complete", "file_reader", "File reader",
+            ctx,
+            progress_id,
+            "complete",
+            "file_reader",
+            "File reader",
             f"Read {len(extracted)} uploaded file(s)",
             int((time.perf_counter() - started) * 1000),
         )
@@ -651,9 +728,14 @@ class OrchestratorAgent(BaseWorkflow):
         sources: List[Source],
         generated_files: List[str],
     ) -> str:
+        """Write markdown."""
         progress_id = str(uuid.uuid4())
         self._progress(
-            ctx, progress_id, "start", "markdown_writer", "Markdown writer",
+            ctx,
+            progress_id,
+            "start",
+            "markdown_writer",
+            "Markdown writer",
             "Creating the Markdown document",
         )
         agent = self._build_agent(
@@ -673,11 +755,13 @@ class OrchestratorAgent(BaseWorkflow):
             )
         )
         document = result.data
-        self._save_generated_file(
-            document.filename, document.content, generated_files
-        )
+        self._save_generated_file(document.filename, document.content, generated_files)
         self._progress(
-            ctx, progress_id, "complete", "markdown_writer", "Markdown writer",
+            ctx,
+            progress_id,
+            "complete",
+            "markdown_writer",
+            "Markdown writer",
             f"Created {document.filename}",
         )
         return f"Created Markdown file {document.filename}."
@@ -691,10 +775,15 @@ class OrchestratorAgent(BaseWorkflow):
         approval_id: Optional[str],
         specialist_context: str = "",
     ) -> str:
+        """Generate code."""
         progress_id = str(uuid.uuid4())
         started = time.perf_counter()
         self._progress(
-            ctx, progress_id, "start", "code_agent", "Code specialist",
+            ctx,
+            progress_id,
+            "start",
+            "code_agent",
+            "Code specialist",
             "Generating code",
         )
         workspace = "\n\n".join(
@@ -736,7 +825,11 @@ class OrchestratorAgent(BaseWorkflow):
                 explicit_user_approval=True,
             )
             self._progress(
-                ctx, progress_id, "start", "code_execution", "Code execution",
+                ctx,
+                progress_id,
+                "start",
+                "code_execution",
+                "Code execution",
                 "Running approved code in the isolated sandbox",
             )
             sandbox_result = await run_code(
@@ -758,7 +851,11 @@ class OrchestratorAgent(BaseWorkflow):
             code_output += "\n\nSandbox result:\n" + sandbox_result
         else:
             self._progress(
-                ctx, progress_id, "complete", "code_agent", "Code specialist",
+                ctx,
+                progress_id,
+                "complete",
+                "code_agent",
+                "Code specialist",
                 "Code generated",
                 int((time.perf_counter() - started) * 1000),
             )
@@ -772,10 +869,15 @@ class OrchestratorAgent(BaseWorkflow):
         summaries: List[tuple[str, str]],
         sources: List[Source],
     ) -> str:
+        """Synthesize research into a response."""
         progress_id = str(uuid.uuid4())
         started = time.perf_counter()
         self._progress(
-            ctx, progress_id, "start", "answer_synthesis", "Answer",
+            ctx,
+            progress_id,
+            "start",
+            "answer_synthesis",
+            "Answer",
             "Writing your answer",
         )
         today_str = datetime.now().strftime("%Y-%m-%d (%B %Y)")
@@ -816,7 +918,11 @@ class OrchestratorAgent(BaseWorkflow):
                         )
         except Exception:
             self._progress(
-                ctx, progress_id, "error", "answer_synthesis", "Answer",
+                ctx,
+                progress_id,
+                "error",
+                "answer_synthesis",
+                "Answer",
                 "Answer generation failed",
                 int((time.perf_counter() - started) * 1000),
             )
@@ -831,7 +937,11 @@ class OrchestratorAgent(BaseWorkflow):
                     StreamingEvent(msg=final_answer, is_answer=True)
                 )
         self._progress(
-            ctx, progress_id, "complete", "answer_synthesis", "Answer",
+            ctx,
+            progress_id,
+            "complete",
+            "answer_synthesis",
+            "Answer",
             "Answer ready",
             int((time.perf_counter() - started) * 1000),
         )
@@ -842,7 +952,10 @@ class OrchestratorAgent(BaseWorkflow):
         summaries: List[tuple[str, str]],
         sources: List[Source],
     ) -> str:
-        parts = [f"{name}:\n{summary}" for name, summary in summaries if summary.strip()]
+        """Build specialist and source context."""
+        parts = [
+            f"{name}:\n{summary}" for name, summary in summaries if summary.strip()
+        ]
         if sources:
             source_lines = [
                 f"[{s.reference_id}] {s.filename}"
@@ -860,12 +973,14 @@ class OrchestratorAgent(BaseWorkflow):
         sources: List[Source],
         llm_config: LLMConfig,
     ) -> str:
+        """Summarize the supporting sources."""
         evidence = "\n\n".join(
             f"[{source.reference_id}] {source.filename}\n{(source.text or '')[:2500]}"
             for source in sources
         )
         return await self._summarize(
-            name, query,
+            name,
+            query,
             evidence or "(No search results.)",
             llm_config,
         )
@@ -877,6 +992,7 @@ class OrchestratorAgent(BaseWorkflow):
         evidence: str,
         llm_config: LLMConfig,
     ) -> str:
+        """Summarize the supplied content."""
         agent = self._build_agent(
             llm_config=llm_config,
             name=name,
@@ -888,6 +1004,7 @@ class OrchestratorAgent(BaseWorkflow):
 
     @staticmethod
     def _append_sources(state: Dict, sources: List[Source]) -> None:
+        """Append source details to the response."""
         existing_ids = {source.id for source in state["sources"]}
         for source in sources:
             if source.id in existing_ids:
@@ -899,16 +1016,19 @@ class OrchestratorAgent(BaseWorkflow):
 
     @staticmethod
     def _cited_sources(answer: str, sources: List[Source]) -> List[Source]:
-        normalized = answer.translate(str.maketrans({
-            "\u2012": "-",
-            "\u2013": "-",
-            "\u2014": "-",
-            "\u2212": "-",
-        }))
+        """Return the sources cited in the response."""
+        normalized = answer.translate(
+            str.maketrans(
+                {
+                    "\u2012": "-",
+                    "\u2013": "-",
+                    "\u2014": "-",
+                    "\u2212": "-",
+                }
+            )
+        )
         available_ids = {
-            source.reference_id
-            for source in sources
-            if source.reference_id is not None
+            source.reference_id for source in sources if source.reference_id is not None
         }
         cited_ids = set()
         for content in re.findall(r"\[([\d\s,-]+)\]", normalized):
@@ -922,20 +1042,16 @@ class OrchestratorAgent(BaseWorkflow):
                     for reference_id in available_ids
                     if start <= reference_id <= end
                 )
-        return [
-            source for source in sources
-            if source.reference_id in cited_ids
-        ]
+        return [source for source in sources if source.reference_id in cited_ids]
 
     @staticmethod
     def _fallback_answer(
         summaries: List[tuple[str, str]],
         sources: Optional[List[Source]] = None,
     ) -> str:
+        """Build a fallback response when synthesis is unavailable."""
         useful = [
-            f"**{name}:** {summary}"
-            for name, summary in summaries
-            if summary.strip()
+            f"**{name}:** {summary}" for name, summary in summaries if summary.strip()
         ]
         if sources:
             source_snippets = [
@@ -951,14 +1067,17 @@ class OrchestratorAgent(BaseWorkflow):
 
     @staticmethod
     def _requests_code_execution(query: str) -> bool:
+        """Return whether the request requires code execution."""
         return bool(re.search(r"\b(run|execute|test|tests|pytest)\b", query, re.I))
 
     @staticmethod
     def _requests_tests(query: str) -> bool:
+        """Return whether the request asks to run tests."""
         return bool(re.search(r"\b(test|tests|pytest)\b", query, re.I))
 
     @staticmethod
     def _extract_code(output: str, query: str) -> tuple[str, str]:
+        """Extract code."""
         match = re.search(r"```([a-zA-Z0-9+#.-]*)\s*\n(.*?)```", output, re.S)
         language_hint = (match.group(1).lower() if match else "").strip()
         code = match.group(2).strip() if match else output.strip()
@@ -972,8 +1091,12 @@ class OrchestratorAgent(BaseWorkflow):
         }
         language = normalized.get(language_hint)
         if language is None:
-            query_hint = re.search(r"\b(python|javascript|typescript|js|ts)\b", query, re.I)
-            language = normalized.get(query_hint.group(1).lower()) if query_hint else "python"
+            query_hint = re.search(
+                r"\b(python|javascript|typescript|js|ts)\b", query, re.I
+            )
+            language = (
+                normalized.get(query_hint.group(1).lower()) if query_hint else "python"
+            )
         return language, code
 
     def _save_generated_file(
@@ -982,9 +1105,9 @@ class OrchestratorAgent(BaseWorkflow):
         content: str,
         generated_files: List[str],
     ) -> None:
-        if (
-            PurePath(filename).name != filename
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.md", filename)
+        """Save generated file."""
+        if PurePath(filename).name != filename or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.md", filename
         ):
             raise ValueError("The filename must be a plain .md filename.")
         if not content.strip():

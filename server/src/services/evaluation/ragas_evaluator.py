@@ -14,6 +14,7 @@ Design notes
   reused for evaluation.
 * The evaluator is stateless; call ``run()`` as often as needed.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -68,6 +69,7 @@ _DEFAULT_METRICS: List[MetricName] = [
 # Evaluator
 # ---------------------------------------------------------------------------
 
+
 class RagasEvaluator:
     """
     Runs Ragas RAG-quality evaluation over a list of :class:`EvalSample`.
@@ -94,14 +96,13 @@ class RagasEvaluator:
         temperature: float = 0.0,
         max_tokens: Optional[int] = None,
     ) -> None:
+        """Initialize the RagasEvaluator instance."""
         self._model_name = model_name
         self._api_key = openai_api_key
         self._base_url = openai_base_url
         self._temperature = temperature
         self._max_tokens = max_tokens
-        self._requested_metrics: List[MetricName] = list(
-            metrics or _DEFAULT_METRICS
-        )
+        self._requested_metrics: List[MetricName] = list(metrics or _DEFAULT_METRICS)
         self._log = DebugLogger(
             class_name=self.__class__.__name__,
             main_feature="EVALUATION",
@@ -161,7 +162,9 @@ class RagasEvaluator:
         The heavy ``evaluate()`` call is CPU/IO-bound and is offloaded to a
         thread so it does not block the event loop.
         """
-        from src.services.evaluation.schemas import EvalRunResult  # local import to avoid circular
+        from src.services.evaluation.schemas import (
+            EvalRunResult,
+        )  # local import to avoid circular
         import uuid as _uuid
 
         result = EvalRunResult(
@@ -206,7 +209,12 @@ class RagasEvaluator:
 
             # Extract scores from the result
             scores_df = ragas_result.to_pandas()
-            metric_cols = [c for c in scores_df.columns if c not in {"user_input", "response", "retrieved_contexts", "reference"}]
+            metric_cols = [
+                c
+                for c in scores_df.columns
+                if c
+                not in {"user_input", "response", "retrieved_contexts", "reference"}
+            ]
             aggregate: dict = {}
             sample_rows: list = []
 

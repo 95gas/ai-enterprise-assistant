@@ -46,6 +46,7 @@ from src.services.chat.temporal import temporal_enabled
 from src.services.temporal.client import TemporalMicroserviceClient
 from src.common.telemetry import configure_fastapi_metrics
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 # ---------------------------------------------------------------------------
@@ -83,12 +84,14 @@ temporal_client = None
 def sanitize_name(name: str) -> str:
     """Sanitizes filename while preserving the extension."""
     import re
+
     base_name, ext = os.path.splitext(name)
     safe_base = re.sub(r"[^a-zA-Z0-9-]", "_", base_name)
     return safe_base + ext
 
 
 def convert_paths(obj):
+    """Convert path values in the supplied object."""
     if isinstance(obj, dict):
         return {k: convert_paths(v) for k, v in obj.items()}
     elif isinstance(obj, list):
@@ -103,6 +106,7 @@ def convert_paths(obj):
 # ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Initialize and clean up RAG service resources."""
     global main_agent, temporal_client
     logger.info("RAG Service starting – initializing core components...")
     main_agent = get_main_agent()
@@ -137,11 +141,13 @@ configure_fastapi_metrics(app, "rag-service")
 # ---------------------------------------------------------------------------
 @app.get("/healthcheck")
 async def healthcheck():
+    """Return the application health status."""
     return {"healthcheck": "RAG SERVICE OK"}
 
 
 @app.get("/")
 async def root():
+    """Return service information for the root endpoint."""
     return {
         "service": "rag-microservice",
         "status": "running",
@@ -159,11 +165,15 @@ async def list_documents(user=Depends(require_user)):
         db_manager_neo4j = main_agent.get_neo4j_connection()
         db_manager_neo4j.config_log(user.email)
         visibility_groups = user.groups
-        documents = db_manager_neo4j.retrieve_documents(visibility_groups=visibility_groups)
+        documents = db_manager_neo4j.retrieve_documents(
+            visibility_groups=visibility_groups
+        )
         return documents
     except Exception as e:
         logger.error(f"Error retrieving docs: {e}")
-        raise HTTPException(status_code=500, detail="Could not retrieve document records.")
+        raise HTTPException(
+            status_code=500, detail="Could not retrieve document records."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +224,7 @@ async def retrieve_documents(
 
 
 def _require_upload_permission(user, s3_bucket: str) -> None:
+    """Require permission to upload documents."""
     allowed = (
         user.permissions.upload_private
         if s3_bucket == "users"
@@ -253,8 +264,10 @@ async def get_document_pages(
             return pages_refs
         else:
             page_binary = s3_manager.get_markdown_page(
-                s3_bucket=s3_bucket, s3_path=s3_path,
-                filename=filename, s3_page=s3_page,
+                s3_bucket=s3_bucket,
+                s3_path=s3_path,
+                filename=filename,
+                s3_page=s3_page,
             )
             return PlainTextResponse(
                 content=page_binary.decode("utf-8"),
@@ -270,14 +283,18 @@ async def get_document_pages(
 # ---------------------------------------------------------------------------
 @app.delete("/general/v0/docs/{s3_bucket}/{s3_path:path}/{filename}")
 async def delete_document(
-    s3_bucket: str, s3_path: str, filename: str,
+    s3_bucket: str,
+    s3_path: str,
+    filename: str,
     user=Depends(require_user),
 ):
     """Delete a file from storage and its associated data from Neo4j."""
     try:
         _require_upload_permission(user, s3_bucket)
         if "/markdown/" in s3_path:
-            raise HTTPException(status_code=400, detail="s3_path cannot contain '/markdown/'.")
+            raise HTTPException(
+                status_code=400, detail="s3_path cannot contain '/markdown/'."
+            )
 
         s3_manager = main_agent.get_s3_connection()
         s3_manager.config_log(user.email)
@@ -286,12 +303,16 @@ async def delete_document(
 
         # Delete from storage
         try:
-            s3_manager.delete_markdowns(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename)
+            s3_manager.delete_markdowns(
+                s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+            )
         except FileNotFoundError:
             logger.warning(f"File not found in S3, may already be deleted.")
 
         # Delete from database
-        db_manager_neo4j.delete_document(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename)
+        db_manager_neo4j.delete_document(
+            s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+        )
         return {"message": f"Successfully deleted '{s3_path}/{filename}'."}
     except HTTPException:
         raise
@@ -386,7 +407,9 @@ async def process_files(request: Request, user=Depends(require_user)):
                 doc = DocumentToProcess(
                     filename=filename,
                     visibility_groups=visibility_groups,
-                    processing=ProcessingConfig(method=method, tables=True, images=True),
+                    processing=ProcessingConfig(
+                        method=method, tables=True, images=True
+                    ),
                     content_type=upload_file.content_type,
                     s3_bucket=s3_bucket,
                     s3_path=s3_path,
@@ -415,7 +438,10 @@ async def process_files(request: Request, user=Depends(require_user)):
             if docs_not_processed and not docs_to_process:
                 return JSONResponse(
                     status_code=400,
-                    content={"message": "No files could be processed.", "data": docs_not_processed},
+                    content={
+                        "message": "No files could be processed.",
+                        "data": docs_not_processed,
+                    },
                 )
 
             if not temporal_enabled() or temporal_client is None:
@@ -472,7 +498,9 @@ async def orchestrate_ingestion(
 
         if temporal_enabled() and temporal_client:
             result = await temporal_client.execute_document_ingestion(
-                docs_to_process=docs, user=user_email, mode=mode,
+                docs_to_process=docs,
+                user=user_email,
+                mode=mode,
             )
             return {"status": "success", "data": result, "orchestrator": "temporal"}
         else:

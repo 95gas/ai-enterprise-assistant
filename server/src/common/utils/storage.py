@@ -16,7 +16,9 @@ class StorageManager:
         :param storage_path: The root path for storage directories.
         """
         self.storage_path = storage_path
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initialize storage manager...")
         self.logger.success("Storage manager ready.")
 

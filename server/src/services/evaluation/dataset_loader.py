@@ -9,6 +9,7 @@ API requests (``dataset_name`` field).  The loader also supports injecting
 live answers from the RAG pipeline so the same golden-question set can be
 used for both offline (ground-truth-only) and online (live-answer) evaluation.
 """
+
 from __future__ import annotations
 
 import logging
@@ -24,7 +25,9 @@ _log = DebugLogger(class_name="DatasetLoader", main_feature="EVALUATION")
 logger = logging.getLogger(__name__)
 
 # Base directory (relative to the server package root)
-_DATASET_BASE = Path(__file__).parent.parent.parent.parent / "config" / "evaluation" / "datasets"
+_DATASET_BASE = (
+    Path(__file__).parent.parent.parent.parent / "config" / "evaluation" / "datasets"
+)
 
 
 def load_dataset(path: str) -> List[EvalSample]:

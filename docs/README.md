@@ -30,7 +30,7 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
 | **Retrieval & Knowledge** | Hybrid vector/full-text search over Neo4j, UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
-| **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (graph store), Amazon S3 / Object Storage, Microsoft SharePoint, Elasticsearch (legacy migration support) |
+| **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (vector store), Amazon S3 / Object Storage, Microsoft SharePoint, Elasticsearch (legacy migration support) |
 | **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, optional `rbac.rego` for a remote OPA server), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, JWT Auth |
 | **Observability & Ops** | Docker & Docker Compose, Nginx, OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana |
 
@@ -62,7 +62,7 @@ ai-enterprise-assistant/
     ├── src/
     │   ├── common/             # Shared connectors, LLM/Model managers, guardrails, telemetry, schemas
     │   ├── knowledge/          # Vector and Graph knowledge abstractions
-    │   ├── schema/             # Core domain Pydantic schemas (knowledge_graph, user)
+    │   ├── schema/             # Core domain Pydantic schemas (user)
     │   ├── services/           # Independent microservices (authentication, chat, md_ingestor, md_maker, rag, temporal)
     │   ├── user/               # User domain management
     │   └── utils/              # Environment and bootstrap helpers

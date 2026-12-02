@@ -19,18 +19,22 @@ from src.common.privacy.pii_redactor import get_default_redactor
 
 LOGGING_MODE = os.environ.get("LOGGING_MODE")
 
+
 class DebugLogger:
     """
     A logger with optional panel-based error messages, file-based or console-based
     output, and utility methods for rich formatting of logs, prompts, and results.
     """
+
     console: Console = Console()
 
-    def __init__(self,
-                 use_panel_for_errors: bool = False,
-                 user: Optional[str] = "system",
-                 class_name: Optional[str] = None,
-                 main_feature: Optional[str] = None):
+    def __init__(
+        self,
+        use_panel_for_errors: bool = False,
+        user: Optional[str] = "system",
+        class_name: Optional[str] = None,
+        main_feature: Optional[str] = None,
+    ):
         """
         Initialize the logger with custom themes and optional panel usage for errors.
 
@@ -38,15 +42,17 @@ class DebugLogger:
         :type use_panel_for_errors: bool
         """
         # Define custom theme for log levels
-        self.custom_theme = Theme({
-            "info": "cyan",
-            "warning": "yellow",
-            "error": "bold red",
-            "success": "green",
-            "debug": "dim",
-            "api": "white",
-            "time": "light_sea_green"
-        })
+        self.custom_theme = Theme(
+            {
+                "info": "cyan",
+                "warning": "yellow",
+                "error": "bold red",
+                "success": "green",
+                "debug": "dim",
+                "api": "white",
+                "time": "light_sea_green",
+            }
+        )
         self.use_panel_for_errors = use_panel_for_errors
 
         # Setup console to file output
@@ -55,7 +61,7 @@ class DebugLogger:
         timestamp = datetime.now().strftime("%Y-%m-%d")
         filename = timestamp + ".log"
         file_path = LOG_FILE_PATH / filename
-        self.log_file = open(file_path, 'a+', encoding='utf-8')
+        self.log_file = open(file_path, "a+", encoding="utf-8")
         self.console_to_file = Console(file=self.log_file, theme=self.custom_theme)
 
         # Setup console to screen output
@@ -65,12 +71,15 @@ class DebugLogger:
         self.main_feature = main_feature
 
     def set_user(self, user: Optional[str]):
+        """Set user."""
         self.user = user or "system"
 
     def set_class_name(self, class_name: Optional[str]):
+        """Set class name."""
         self.class_name = class_name
 
     def set_main_feature(self, main_feature: Optional[str]):
+        """Set main feature."""
         self.main_feature = main_feature
 
     def log(self, message: str, level: str = "info", use_panel: bool = False):
@@ -89,7 +98,9 @@ class DebugLogger:
         timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
 
         if level not in valid_levels:
-            raise ValueError(f"Invalid log level: {level}. Must be one of {valid_levels}")
+            raise ValueError(
+                f"Invalid log level: {level}. Must be one of {valid_levels}"
+            )
 
         redactor = get_default_redactor()
         message = redactor.redact(str(message))
@@ -120,13 +131,17 @@ class DebugLogger:
 
         # Print message using a panel or as plain text based on the flag
         if use_panel:
-            self.console_to_file.print(Panel(formatted_message, title=level.capitalize(), expand=False))
-            self.console_to_screen.print(Panel(formatted_message, title=level.capitalize(), expand=False))
+            self.console_to_file.print(
+                Panel(formatted_message, title=level.capitalize(), expand=False)
+            )
+            self.console_to_screen.print(
+                Panel(formatted_message, title=level.capitalize(), expand=False)
+            )
         else:
             self.console_to_file.print(formatted_message, soft_wrap=True)
             self.console_to_screen.print(formatted_message, soft_wrap=True)
 
-    def info(self, message: str, user: Optional[str]=None):
+    def info(self, message: str, user: Optional[str] = None):
         """Log an info message."""
         self.log(message, level="info")
 
@@ -184,7 +199,9 @@ class DebugLogger:
         self.console_to_file.print(table)
         self.console_to_screen.print(table)
 
-    def pretty_print_list_docs(self, docs: List[Tuple[Any]], additional_score: bool = False):
+    def pretty_print_list_docs(
+        self, docs: List[Tuple[Any]], additional_score: bool = False
+    ):
         """
         Pretty-print a list of docs in a table format, with optional additional score column.
         """
@@ -241,23 +258,30 @@ class DebugLogger:
         A decorator that profiles the execution time of both synchronous and
         asynchronous functions.
         """
+
         @contextmanager
         def wrapping_logic(self):
+            """Measure and log the wrapped operation execution time."""
             self.logger.time(f"Starting execution of {func.__name__}...")
             start_ts = time.monotonic()
             yield
             dur = time.monotonic() - start_ts
-            self.logger.time(f"Execution of {func.__name__} completed in {dur:.4f} seconds.")
+            self.logger.time(
+                f"Execution of {func.__name__} completed in {dur:.4f} seconds."
+            )
 
         @functools.wraps(func)
         def wrapper(self, *args, **kwargs):
+            """Invoke the wrapped function with the configured behavior."""
             if not asyncio.iscoroutinefunction(func):
                 with wrapping_logic(self):
                     return func(self, *args, **kwargs)
             else:
+
                 async def tmp():
+                    """Run the wrapped function and record its execution time."""
                     with wrapping_logic(self):
-                        return (await func(self, *args, **kwargs))
+                        return await func(self, *args, **kwargs)
 
                 return tmp()
 
@@ -269,23 +293,33 @@ class DebugLogger:
         A decorator factory that takes a logger and returns a decorator for
         profiling both synchronous and asynchronous functions.
         """
+
         def decorator(func):
+            """Create the profiling decorator."""
+
             @contextmanager
             def wrapping_logic():
+                """Measure the wrapped operation's execution time."""
+
                 # The logger is now "captured" from the outer scope
                 logger.time(f"Starting execution of {func.__name__}...")
                 start_ts = time.monotonic()
                 yield
                 dur = time.monotonic() - start_ts
-                logger.time(f"Execution of {func.__name__} completed in {dur:.4f} seconds.")
+                logger.time(
+                    f"Execution of {func.__name__} completed in {dur:.4f} seconds."
+                )
 
             @functools.wraps(func)
             def wrapper(*args, **kwargs):
+                """Invoke the wrapped function with the configured behavior."""
                 if not asyncio.iscoroutinefunction(func):
                     with wrapping_logic():
                         return func(*args, **kwargs)
                 else:
+
                     async def tmp():
+                        """Run the wrapped function and record its execution time."""
                         with wrapping_logic():
                             return await func(*args, **kwargs)
 

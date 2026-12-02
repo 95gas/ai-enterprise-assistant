@@ -19,13 +19,19 @@ class TemporalMicroserviceClient:
         namespace: Optional[str] = None,
         task_queue: Optional[str] = None,
     ) -> None:
+        """Initialize the TemporalMicroserviceClient instance."""
         self.target = target or os.getenv("TEMPORAL_ADDRESS", "localhost:7233")
         self.namespace = namespace or os.getenv("TEMPORAL_NAMESPACE", "default")
-        self.task_queue = task_queue or os.getenv("TEMPORAL_MICROSERVICES_TASK_QUEUE", "ask-microservices")
+        self.task_queue = task_queue or os.getenv(
+            "TEMPORAL_MICROSERVICES_TASK_QUEUE", "ask-microservices"
+        )
 
     async def _get_client(self):
+        """Return client."""
         if not temporal_enabled():
-            raise RuntimeError("Temporal orchestration is disabled. Set TEMPORAL_ENABLED=true to enable.")
+            raise RuntimeError(
+                "Temporal orchestration is disabled. Set TEMPORAL_ENABLED=true to enable."
+            )
         try:
             from temporalio.client import Client
         except ImportError as exc:

@@ -5,6 +5,7 @@ Every evaluation run, sample, and benchmark report is typed here so that
 all components (Ragas evaluator, NeMo Evaluator client, benchmark runner,
 storage layer and FastAPI service) share one source of truth.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -19,8 +20,10 @@ from pydantic import BaseModel, Field
 # Enumerations
 # ---------------------------------------------------------------------------
 
+
 class EvalStatus(str, Enum):
     """Life-cycle state of an evaluation run."""
+
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -29,6 +32,7 @@ class EvalStatus(str, Enum):
 
 class MetricName(str, Enum):
     """Supported RAG / LLM evaluation metrics."""
+
     # Ragas RAG metrics
     FAITHFULNESS = "faithfulness"
     ANSWER_RELEVANCY = "answer_relevancy"
@@ -47,6 +51,7 @@ class MetricName(str, Enum):
 
 class EvaluatorBackend(str, Enum):
     """Which evaluation backend produced the result."""
+
     RAGAS = "ragas"
     NEMO_EVALUATOR = "nemo_evaluator"
     INTERNAL = "internal"
@@ -56,6 +61,7 @@ class EvaluatorBackend(str, Enum):
 # Individual sample
 # ---------------------------------------------------------------------------
 
+
 class EvalSample(BaseModel):
     """
     One question/answer/context triple used as evaluation input.
@@ -63,6 +69,7 @@ class EvalSample(BaseModel):
     Mirrors the Ragas ``SingleTurnSample`` schema so samples can be fed
     to both backends without transformation.
     """
+
     sample_id: str = Field(
         default_factory=lambda: str(uuid.uuid4()),
         description="Unique ID for this sample.",
@@ -89,8 +96,10 @@ class EvalSample(BaseModel):
 # Per-metric result
 # ---------------------------------------------------------------------------
 
+
 class MetricResult(BaseModel):
     """Score for a single metric on a single sample (or aggregate)."""
+
     metric: MetricName
     score: float = Field(..., ge=0.0, le=1.0)
     raw: Optional[Dict[str, Any]] = Field(
@@ -102,12 +111,14 @@ class MetricResult(BaseModel):
 # Evaluation run
 # ---------------------------------------------------------------------------
 
+
 class EvalRunResult(BaseModel):
     """
     Result of evaluating one dataset with one backend.
 
     Stored as a row in the ``evaluation_runs`` table and returned by the API.
     """
+
     run_id: str = Field(
         default_factory=lambda: str(uuid.uuid4()),
         description="Unique evaluation run identifier.",
@@ -135,12 +146,14 @@ class EvalRunResult(BaseModel):
 # Benchmark report (wraps multiple runs)
 # ---------------------------------------------------------------------------
 
+
 class BenchmarkReport(BaseModel):
     """
     Top-level report aggregating multiple evaluation runs (Ragas + NeMo).
 
     One report is produced per scheduler tick (nightly / on-demand).
     """
+
     report_id: str = Field(
         default_factory=lambda: str(uuid.uuid4()),
     )
@@ -177,8 +190,10 @@ class BenchmarkReport(BaseModel):
 # API request/response models
 # ---------------------------------------------------------------------------
 
+
 class TriggerEvalRequest(BaseModel):
     """Request body for POST /evaluate/ragas or /evaluate/nemo."""
+
     dataset_name: str = Field(
         "default",
         description="Name of the dataset defined in config/evaluation.yaml.",
@@ -199,6 +214,7 @@ class TriggerEvalRequest(BaseModel):
 
 class EvalRunSummary(BaseModel):
     """Lightweight run descriptor for list endpoints."""
+
     run_id: str
     backend: str
     dataset_name: str

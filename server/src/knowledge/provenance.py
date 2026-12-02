@@ -63,13 +63,16 @@ class KnowledgeSourceRecord(BaseModel):
         "retrieved",
         "cited",
     ] = "uploaded"
-    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
 
 
 class ProvenanceTracker:
     """Tracks KnowledgeSourceID lineage across ingestion, retrieval, and citation."""
 
     def __init__(self) -> None:
+        """Initialize the ProvenanceTracker instance."""
         self._records: Dict[str, KnowledgeSourceRecord] = {}
 
     def register(
@@ -85,6 +88,7 @@ class ProvenanceTracker:
         chunk_index: Optional[int] = None,
         uploaded_by: Optional[str] = None,
     ) -> KnowledgeSourceRecord:
+        """Register the requested value."""
         ksid = (
             knowledge_source_id
             if is_valid_uuid7(knowledge_source_id)
@@ -121,6 +125,7 @@ class ProvenanceTracker:
         s3_key: Optional[str] = None,
         neo4j_node_id: Optional[str] = None,
     ) -> Optional[KnowledgeSourceRecord]:
+        """Advance the provenance record to the next processing stage."""
         record = self._records.get(knowledge_source_id)
         if record is None:
             return None
@@ -132,9 +137,11 @@ class ProvenanceTracker:
         return record
 
     def get(self, knowledge_source_id: str) -> Optional[KnowledgeSourceRecord]:
+        """Return the requested value."""
         return self._records.get(knowledge_source_id)
 
     def all_records(self) -> List[KnowledgeSourceRecord]:
+        """Return all provenance records."""
         return list(self._records.values())
 
 

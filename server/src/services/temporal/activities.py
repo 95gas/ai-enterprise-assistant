@@ -5,6 +5,7 @@ import httpx
 
 from src.services.authentication.jwt_manager import jwt_manager
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 MD_MAKER_URL = os.getenv("MD_MAKER_URL", "http://localhost:8005")
@@ -12,7 +13,9 @@ MD_INGESTOR_URL = os.getenv("MD_INGESTOR_URL", "http://localhost:8006")
 TASK_TTL = settings.microservices.task_ttl
 
 
-async def _poll_task_status(target_url: str, endpoint: str, payload: Dict[str, Any], user: str) -> Dict[str, Any]:
+async def _poll_task_status(
+    target_url: str, endpoint: str, payload: Dict[str, Any], user: str
+) -> Dict[str, Any]:
     """Helper to submit a task to a microservice and poll until complete with Temporal heartbeats."""
     token = jwt_manager.generate_jwt(user=user, issuer="temporal_orchestrator")
     headers = {"Authorization": f"Bearer {token}"}
@@ -22,7 +25,9 @@ async def _poll_task_status(target_url: str, endpoint: str, payload: Dict[str, A
         submission_url = f"{target_url}{endpoint}"
         submit_resp = await client.post(submission_url, json=payload, headers=headers)
         if submit_resp.status_code != 202:
-            raise RuntimeError(f"Microservice submission failed ({submit_resp.status_code}): {submit_resp.text}")
+            raise RuntimeError(
+                f"Microservice submission failed ({submit_resp.status_code}): {submit_resp.text}"
+            )
 
         task_data = submit_resp.json()
         task_id = task_data.get("task_id")
@@ -32,6 +37,7 @@ async def _poll_task_status(target_url: str, endpoint: str, payload: Dict[str, A
         # Poll
         try:
             from temporalio import activity
+
             in_temporal = True
         except ImportError:
             in_temporal = False
@@ -42,7 +48,9 @@ async def _poll_task_status(target_url: str, endpoint: str, payload: Dict[str, A
                 activity.heartbeat(f"Polling task {task_id}")
 
             try:
-                status_resp = await client.get(f"{target_url}/tasks/{task_id}", headers=headers)
+                status_resp = await client.get(
+                    f"{target_url}/tasks/{task_id}", headers=headers
+                )
             except httpx.RequestError:
                 continue
 
@@ -64,7 +72,10 @@ async def extract_document_activity(payload: Dict[str, Any]) -> Dict[str, Any]:
     user = payload.get("user", "system")
     mode = payload.get("mode", "full")
     docs_to_process = payload.get("docs_to_process", [])
-    sub_payload = {"docs_to_process": docs_to_process, "socket_id": payload.get("socket_id")}
+    sub_payload = {
+        "docs_to_process": docs_to_process,
+        "socket_id": payload.get("socket_id"),
+    }
     endpoint = f"/execute/{mode}"
 
     return await _poll_task_status(
@@ -79,7 +90,10 @@ async def ingest_document_activity(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Temporal activity for chunking, embedding, and indexing documents via md_ingestor."""
     user = payload.get("user", "system")
     docs_to_ingest = payload.get("docs_to_ingest", [])
-    sub_payload = {"docs_to_ingest": docs_to_ingest, "socket_id": payload.get("socket_id")}
+    sub_payload = {
+        "docs_to_ingest": docs_to_ingest,
+        "socket_id": payload.get("socket_id"),
+    }
 
     return await _poll_task_status(
         target_url=MD_INGESTOR_URL,

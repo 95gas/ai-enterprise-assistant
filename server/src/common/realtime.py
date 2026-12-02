@@ -10,11 +10,18 @@ settings = SettingsManager.get_instance().get_settings()
 
 
 def _redis_url() -> str:
+    """Return the configured Redis connection URL."""
     if settings.redis.url:
         return settings.redis.url
 
-    auth = f":{quote(settings.redis.password, safe='')}@" if settings.redis.password else ""
-    return f"redis://{auth}{settings.redis.host}:{settings.redis.port}/{settings.redis.db}"
+    auth = (
+        f":{quote(settings.redis.password, safe='')}@"
+        if settings.redis.password
+        else ""
+    )
+    return (
+        f"redis://{auth}{settings.redis.host}:{settings.redis.port}/{settings.redis.db}"
+    )
 
 
 _socketio_emitter: SocketIO | None = None

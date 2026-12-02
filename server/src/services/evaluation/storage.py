@@ -10,6 +10,7 @@ The backend is selected by ``config/evaluation.yaml → storage.backend``.
 Both backends implement the same :class:`EvalStorage` abstract interface so
 the benchmark runner and API are storage-agnostic.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,6 +30,7 @@ _log = DebugLogger(class_name="EvalStorage", main_feature="EVALUATION")
 # ---------------------------------------------------------------------------
 # Abstract interface
 # ---------------------------------------------------------------------------
+
 
 class EvalStorage(ABC):
     """Persist and retrieve :class:`EvalRunResult` objects."""
@@ -55,6 +57,7 @@ class EvalStorage(ABC):
 # JSON storage (default)
 # ---------------------------------------------------------------------------
 
+
 class JsonEvalStorage(EvalStorage):
     """
     Stores each run as a pretty-printed JSON file under *root_dir*.
@@ -63,13 +66,16 @@ class JsonEvalStorage(EvalStorage):
     """
 
     def __init__(self, root_dir: str = "data/eval_results") -> None:
+        """Initialize the JsonEvalStorage instance."""
         self._root = Path(root_dir)
         self._root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, run_id: str) -> Path:
+        """Return the storage path for an evaluation run."""
         return self._root / f"{run_id}.json"
 
     async def save(self, result: EvalRunResult) -> None:  # noqa: D401
+        """Save the requested value."""
         path = self._path(result.run_id)
         path.write_text(
             result.model_dump_json(indent=2),
@@ -78,6 +84,7 @@ class JsonEvalStorage(EvalStorage):
         _log.info(f"[Storage] Saved run {result.run_id} → {path}")
 
     async def get(self, run_id: str) -> Optional[EvalRunResult]:
+        """Return the requested value."""
         path = self._path(run_id)
         if not path.exists():
             return None
@@ -89,6 +96,7 @@ class JsonEvalStorage(EvalStorage):
         backend: Optional[str] = None,
         status: Optional[str] = None,
     ) -> List[EvalRunResult]:
+        """Return the stored evaluation runs."""
         files = sorted(
             self._root.glob("*.json"),
             key=lambda p: p.stat().st_mtime,
@@ -114,6 +122,7 @@ class JsonEvalStorage(EvalStorage):
 # PostgreSQL storage (optional)
 # ---------------------------------------------------------------------------
 
+
 class PostgresEvalStorage(EvalStorage):
     """
     Stores evaluation runs in a ``evaluation_runs`` table.
@@ -137,22 +146,28 @@ class PostgresEvalStorage(EvalStorage):
     """
 
     def __init__(self) -> None:
+        """Initialize the PostgresEvalStorage instance."""
         from src.common.connectors.postgres.base import get_postgres_manager
+
         self._pg = get_postgres_manager()
         self._ensure_table()
 
     def _ensure_table(self) -> None:
+        """Ensure table."""
         from sqlalchemy import text
+
         with self._pg.session() as sess:
             sess.execute(text(self._TABLE_DDL))
 
     async def save(self, result: EvalRunResult) -> None:
+        """Save the requested value."""
         from sqlalchemy import text
         import asyncio
 
         payload = json.loads(result.model_dump_json())
 
         def _upsert() -> None:
+            """Insert or update an evaluation record."""
             with self._pg.session() as sess:
                 sess.execute(
                     text("""
@@ -183,10 +198,12 @@ class PostgresEvalStorage(EvalStorage):
         _log.info(f"[PGStorage] Upserted run {result.run_id}")
 
     async def get(self, run_id: str) -> Optional[EvalRunResult]:
+        """Return the requested value."""
         from sqlalchemy import text
         import asyncio
 
         def _select() -> Optional[dict]:
+            """Select the requested value."""
             with self._pg.session() as sess:
                 row = sess.execute(
                     text("SELECT payload FROM evaluation_runs WHERE run_id = :rid"),
@@ -205,6 +222,7 @@ class PostgresEvalStorage(EvalStorage):
         backend: Optional[str] = None,
         status: Optional[str] = None,
     ) -> List[EvalRunResult]:
+        """Return the stored evaluation runs."""
         from sqlalchemy import text
         import asyncio
 
@@ -221,6 +239,7 @@ class PostgresEvalStorage(EvalStorage):
         query = f"SELECT payload FROM evaluation_runs {where_sql} ORDER BY created_at DESC LIMIT :limit"
 
         def _query() -> List[dict]:
+            """Execute a query against evaluation storage."""
             with self._pg.session() as sess:
                 rows = sess.execute(text(query), params).fetchall()
                 return [r[0] for r in rows]
@@ -233,7 +252,10 @@ class PostgresEvalStorage(EvalStorage):
 # Factory
 # ---------------------------------------------------------------------------
 
-def get_eval_storage(backend: str = "json", json_dir: str = "data/eval_results") -> EvalStorage:
+
+def get_eval_storage(
+    backend: str = "json", json_dir: str = "data/eval_results"
+) -> EvalStorage:
     """
     Return the configured storage backend.
 

@@ -16,14 +16,26 @@ def build_start_query(
         "WHERE visibility_groups IN $groups) "
     )
     filters = (
-        ("selected_documents", selected_documents,
-         "AND ANY(filename IN node.filename WHERE filename IN $selected_documents) "),
-        ("excluded_ids", sorted(excluded_ids),
-         "AND ANY(id IN node.id WHERE NOT id IN $excluded_ids) "),
-        ("chunk_numbers", selected_chunk_numbers,
-         "AND ANY(chunk_number IN node.chunk_number WHERE chunk_number IN $chunk_numbers) "),
-        ("page_numbers", selected_page_numbers,
-         "AND ANY(page_number IN node.page_number WHERE page_number IN $page_numbers) "),
+        (
+            "selected_documents",
+            selected_documents,
+            "AND ANY(filename IN node.filename WHERE filename IN $selected_documents) ",
+        ),
+        (
+            "excluded_ids",
+            sorted(excluded_ids),
+            "AND ANY(id IN node.id WHERE NOT id IN $excluded_ids) ",
+        ),
+        (
+            "chunk_numbers",
+            selected_chunk_numbers,
+            "AND ANY(chunk_number IN node.chunk_number WHERE chunk_number IN $chunk_numbers) ",
+        ),
+        (
+            "page_numbers",
+            selected_page_numbers,
+            "AND ANY(page_number IN node.page_number WHERE page_number IN $page_numbers) ",
+        ),
     )
     for parameter, values, clause in filters:
         if values:

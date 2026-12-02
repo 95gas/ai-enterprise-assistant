@@ -20,9 +20,11 @@ class BaseNode:
 
     @property
     def hash(self) -> str:
+        """Return a stable hash for the node."""
         return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
     def get_content(self, metadata_mode: str = MetadataMode.NONE) -> str:
+        """Return content."""
         if metadata_mode == MetadataMode.NONE or not self.metadata:
             return self.text
         metadata = "\n".join(f"{key}: {value}" for key, value in self.metadata.items())
@@ -30,10 +32,12 @@ class BaseNode:
 
     @classmethod
     def class_name(cls) -> str:
+        """Return the node class name."""
         return cls.__name__
 
     @classmethod
     def from_json(cls, value: str):
+        """Create a node from its JSON representation."""
         data = json.loads(value)
         metadata = data.get("metadata", {})
         text = data.get("text", "")
@@ -41,6 +45,7 @@ class BaseNode:
         return cls(text=text, metadata=metadata, id_=node_id)
 
     def set_content(self, text: str) -> None:
+        """Set content."""
         self.text = text
 
 
@@ -53,6 +58,7 @@ class TextNode(BaseNode):
         id_: Optional[str] = None,
         **_: Any,
     ) -> None:
+        """Initialize the TextNode instance."""
         super().__init__(
             text=text,
             metadata=metadata or {},
@@ -76,6 +82,7 @@ class NodeWithScore:
 
     @property
     def text(self) -> str:
+        """Return the node text."""
         return self.node.text
 
 
@@ -87,10 +94,13 @@ class QueryBundle:
 
 class SimilarityPostprocessor:
     def __init__(self, similarity_cutoff: float = 0.0) -> None:
+        """Initialize the SimilarityPostprocessor instance."""
         self.similarity_cutoff = similarity_cutoff
 
     def postprocess_nodes(self, nodes, query_bundle=None):
+        """Normalize and enrich the processed nodes."""
         return [
-            node for node in nodes
+            node
+            for node in nodes
             if node.score is None or node.score >= self.similarity_cutoff
         ]

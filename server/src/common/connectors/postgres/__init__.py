@@ -4,4 +4,11 @@ from src.common.connectors.postgres.feedback import FeedbackRepo
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.connectors.postgres.user import UserRepo
 
-__all__ = ["PostgresManager", "get_postgres_manager", "ChatRepo", "FeedbackRepo", "TokenRepo", "UserRepo"]
+__all__ = [
+    "PostgresManager",
+    "get_postgres_manager",
+    "ChatRepo",
+    "FeedbackRepo",
+    "TokenRepo",
+    "UserRepo",
+]

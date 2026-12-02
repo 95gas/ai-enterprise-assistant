@@ -12,6 +12,7 @@ from src.services.md_maker.services.parser.office import OfficeHelper
 from src.services.md_maker.services.parser.generic import GeneralFileTypeHelper
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
@@ -21,37 +22,46 @@ class FilePartitioner:
     """
     Orchestrates the partitioning pipeline by validating, processing, and partitioning files.
     """
-    def __init__(self,
-                 main_llm: Model,
-                 helper_llm: Model,
-                 lang_detector: PdfLanguageDetector,
-                 table_manager: TableHelper,
-                 llm_doc_service: LLMService,
-                 logger: DebugLogger = None) -> None:
+
+    def __init__(
+        self,
+        main_llm: Model,
+        helper_llm: Model,
+        lang_detector: PdfLanguageDetector,
+        table_manager: TableHelper,
+        llm_doc_service: LLMService,
+        logger: DebugLogger = None,
+    ) -> None:
         """
         Initializes the FilePartitioner with necessary components and logging.
         """
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing FilePartitioner...")
         self.file_validator = FileManager()
         self.memory_manager = MemoryManager()
-        self.pdf_processor = PDFHelper(main_llm=main_llm,
-                                       helper_llm=helper_llm,
-                                       lang_detector=lang_detector,
-                                       table_manager=table_manager,
-                                       llm_doc_service=llm_doc_service,
-                                       )
-        self.office_processor = OfficeHelper(main_llm=main_llm,
-                                             helper_llm=helper_llm,
-                                             table_manager=table_manager,
-                                             lang_detector=lang_detector,
-                                             llm_doc_service=llm_doc_service,
-                                             pdf_processor=self.pdf_processor
-                                             )
-        self.general_processor = GeneralFileTypeHelper(main_llm=main_llm,
-                                                       helper_llm=helper_llm,
-                                                       table_helper=table_manager,
-                                                       llm_doc_service=llm_doc_service)
+        self.pdf_processor = PDFHelper(
+            main_llm=main_llm,
+            helper_llm=helper_llm,
+            lang_detector=lang_detector,
+            table_manager=table_manager,
+            llm_doc_service=llm_doc_service,
+        )
+        self.office_processor = OfficeHelper(
+            main_llm=main_llm,
+            helper_llm=helper_llm,
+            table_manager=table_manager,
+            lang_detector=lang_detector,
+            llm_doc_service=llm_doc_service,
+            pdf_processor=self.pdf_processor,
+        )
+        self.general_processor = GeneralFileTypeHelper(
+            main_llm=main_llm,
+            helper_llm=helper_llm,
+            table_helper=table_manager,
+            llm_doc_service=llm_doc_service,
+        )
         self.cache_dir = STORAGE_PATH / ".." / "markdowns"
         self.logger.success("FilePartitioner ready.")
 
@@ -69,12 +79,12 @@ class FilePartitioner:
 
     @DebugLogger.profile
     async def run_extraction(
-            self,
-            file_path: Path,
-            filename: str,
-            images: bool,
-            tables: bool,
-            file_content_type: Optional[str] = None,
+        self,
+        file_path: Path,
+        filename: str,
+        images: bool,
+        tables: bool,
+        file_content_type: Optional[str] = None,
     ) -> list[dict]:
         """
         Executes the text extraction pipeline for the given file.
@@ -88,27 +98,29 @@ class FilePartitioner:
         self.logger.info(f"Starting text extraction pipeline for file: {filename}")
 
         try:
-            md_pages = await self.get_markdown(file_path,
-                                               filename,
-                                               images,
-                                               tables,
-                                               file_content_type
-                                               )
+            md_pages = await self.get_markdown(
+                file_path, filename, images, tables, file_content_type
+            )
 
-            self.logger.success(f"Text extraction pipeline completed for file: {filename}")
+            self.logger.success(
+                f"Text extraction pipeline completed for file: {filename}"
+            )
             return md_pages
         except Exception as e:
-            self.logger.error(f"Text extraction pipeline encountered an error for file: {filename}", exc_info=True)
+            self.logger.error(
+                f"Text extraction pipeline encountered an error for file: {filename}",
+                exc_info=True,
+            )
             raise FileProcessingError(str(e), filename, "PartitioningError")
 
-    async def get_markdown(self,
-                     file_path: Union[str, Path],
-                     filename: str,
-                     images: Optional[bool] = None,
-                     tables: Optional[bool] = None,
-                     file_content_type: Optional[str] = None,
-                     ) \
-            -> List[dict]:
+    async def get_markdown(
+        self,
+        file_path: Union[str, Path],
+        filename: str,
+        images: Optional[bool] = None,
+        tables: Optional[bool] = None,
+        file_content_type: Optional[str] = None,
+    ) -> List[dict]:
         """
         Convert the given file in markdown.
         :param file_path: path of the file to convert.
@@ -121,47 +133,84 @@ class FilePartitioner:
 
         # pdf file
         if file_content_type == "application/pdf":
-            return await self.pdf_processor.get_markdown_pdf(full_path=str(file_path), filename=filename, images=images, tables=tables)
+            return await self.pdf_processor.get_markdown_pdf(
+                full_path=str(file_path),
+                filename=filename,
+                images=images,
+                tables=tables,
+            )
 
         # excel file
-        elif (file_content_type == "application/vnd.ms-excel"
-              or file_content_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"):
-            return await self.office_processor.get_markdown_excel(full_path=file_path, filename=filename)
+        elif (
+            file_content_type == "application/vnd.ms-excel"
+            or file_content_type
+            == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ):
+            return await self.office_processor.get_markdown_excel(
+                full_path=file_path, filename=filename
+            )
 
         # word file
-        elif (file_content_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              or file_content_type == "application/msword"):
-            return await self.office_processor.get_markdown_word_office(full_path=file_path, filename=filename, images=images, tables=tables)
+        elif (
+            file_content_type
+            == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            or file_content_type == "application/msword"
+        ):
+            return await self.office_processor.get_markdown_word_office(
+                full_path=file_path, filename=filename, images=images, tables=tables
+            )
 
         # csv file
         elif file_content_type == "text/csv":
-            return await self.office_processor.get_markdown_csv(full_path=file_path, filename=filename)
+            return await self.office_processor.get_markdown_csv(
+                full_path=file_path, filename=filename
+            )
 
         # ppt file
-        elif (file_content_type == "application/vnd.ms-powerpoint"
-              or file_content_type == "application/vnd.openxmlformats-officedocument.presentationml.presentation"):
-            return await self.office_processor.get_markdown_ppt(full_path=file_path, filename=filename)
+        elif (
+            file_content_type == "application/vnd.ms-powerpoint"
+            or file_content_type
+            == "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        ):
+            return await self.office_processor.get_markdown_ppt(
+                full_path=file_path, filename=filename
+            )
 
         # xml file
         elif file_content_type == "text/xml":
-            return await self.office_processor.get_markdown_xml(full_path=file_path, filename=filename)
+            return await self.office_processor.get_markdown_xml(
+                full_path=file_path, filename=filename
+            )
 
         # txt and markdown file
-        elif file_content_type in ["text/plain", "application/octet-stream", "text/markdown"]:
-            return await self.office_processor.get_markdown_text(full_path=file_path, filename=filename)
+        elif file_content_type in [
+            "text/plain",
+            "application/octet-stream",
+            "text/markdown",
+        ]:
+            return await self.office_processor.get_markdown_text(
+                full_path=file_path, filename=filename
+            )
 
         # eml file
         elif file_content_type == "message/rfc822":
-            return await self.general_processor.get_markdown_email(full_path=file_path, filename=filename)
+            return await self.general_processor.get_markdown_email(
+                full_path=file_path, filename=filename
+            )
 
         # image file
         elif file_content_type == "image/jpeg":
-            return await self.general_processor.get_markdown_image(full_path=file_path, filename=filename)
+            return await self.general_processor.get_markdown_image(
+                full_path=file_path, filename=filename
+            )
 
         # audio file
         elif file_content_type in ["audio/mpeg", "video/mp4"]:
-            return await self.general_processor.get_markdown_audio(full_path=file_path, filename=filename,
-                                                                   file_content_type=file_content_type)
+            return await self.general_processor.get_markdown_audio(
+                full_path=file_path,
+                filename=filename,
+                file_content_type=file_content_type,
+            )
 
         else:
             self.logger.error(f"Type file '{file_content_type}' not supported!")

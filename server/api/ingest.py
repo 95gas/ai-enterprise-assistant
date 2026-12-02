@@ -29,18 +29,18 @@ STORAGE_FAILED_DOCS = settings.STORAGE_FAILED_DOCS
 MAX_PRIVATE_DOCS_PER_USER = settings.MAX_PRIVATE_DOCS_PER_USER
 
 FAST_SUPPORTED_MIMES = {
-    'application/pdf',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',  # .docx
-    'application/msword',  # .doc
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',  # .pptx
-    'application/vnd.ms-powerpoint',  # .ppt
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',  # .xlsx
-    'application/vnd.ms-excel'  # .xls
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  # .docx
+    "application/msword",  # .doc
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",  # .pptx
+    "application/vnd.ms-powerpoint",  # .ppt
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # .xlsx
+    "application/vnd.ms-excel",  # .xls
 }
 
 
 logger = DebugLogger()
-ingest_router = Blueprint('ingest_router', __name__)
+ingest_router = Blueprint("ingest_router", __name__)
 file_manager = FileManager()
 storage_path = Path(STORAGE_PATH)
 
@@ -49,6 +49,7 @@ class FileUploadItem(BaseModel):
     """
     Pydantic schema to validate and coerce multipart/form-data payload.
     """
+
     file: Any
     visibility_groups: List[str] = []
     uploaded_by: str = "undefined"
@@ -58,14 +59,14 @@ class FileUploadItem(BaseModel):
     tables: bool = True
     images: bool = True
 
-    @field_validator('visibility_groups', mode='before')
+    @field_validator("visibility_groups", mode="before")
     @classmethod
     def parse_visibility_groups(cls, v: Any) -> List[str]:
         """Automatically parses a comma-separated string into a list of strings."""
         if isinstance(v, str):
             if not v.strip():
                 return []
-            return [p.strip() for p in v.split(',') if p.strip()]
+            return [p.strip() for p in v.split(",") if p.strip()]
         if isinstance(v, list):
             return v
         return []
@@ -75,7 +76,7 @@ class FileUploadItem(BaseModel):
 def sanitize_name(name: str) -> str:
     """Sanitizes filename while preserving the extension."""
     base_name, ext = os.path.splitext(name)
-    safe_base = re.sub(r'[^a-zA-Z0-9-]', '_', base_name)
+    safe_base = re.sub(r"[^a-zA-Z0-9-]", "_", base_name)
     return safe_base + ext
 
 
@@ -83,7 +84,7 @@ def sanitize_name(name: str) -> str:
 def load_services():
     """Load services into the Flask request global `g`."""
     # This runs before each request to this blueprint, after the app context is available
-    if not hasattr(g, 'main_agent'):
+    if not hasattr(g, "main_agent"):
         g.main_agent = current_app.main_agent
         g.db_manager = g.main_agent.get_neo4j_connection()
         g.s3_manager = g.main_agent.get_s3_connection()
@@ -95,6 +96,7 @@ def setup_request_context(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         # `g` is populated by the `before_request` hook
+        """Run the wrapped endpoint after preparing its request context."""
         user_email = flask_login.current_user.email
         # Configure the global logger for this route
         logger.set_user(user_email)
@@ -115,6 +117,7 @@ def upload_permission_required(f):
 
     @wraps(f)
     def decorated_function(*args, **kwargs):
+        """Run the wrapped endpoint after preparing its request context."""
         user = flask_login.current_user
         decision_common = asyncio.run(
             default_opa_enforcer.check_permission(user, "document:upload_common")
@@ -129,21 +132,22 @@ def upload_permission_required(f):
 
     return decorated_function
 
+
 def _parse_request_files(req, user_email: str) -> List[FileUploadItem]:
     """Extracts files and metadata from the request object using Pydantic."""
     raw_inputs = []
     i = 0
-    while f'file_{i}' in req.files:
+    while f"file_{i}" in req.files:
         try:
             item = FileUploadItem(
-                file=req.files.get(f'file_{i}'),
-                visibility_groups=req.form.get(f'visibility_groups_{i}', ''),
-                s3_bucket=req.form.get(f's3_bucket_{i}', "shared"),
-                s3_path=req.form.get(f's3_path_{i}', "Common"),
+                file=req.files.get(f"file_{i}"),
+                visibility_groups=req.form.get(f"visibility_groups_{i}", ""),
+                s3_bucket=req.form.get(f"s3_bucket_{i}", "shared"),
+                s3_path=req.form.get(f"s3_path_{i}", "Common"),
                 uploaded_by=user_email,
-                method=req.form.get(f'method_{i}', "full"),
-                tables=req.form.get(f'tables_{i}', "true").lower() == "true",
-                images=req.form.get(f'images_{i}', "true").lower() == "true"
+                method=req.form.get(f"method_{i}", "full"),
+                tables=req.form.get(f"tables_{i}", "true").lower() == "true",
+                images=req.form.get(f"images_{i}", "true").lower() == "true",
             )
             raw_inputs.append(item)
         except ValidationError as e:
@@ -152,7 +156,9 @@ def _parse_request_files(req, user_email: str) -> List[FileUploadItem]:
     return raw_inputs
 
 
-def validate_and_store_docs(raw_items: List[FileUploadItem], tmp_dir_path: Path, user_email: str) -> Tuple[List[DocumentToProcess], Dict[str, str]]:
+def validate_and_store_docs(
+    raw_items: List[FileUploadItem], tmp_dir_path: Path, user_email: str
+) -> Tuple[List[DocumentToProcess], Dict[str, str]]:
     """
     Validates a list of raw FileUploadItem objects
     """
@@ -166,26 +172,29 @@ def validate_and_store_docs(raw_items: List[FileUploadItem], tmp_dir_path: Path,
         if private_uploads > MAX_PRIVATE_DOCS_PER_USER:
             logger.info(msg)
             raise Exception(msg)
-        private_docs_stored = g.db_manager.retrieve_documents(visibility_groups=[user_email])
+        private_docs_stored = g.db_manager.retrieve_documents(
+            visibility_groups=[user_email]
+        )
         if private_uploads + len(private_docs_stored) > MAX_PRIVATE_DOCS_PER_USER:
             logger.info(msg)
             raise Exception(msg)
 
     for item in raw_items:
-
         file = item.file
         filename = sanitize_name(file.filename)
 
         s3_path = item.s3_path if item.s3_bucket != "users" else "Private"
 
         # Check Duplicates in execution
-        if filename in processed_filenames: 
+        if filename in processed_filenames:
             logger.warning(f"Duplicate filename '{filename}' in request, skipping.")
             docs_not_processed[file.filename] = "File duplicated."
             continue
 
         # Check Duplicates in KB
-        if g.db_manager.check_duplicate_doc(s3_bucket=item.s3_bucket, s3_path=s3_path, filename=filename):
+        if g.db_manager.check_duplicate_doc(
+            s3_bucket=item.s3_bucket, s3_path=s3_path, filename=filename
+        ):
             logger.warning(f"Document '{filename}' already stored, skipping.")
             docs_not_processed[file.filename] = "File already stored."
             continue
@@ -205,7 +214,9 @@ def validate_and_store_docs(raw_items: List[FileUploadItem], tmp_dir_path: Path,
 
             # Prepare metadata with stable UUIDv7 KnowledgeSourceID
             ksid = generate_uuid7()
-            source_kind = "image" if (file.content_type or "").startswith("image/") else "doc"
+            source_kind = (
+                "image" if (file.content_type or "").startswith("image/") else "doc"
+            )
             default_provenance_tracker.register(
                 source_kind,
                 knowledge_source_id=ksid,
@@ -214,21 +225,28 @@ def validate_and_store_docs(raw_items: List[FileUploadItem], tmp_dir_path: Path,
                 s3_key=f"{s3_path}/{filename}",
                 uploaded_by=item.uploaded_by,
             )
-            docs_to_process.append(DocumentToProcess(
-                knowledge_source_id=ksid,
-                source_kind=source_kind,
-                filename=filename,
-                visibility_groups=item.visibility_groups if item.s3_bucket != "users" else [user_email],
-                processing=ProcessingConfig(method=item.method, tables=item.tables, images=item.images),
-                content_type=file.content_type,
-                s3_bucket=item.s3_bucket,
-                s3_path=s3_path,
-                uploaded_by=item.uploaded_by,
-                og_last_modified=datetime.now(timezone.utc).strftime(DATE_FORMAT),
-                og_filename=file.filename,
-                og_uri=None,
-                source_filepath=tmp_file))
-            
+            docs_to_process.append(
+                DocumentToProcess(
+                    knowledge_source_id=ksid,
+                    source_kind=source_kind,
+                    filename=filename,
+                    visibility_groups=item.visibility_groups
+                    if item.s3_bucket != "users"
+                    else [user_email],
+                    processing=ProcessingConfig(
+                        method=item.method, tables=item.tables, images=item.images
+                    ),
+                    content_type=file.content_type,
+                    s3_bucket=item.s3_bucket,
+                    s3_path=s3_path,
+                    uploaded_by=item.uploaded_by,
+                    og_last_modified=datetime.now(timezone.utc).strftime(DATE_FORMAT),
+                    og_filename=file.filename,
+                    og_uri=None,
+                    source_filepath=tmp_file,
+                )
+            )
+
             processed_filenames.add(filename)
             logger.success(f"File '{filename}' validated and stored.")
         except Exception as e:
@@ -239,7 +257,7 @@ def validate_and_store_docs(raw_items: List[FileUploadItem], tmp_dir_path: Path,
 
 
 # --- Routes ---
-@ingest_router.route("/general/v0/docs/process", methods=['POST'])
+@ingest_router.route("/general/v0/docs/process", methods=["POST"])
 @cross_origin(supports_credentials=True)
 @flask_login.login_required
 @setup_request_context
@@ -249,16 +267,27 @@ def process_file():
     logger.api(f"{request.method} {request.path}")
 
     # 1. Extraction & Initial Validation via Pydantic
-    raw_inputs = _parse_request_files(request, user_email=flask_login.current_user.email)
+    raw_inputs = _parse_request_files(
+        request, user_email=flask_login.current_user.email
+    )
     if not raw_inputs:
         return jsonify({"message": "No files provided in request."}), 400
 
     # 2. Execution
     try:
         with TemporaryDirectory() as tmp_dir:
-            docs_to_process, docs_not_processed = validate_and_store_docs(raw_items=raw_inputs, tmp_dir_path=Path(tmp_dir), user_email=flask_login.current_user.email)
+            docs_to_process, docs_not_processed = validate_and_store_docs(
+                raw_items=raw_inputs,
+                tmp_dir_path=Path(tmp_dir),
+                user_email=flask_login.current_user.email,
+            )
             if docs_not_processed:
-                return jsonify({"message": f"Some files cannot be processed:\n{str(docs_not_processed)}", "data": docs_not_processed}), 500
+                return jsonify(
+                    {
+                        "message": f"Some files cannot be processed:\n{str(docs_not_processed)}",
+                        "data": docs_not_processed,
+                    }
+                ), 500
             socket_id = request.form.get("socket_id")
             for doc in docs_to_process:
                 emit_document_progress(
@@ -271,7 +300,9 @@ def process_file():
                 docs_to_process=docs_to_process,
                 socket_id=socket_id,
             )
-            return jsonify({"message": "Files processed successfully.", "data": results}), 200
+            return jsonify(
+                {"message": "Files processed successfully.", "data": results}
+            ), 200
 
     except Exception as e:
         logger.error("Internal processing error")
@@ -279,6 +310,7 @@ def process_file():
 
 
 def convert_paths(obj):
+    """Convert path values in the supplied object."""
     if isinstance(obj, dict):
         return {key: convert_paths(value) for key, value in obj.items()}
     if isinstance(obj, list):
@@ -294,7 +326,8 @@ def _execute_processing_and_ingestion(
 ) -> dict:
     """Run document processing as a durable Temporal workflow."""
     fast_docs = [
-        doc for doc in docs_to_process
+        doc
+        for doc in docs_to_process
         if doc.processing and doc.processing.method == "fast"
     ]
     unsupported = {
@@ -308,7 +341,9 @@ def _execute_processing_and_ingestion(
         )
 
     if not temporal_enabled():
-        raise RuntimeError("Temporal ingestion is unavailable. Enable Temporal and start its worker.")
+        raise RuntimeError(
+            "Temporal ingestion is unavailable. Enable Temporal and start its worker."
+        )
 
     user_email = flask_login.current_user.email
     serialized_docs = [convert_paths(doc.model_dump()) for doc in docs_to_process]
@@ -330,7 +365,10 @@ def _execute_processing_and_ingestion(
         },
     }
 
-@ingest_router.route("/general/v0/docs/<s3_bucket>/<path:s3_path>/<filename>", methods=["DELETE"])
+
+@ingest_router.route(
+    "/general/v0/docs/<s3_bucket>/<path:s3_path>/<filename>", methods=["DELETE"]
+)
 @flask_login.login_required
 @setup_request_context
 @upload_permission_required
@@ -344,15 +382,23 @@ def doc_delete(s3_bucket: str, s3_path: str, filename: str):
 
     # Delete from storage
     try:
-        g.s3_manager.delete_markdowns(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename)
+        g.s3_manager.delete_markdowns(
+            s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+        )
         logger.success(f"File '{s3_bucket}//{s3_path}//{filename}' deleted.")
     except FileNotFoundError:
-        logger.warning(f"File '{s3_bucket}//{s3_path}//{filename}' not found, may have been deleted already.")
+        logger.warning(
+            f"File '{s3_bucket}//{s3_path}//{filename}' not found, may have been deleted already."
+        )
 
     # Delete from database
     try:
-        g.db_manager.delete_document(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename)
-        logger.success(f"Document '{s3_path}' and associated chunks deleted from Neo4j.")
+        g.db_manager.delete_document(
+            s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+        )
+        logger.success(
+            f"Document '{s3_path}' and associated chunks deleted from Neo4j."
+        )
         return jsonify({"message": f"Successfully deleted '{s3_path}'."}), 200
     except Exception as e:
         logger.error(f"Error deleting '{s3_path}' from Neo4j: {e}")
@@ -376,7 +422,9 @@ def docs_retrieve():
         return jsonify({"message": "Could not retrieve document records."}), 500
 
 
-@ingest_router.route("/general/v0/docs/<s3_bucket>/<path:s3_path>/<filename>", methods=["GET"])
+@ingest_router.route(
+    "/general/v0/docs/<s3_bucket>/<path:s3_path>/<filename>", methods=["GET"]
+)
 @flask_login.login_required
 @setup_request_context
 def doc_pages_list(s3_bucket: str, s3_path: str, filename: str):
@@ -384,25 +432,31 @@ def doc_pages_list(s3_bucket: str, s3_path: str, filename: str):
     logger.api(f"{request.method} {request.path}")
     logger.info(f"Retrieving pages for: '{s3_bucket}//{s3_path}//{filename}'")
 
-    s3_page = request.args.get('s3_page')
+    s3_page = request.args.get("s3_page")
 
-    if (s3_page == None):
+    if s3_page == None:
         try:
-            pages = g.s3_manager.get_markdowns(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename)
+            pages = g.s3_manager.get_markdowns(
+                s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+            )
             pages_refs = {}
             for page_s3_path in pages:
                 page_name = page_s3_path.key.split("_page")[-1].replace(".md", "")
                 # page_name = page_name if len(page_name) < 8 else page_name[:6]+".." # TODO Set in FE
-                pages_refs[page_name] = page_s3_path.key.split("/markdown/")[-1] # TODO Need to sort?
+                pages_refs[page_name] = page_s3_path.key.split("/markdown/")[
+                    -1
+                ]  # TODO Need to sort?
             return jsonify(pages_refs), 200
         except Exception as e:
             logger.error(f"Could not extract pages for '{s3_path}': {e}")
             return jsonify({"message": "Pages not found."}), 404
     else:
         try:
-            page_binary = g.s3_manager.get_markdown_page(s3_bucket=s3_bucket, s3_path=s3_path, filename=filename, s3_page=s3_page)
-            page_markdown = page_binary.decode('utf-8')
-            return Response(page_markdown, mimetype='text/markdown')
+            page_binary = g.s3_manager.get_markdown_page(
+                s3_bucket=s3_bucket, s3_path=s3_path, filename=filename, s3_page=s3_page
+            )
+            page_markdown = page_binary.decode("utf-8")
+            return Response(page_markdown, mimetype="text/markdown")
         except ClientError as e:
             logger.error(f"Page '{s3_page}' not found: {e}")
             return jsonify({"message": "Page not found."}), 404

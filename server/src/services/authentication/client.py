@@ -9,11 +9,16 @@ from src.schema.user import User, UserPermissions
 
 
 async def require_user(request: Request) -> User:
+    """Authenticate the request and return the current user."""
     authorization = request.headers.get("Authorization", "")
     if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header.")
+        raise HTTPException(
+            status_code=401, detail="Missing or invalid Authorization header."
+        )
 
-    auth_service_url = os.getenv("AUTH_SERVICE_URL", "http://localhost:8003").rstrip("/")
+    auth_service_url = os.getenv("AUTH_SERVICE_URL", "http://localhost:8003").rstrip(
+        "/"
+    )
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             response = await client.get(
@@ -21,12 +26,16 @@ async def require_user(request: Request) -> User:
                 headers={"Authorization": authorization},
             )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="Authentication service unavailable.") from exc
+        raise HTTPException(
+            status_code=503, detail="Authentication service unavailable."
+        ) from exc
 
     if response.status_code == 401:
         raise HTTPException(status_code=401, detail="Invalid or expired credentials.")
     if response.is_error:
-        raise HTTPException(status_code=503, detail="Authentication service unavailable.")
+        raise HTTPException(
+            status_code=503, detail="Authentication service unavailable."
+        )
 
     try:
         data = response.json()["user"]

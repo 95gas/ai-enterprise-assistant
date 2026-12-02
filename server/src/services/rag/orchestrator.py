@@ -11,6 +11,7 @@ from src.common.logging.logger import DebugLogger
 from src.common.models.manager import ModelManager
 from src.common.connectors.postgres.chat import ChatRepo
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 main_agent = None
@@ -22,6 +23,7 @@ class MainAgent:
     Orchestrates core components for vector knowledge management and conversational AI,
     integrating vector retrieval with ingestion and chat handling.
     """
+
     logger: DebugLogger = field(default_factory=DebugLogger)
     db_manager: Optional[PostgresManager] = None
     db_manager_neo4j: Optional[Neo4jDBManager] = None
@@ -53,7 +55,9 @@ class MainAgent:
 
             # Initialize RAG systems if not provided
             self.logger.info("Initializing Knowledge...")
-            self.vector_rag = self.vector_rag or VectorRAG(db_manager=self.db_manager_neo4j)
+            self.vector_rag = self.vector_rag or VectorRAG(
+                db_manager=self.db_manager_neo4j
+            )
             self.logger.success("Knowledge ready.")
 
             # Initialize document ingestor
@@ -87,10 +91,12 @@ class MainAgent:
         :return: ChatManager instance.
         """
         chat_manager = ChatRepo(self.db_manager)
-        chat_manager = ChatManager(vector_rag=self.vector_rag,
-                                   db_manager_neo4j=self.db_manager_neo4j,
-                                   db_manager=chat_manager,
-                                   user=self.user)
+        chat_manager = ChatManager(
+            vector_rag=self.vector_rag,
+            db_manager_neo4j=self.db_manager_neo4j,
+            db_manager=chat_manager,
+            user=self.user,
+        )
         return chat_manager
 
     def get_neo4j_connection(self) -> Neo4jDBManager:
@@ -121,11 +127,13 @@ class MainAgent:
         pass
 
 
-def get_main_agent(logger: DebugLogger = None,
-                   db_manager: PostgresManager = None,
-                   db_manager_neo4j: Neo4jDBManager = None,
-                   db_manager_s3: S3DBManager = None,
-                   user: Optional[str] = "system"):
+def get_main_agent(
+    logger: DebugLogger = None,
+    db_manager: PostgresManager = None,
+    db_manager_neo4j: Neo4jDBManager = None,
+    db_manager_s3: S3DBManager = None,
+    user: Optional[str] = "system",
+):
     """
     Get or create the singleton MainAgent instance. Allows for dependency injection during testing.
     :param logger: Optional DebugLogger instance.
@@ -141,7 +149,7 @@ def get_main_agent(logger: DebugLogger = None,
             logger=logger or DebugLogger(),
             db_manager=db_manager,
             db_manager_neo4j=db_manager_neo4j,
-            db_manager_s3=db_manager_s3
+            db_manager_s3=db_manager_s3,
         )
         main_agent.initialize(user)
     return main_agent

@@ -62,7 +62,11 @@ class TokenUsageRecord(Base):
 
 class ModelLimitRecord(Base):
     __tablename__ = "model_limits"
-    __table_args__ = (UniqueConstraint("user_email", "provider", "model", name="uq_model_limit_user_provider_model"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "user_email", "provider", "model", name="uq_model_limit_user_provider_model"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(255), primary_key=True)
     user_email: Mapped[str] = mapped_column(String(320), index=True)

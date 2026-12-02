@@ -14,18 +14,46 @@ class FileManager:
     """
     Validates files for their MIME type and extension. Checks the integrity of PDF files.
     """
+
     ALLOWED_EXTENSIONS = {
-        'txt', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'doc', 'docx',
-        'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'zip', 'rar', 'mp4',
-        'mp3', 'wav', 'avi', 'mkv', 'flv', 'mov', 'wmv', 'xml', 'md',
-        'eml', "jpg", "mpeg", "dat"
+        "txt",
+        "pdf",
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "doc",
+        "docx",
+        "xls",
+        "xlsx",
+        "ppt",
+        "pptx",
+        "csv",
+        "zip",
+        "rar",
+        "mp4",
+        "mp3",
+        "wav",
+        "avi",
+        "mkv",
+        "flv",
+        "mov",
+        "wmv",
+        "xml",
+        "md",
+        "eml",
+        "jpg",
+        "mpeg",
+        "dat",
     }
 
     def __init__(self, logger: DebugLogger = None) -> None:
         """
         Initializes the FileValidator with a logger instance.
         """
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initialize file manager...")
         self.logger.success("File manager ready.")
 
@@ -52,11 +80,15 @@ class FileManager:
             file.seek(0)
 
         # Ensure file has a name or fallback to a safer default
-        file_name = getattr(file, 'name', None) or "unknown_file"
+        file_name = getattr(file, "name", None) or "unknown_file"
 
         # Attempt to determine the MIME type
-        content_type = getattr(file, 'content_type', None) or mimetypes.guess_type(file_name)[0]
-        allowed_mimetypes = os.getenv("UNSTRUCTURED_ALLOWED_MIMETYPES", "application/pdf,text/plain").split(",")
+        content_type = (
+            getattr(file, "content_type", None) or mimetypes.guess_type(file_name)[0]
+        )
+        allowed_mimetypes = os.getenv(
+            "UNSTRUCTURED_ALLOWED_MIMETYPES", "application/pdf,text/plain"
+        ).split(",")
 
         if not content_type:
             self.logger.error("Unable to determine file MIME type.")
@@ -90,7 +122,9 @@ class FileManager:
             abort(422, description="Invalid PDF file.")
         except Exception as e:
             self.logger.error(f"Unexpected error during PDF validation: {e}")
-            abort(500, description="An unexpected error occurred during PDF validation.")
+            abort(
+                500, description="An unexpected error occurred during PDF validation."
+            )
 
     def allowed_file(self, filename: str) -> bool:
         """
@@ -98,13 +132,15 @@ class FileManager:
         :param filename: The name of the file to validate.
         :return: True if the file extension is allowed, otherwise False.
         """
-        if not filename or '.' not in filename:
+        if not filename or "." not in filename:
             return False
 
-        extension = filename.rsplit('.', 1)[1].lower()
+        extension = filename.rsplit(".", 1)[1].lower()
         result = extension in FileManager.ALLOWED_EXTENSIONS
         if not result:
-            self.logger.warning(f"File '{filename}' is not allowed! Skipping processing...")
+            self.logger.warning(
+                f"File '{filename}' is not allowed! Skipping processing..."
+            )
         else:
             self.logger.info(f"File '{filename}' is allowed: {result}")
         return result

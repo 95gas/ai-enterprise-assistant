@@ -22,7 +22,11 @@ from src.services.chat.schema import AgentProgress
 from src.common.logging.logger import DebugLogger
 from src.common.privacy.pii_redactor import redact_document_sources
 from src.common.privacy.nemo_guardrails import GuardrailViolation
-from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
+from src.services.chat.hitl import (
+    HITLApprovalRequired,
+    HITLRejectedError,
+    default_hitl_gate,
+)
 from src.services.chat.code_sandbox import validate_workspace_files
 from src.services.chat.attachments import decode_chat_attachments
 from src.services.authentication.opa import default_opa_enforcer
@@ -37,12 +41,14 @@ DATE_FORMAT = settings.DATE_FORMAT
 
 class ResponseEncoder(JSONEncoder):
     def default(self, o):
+        """Encode an object using the configured default behavior."""
         return o.__dict__
 
 
 @dataclass
 class ChatInteractionRequest:
     """Represents the data for a chat interaction request."""
+
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"]
     workflow: Literal[
@@ -59,7 +65,9 @@ class ChatInteractionRequest:
     user_question: str
     internal_knowledge: bool
     # Accepted for compatibility with older clients; backend configuration wins.
-    provider: Optional[Literal["azure", "openai", "openrouter", "google", "huggingface"]] = None
+    provider: Optional[
+        Literal["azure", "openai", "openrouter", "google", "huggingface"]
+    ] = None
     llm_model: Optional[str] = None
     checkpoint: Optional[int] = None
     assistant_answer: Optional[Dict] = None
@@ -90,6 +98,7 @@ class ChatExecutionCancelled(Exception):
 
 
 def _cancel_active_chat(key: tuple[str, str]) -> tuple[bool, bool]:
+    """Cancel active chat."""
     with _active_chat_cancellations_lock:
         cancel_event = _active_chat_cancellations.get(key)
         completion_event = _active_chat_completions.get(key)
@@ -106,6 +115,7 @@ def _cancel_active_chat(key: tuple[str, str]) -> tuple[bool, bool]:
 
 
 async def _next_response_or_cancel(iterator, cancel_event: Optional[Event]):
+    """Return the next response item or stop when cancellation is requested."""
     next_response = asyncio.create_task(iterator.__anext__())
     try:
         while not next_response.done():
@@ -135,7 +145,7 @@ async def _next_response_or_cancel(iterator, cancel_event: Optional[Event]):
 @chat_router.before_request
 def load_services():
     """Load services into the Flask request global `g`."""
-    if not hasattr(g, 'main_agent'):
+    if not hasattr(g, "main_agent"):
         g.main_agent = current_app.main_agent
         g.db_manager = g.main_agent.get_postgres_connection()
         g.user_repo = UserRepo(db_manager=g.db_manager)
@@ -156,6 +166,7 @@ def setup_route(func):
     @flask_login.login_required
     def decorated_function(*args, **kwargs):
         # `g` is populated by the `before_request` hook before this runs
+        """Run the wrapped endpoint after preparing its request context."""
         user_email = flask_login.current_user.email
         g.chat_manager.logger.set_user(user_email)
         g.user_repo.logger.set_user(user_email)
@@ -237,14 +248,18 @@ async def handle_streaming_response(
                     "duration_ms": final_resp.duration_ms,
                     "meta": {},
                 }
-                action_frames.append({key: value for key, value in frame.items() if key != "type"})
+                action_frames.append(
+                    {key: value for key, value in frame.items() if key != "type"}
+                )
                 if socket_id:
                     emit(f"chat-{chat_id}", frame, namespace="/", to=socket_id)
                 continue
             if hasattr(final_resp, "model_dump"):
                 final_resp = final_resp.model_dump()
             final_resp = redact_document_sources(final_resp, redactor)
-            if isinstance(final_resp, dict) and isinstance(final_resp.get("answer"), str):
+            if isinstance(final_resp, dict) and isinstance(
+                final_resp.get("answer"), str
+            ):
                 answer = await guardrails.check_output(
                     user_input,
                     final_resp["answer"],
@@ -259,7 +274,9 @@ async def handle_streaming_response(
                 metadata["actions"] = action_frames
                 final_resp["metadata"] = metadata
             telemetry = current_app.extensions.get("telemetry")
-            metadata = final_resp.get("metadata") if isinstance(final_resp, dict) else None
+            metadata = (
+                final_resp.get("metadata") if isinstance(final_resp, dict) else None
+            )
             if telemetry and isinstance(metadata, dict):
                 telemetry.record_tokens(
                     input_tokens=int(metadata.get("input_tokens", 0)),
@@ -276,6 +293,7 @@ async def handle_streaming_response(
 
 # --- Routes ---
 # All routes now use `g.service_name` instead of the old global variables.
+
 
 @chat_router.route("/general/v0/user_token", methods=["GET"])
 @setup_route
@@ -298,7 +316,10 @@ def get_user_chats(current_user):
         logger.info(f"Retrieving chats for user {current_user.email}.")
         resp = g.chat_manager.get_all(user_email=current_user.email)
         conversations = resp
-        chats = [{"name": conv["_source"]["chat_name"], "id": conv["_id"]} for conv in conversations]
+        chats = [
+            {"name": conv["_source"]["chat_name"], "id": conv["_id"]}
+            for conv in conversations
+        ]
         logger.success("User chats retrieved successfully.")
         return jsonify(chats)
     except Exception as e:
@@ -314,11 +335,13 @@ def new_chat(current_user):
         if not request_info:
             return create_error_response("Invalid JSON payload.", 400)
 
-        payload = {"user": current_user.email,
-                   "chat_name": request_info.get("chat_name", None),
-                   "conversation": [],
-                   "last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT),
-                   "creation_date": datetime.now(timezone.utc).strftime(DATE_FORMAT)}
+        payload = {
+            "user": current_user.email,
+            "chat_name": request_info.get("chat_name", None),
+            "conversation": [],
+            "last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT),
+            "creation_date": datetime.now(timezone.utc).strftime(DATE_FORMAT),
+        }
 
         resp = g.chat_manager.add(payload)
         if resp.get("result") == "created":
@@ -375,15 +398,24 @@ def save_conversation(current_user, chat_id):
     try:
         json_full_chat = request.get_json()
         if not isinstance(json_full_chat, dict):
-            return create_error_response("Provide a conversation or chat_name to update.", 400)
+            return create_error_response(
+                "Provide a conversation or chat_name to update.", 400
+            )
         has_conversation = "conversation" in json_full_chat
-        has_chat_name = "chat_name" in json_full_chat and json_full_chat["chat_name"] is not None
+        has_chat_name = (
+            "chat_name" in json_full_chat and json_full_chat["chat_name"] is not None
+        )
         if not has_conversation and not has_chat_name:
-            return create_error_response("Provide a conversation or chat_name to update.", 400)
+            return create_error_response(
+                "Provide a conversation or chat_name to update.", 400
+            )
         if has_conversation and not isinstance(json_full_chat["conversation"], list):
             return create_error_response("'conversation' must be a list.", 400)
         if "chat_name" in json_full_chat and json_full_chat["chat_name"] is not None:
-            if not isinstance(json_full_chat["chat_name"], str) or not json_full_chat["chat_name"].strip():
+            if (
+                not isinstance(json_full_chat["chat_name"], str)
+                or not json_full_chat["chat_name"].strip()
+            ):
                 return create_error_response("Chat name cannot be empty.", 400)
 
         payload = {"last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT)}
@@ -442,7 +474,9 @@ def _validate_user_access(current_user: User) -> None:
     """
     user_info = g.user_repo.get(current_user.id)
     # Check trial expiration
-    expiration_date = datetime.strptime(user_info.expiring_date_trial, DATE_FORMAT).date()
+    expiration_date = datetime.strptime(
+        user_info.expiring_date_trial, DATE_FORMAT
+    ).date()
     if expiration_date < date.today():
         raise PermissionError("Your trial period has expired!")
 
@@ -454,11 +488,13 @@ def _validate_user_access(current_user: User) -> None:
         raise PermissionError(f"Tokens limit reached for model {chat_model['model']}!")
 
 
-def _prepare_chat_history(chat_manager,
-                          conversation,
-                          user_message: ChatMessage,
-                          interaction_type: str,
-                          checkpoint: int) -> List:
+def _prepare_chat_history(
+    chat_manager,
+    conversation,
+    user_message: ChatMessage,
+    interaction_type: str,
+    checkpoint: int,
+) -> List:
     """Initializes and returns the correct chat history based on the interaction type."""
     messages = conversation.get("messages", [])
     messages = messages[:checkpoint]
@@ -478,12 +514,16 @@ def get_answer(current_user, chat_id):
     completion_event = Event()
     with _active_chat_cancellations_lock:
         if key in _active_chat_cancellations:
-            return create_error_response("A response is already running for this chat.", 409)
+            return create_error_response(
+                "A response is already running for this chat.", 409
+            )
         _active_chat_cancellations[key] = cancel_event
         _active_chat_completions[key] = completion_event
 
     try:
+
         async def run_chat_interaction():
+            """Run chat interaction."""
             task = asyncio.current_task()
             if task is None:
                 raise RuntimeError("Chat execution has no active asyncio task.")
@@ -496,9 +536,7 @@ def get_answer(current_user, chat_id):
                 cancel_event,
             )
 
-        result = asyncio.run(
-            run_chat_interaction()
-        )
+        result = asyncio.run(run_chat_interaction())
         return result
     except asyncio.CancelledError:
         return jsonify({"cancelled": True}), 200
@@ -507,7 +545,10 @@ def get_answer(current_user, chat_id):
     except Exception as e:
         if "ResponsibleAIPolicyViolation" in str(e):
             logger.warning("Harmful content detected!")
-            return create_error_response("Harmful content detected in your prompt. Please modify it and retry.", 403)
+            return create_error_response(
+                "Harmful content detected in your prompt. Please modify it and retry.",
+                403,
+            )
         return create_error_response(f"Failed to get answer: {e}")
     finally:
         with _active_chat_cancellations_lock:
@@ -521,6 +562,7 @@ def get_answer(current_user, chat_id):
 @chat_router.route("/general/v0/chats/<chat_id>/cancel", methods=["POST"])
 @setup_route
 def cancel_chat_answer(current_user, chat_id):
+    """Cancel chat answer."""
     key = (str(current_user.email), chat_id)
     found, stopped = _cancel_active_chat(key)
     if not found:
@@ -536,6 +578,7 @@ def cancel_chat_answer(current_user, chat_id):
 )
 @setup_route
 def resolve_chat_approval(current_user, chat_id, approval_id):
+    """Resolve chat approval."""
     payload = request.get_json(silent=True) or {}
     confirmed = payload.get("confirmed")
     if not isinstance(confirmed, bool):
@@ -564,10 +607,12 @@ def resolve_chat_approval(current_user, chat_id, approval_id):
 
 @DebugLogger.profile_static(logger=logger)
 @trace_chat_turn
-async def _handle_chat_interaction(chat_id: str,
-                                   current_user: User,
-                                   request_data: Dict[str, Any],
-                                   cancel_event: Optional[Event] = None):
+async def _handle_chat_interaction(
+    chat_id: str,
+    current_user: User,
+    request_data: Dict[str, Any],
+    cancel_event: Optional[Event] = None,
+):
     """
     Main handler for chat interactions. Orchestrates validation, setup, and response generation.
     Uses services from the request global `g`.
@@ -583,8 +628,14 @@ async def _handle_chat_interaction(chat_id: str,
         validate_workspace_files(req.workspace_files)
         decode_chat_attachments(req.uploaded_files)
         if req.workflow not in {
-            "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
-            "AllForOne", "General", "DeepResearch",
+            "ExampleQuestions",
+            "FocusMode",
+            "UserSupport",
+            "QA",
+            "Report",
+            "AllForOne",
+            "General",
+            "DeepResearch",
         }:
             return create_error_response("Unsupported chat workflow.", 400)
 
@@ -621,14 +672,18 @@ async def _handle_chat_interaction(chat_id: str,
         user_message = chat_manager.chat_history_manager._create_user_message(
             user_query=req.user_question
         )
-        conversation = g.chat_manager.get(user_email=str(current_user.email), chat_id=chat_id)
+        conversation = g.chat_manager.get(
+            user_email=str(current_user.email), chat_id=chat_id
+        )
         conversation = redact_document_sources(conversation, redactor)
 
-        chat_history = _prepare_chat_history(chat_manager=chat_manager,
-                                             user_message=user_message,
-                                             interaction_type=req.invoke,
-                                             checkpoint=req.checkpoint,
-                                             conversation=conversation)
+        chat_history = _prepare_chat_history(
+            chat_manager=chat_manager,
+            user_message=user_message,
+            interaction_type=req.invoke,
+            checkpoint=req.checkpoint,
+            conversation=conversation,
+        )
 
         logger.info(f"Received {req.invoke} request for chat '{chat_id}'.")
 
@@ -644,10 +699,16 @@ async def _handle_chat_interaction(chat_id: str,
             "web_search": web_search_allowed,
             "internal_knowledge": req.internal_knowledge,
             "selected_language": req.selected_language,
-            "prev_answer": ChatMessage(role="assistant",
-                                       content=req.assistant_answer["content"],
-                                       additional_kwargs={"sources": req.assistant_answer["sources"]}) if req.assistant_answer else None,
-            "generate_chat_name": not req.chat_name or req.chat_name.strip().casefold() == "conversation title generation request",
+            "prev_answer": ChatMessage(
+                role="assistant",
+                content=req.assistant_answer["content"],
+                additional_kwargs={"sources": req.assistant_answer["sources"]},
+            )
+            if req.assistant_answer
+            else None,
+            "generate_chat_name": not req.chat_name
+            or req.chat_name.strip().casefold()
+            == "conversation title generation request",
             "provided_sources": [],  # provided_sources,
             "approval_id": req.approval_id,
             "workspace_files": req.workspace_files or {},
@@ -656,8 +717,7 @@ async def _handle_chat_interaction(chat_id: str,
         }
 
         # Generate Answer
-        response_generator = chat_manager.get_answer(llm=llm,
-                                                     req_info=req_info)
+        response_generator = chat_manager.get_answer(llm=llm, req_info=req_info)
         return await handle_streaming_response(
             response_generator,
             chat_id,
@@ -670,23 +730,30 @@ async def _handle_chat_interaction(chat_id: str,
         )
 
     except HITLApprovalRequired as e:
-        return jsonify({
-            "status": "approval_required",
-            "approval_id": e.approval_id,
-            "tool_name": e.request.tool_name,
-            "arguments": e.request.arguments,
-            "message": str(e),
-        }), 202
+        return jsonify(
+            {
+                "status": "approval_required",
+                "approval_id": e.approval_id,
+                "tool_name": e.request.tool_name,
+                "arguments": e.request.arguments,
+                "message": str(e),
+            }
+        ), 202
     except HITLRejectedError as e:
         return create_error_response(str(e), 403)
     except GuardrailViolation as e:
         logger.warning(f"Guardrail blocked chat {chat_id} at {e.stage}.")
-        return create_error_response("The request was blocked by the content safety policy.", 403)
+        return create_error_response(
+            "The request was blocked by the content safety policy.", 403
+        )
     except ChatExecutionCancelled:
         raise
     except (PermissionError, ValueError) as e:
         logger.warning(f"Access denied for user {current_user.email}: {e}")
         return create_error_response(str(e), 400)
     except Exception as e:
-        logger.error(f"An unexpected error occurred for user {current_user.email}: {e}", exc_info=True)
+        logger.error(
+            f"An unexpected error occurred for user {current_user.email}: {e}",
+            exc_info=True,
+        )
         return create_error_response("An internal server error occurred.", 500)

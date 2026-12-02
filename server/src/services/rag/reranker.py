@@ -20,6 +20,7 @@ class Ranking(BaseModel):
 
 class Reranker:
     def __init__(self, logger: Optional[DebugLogger] = None):
+        """Initialize the Reranker instance."""
         self.logger = logger or DebugLogger()
         credentials_path = settings.GOOGLE_CREDENTIALS_PATH
         if credentials_path and os.path.exists(credentials_path):
@@ -45,6 +46,7 @@ class Reranker:
         top: int = 10,
         llm: Model = None,
     ) -> list[NodeWithScore]:
+        """Run the requested value."""
         mode = reranker.lower()
         if mode == "google":
             if not isinstance(query, str):
@@ -53,7 +55,11 @@ class Reranker:
         if mode in {"cohere", "sentence_transformer"}:
             if not isinstance(query, QueryBundle):
                 raise ValueError(f"{mode} reranker expects query as a QueryBundle.")
-            return self.run_cohere(nodes, query) if mode == "cohere" else self.run_sentence_transformer(nodes, query)
+            return (
+                self.run_cohere(nodes, query)
+                if mode == "cohere"
+                else self.run_sentence_transformer(nodes, query)
+            )
         if mode in {"semantic_rerank", "rankgpt"}:
             if llm is None:
                 raise ValueError("LLM must be provided for semantic reranking.")
@@ -63,8 +69,11 @@ class Reranker:
         raise ValueError(f"Unknown reranker type: {reranker}")
 
     def run_google(self, nodes: list[NodeWithScore], query: str, top_n: int = 10):
+        """Run google."""
         if self.client is None:
-            raise RuntimeError("Google reranking requires configured service-account credentials.")
+            raise RuntimeError(
+                "Google reranking requires configured service-account credentials."
+            )
         records = [
             discoveryengine.RankingRecord(id=str(index), content=node.text)
             for index, node in enumerate(nodes)
@@ -83,6 +92,7 @@ class Reranker:
         ]
 
     def run_cohere(self, nodes: list[NodeWithScore], query_bundle: QueryBundle):
+        """Run cohere."""
         import cohere
 
         api_key = os.getenv("COHERE_API_KEY")
@@ -99,7 +109,10 @@ class Reranker:
             for item in result.results
         ]
 
-    def run_sentence_transformer(self, nodes: list[NodeWithScore], query_bundle: QueryBundle):
+    def run_sentence_transformer(
+        self, nodes: list[NodeWithScore], query_bundle: QueryBundle
+    ):
+        """Run sentence transformer."""
         from sentence_transformers import CrossEncoder
 
         model = CrossEncoder("mixedbread-ai/mxbai-rerank-large-v1")
@@ -120,6 +133,7 @@ class Reranker:
         query_bundle: QueryBundle,
         llm: Model,
     ):
+        """Run semantic rerank."""
         if not nodes:
             return []
         docs = "\n".join(f"{i}: {node.text}" for i, node in enumerate(nodes))
@@ -131,11 +145,10 @@ class Reranker:
                 "Return each index at most once and do not invent indexes."
             ),
         )
-        result = agent.run_sync(
-            f"Query: {query_bundle.query_str}\nDocuments:\n{docs}"
-        )
+        result = agent.run_sync(f"Query: {query_bundle.query_str}\nDocuments:\n{docs}")
         indexes = [
-            index for index in result.data.indices
+            index
+            for index in result.data.indices
             if isinstance(index, int) and 0 <= index < len(nodes)
         ]
         indexes = list(dict.fromkeys(indexes))

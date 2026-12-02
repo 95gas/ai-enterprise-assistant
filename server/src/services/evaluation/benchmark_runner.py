@@ -14,6 +14,7 @@ It is called by:
 * The FastAPI ``/evaluate/run`` endpoint (on-demand).
 * The Temporal ``EvaluationWorkflow`` (scheduled / continuous).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -55,9 +56,12 @@ def _load_eval_config() -> Dict:
         raw = fh.read()
     # Simple env-var substitution for ${VAR:-default} patterns
     import re
+
     def _sub(m: re.Match) -> str:
+        """Substitute the configured values into a template."""
         var, _, default = m.group(1).partition(":-")
         return os.environ.get(var, default)
+
     raw = re.sub(r"\$\{([^}]+)\}", _sub, raw)
     return yaml.safe_load(raw) or {}
 
@@ -79,6 +83,7 @@ class BenchmarkRunner:
         storage: Optional[EvalStorage] = None,
         eval_config: Optional[Dict] = None,
     ) -> None:
+        """Initialize the BenchmarkRunner instance."""
         self._cfg = dict(eval_config or _load_eval_config())
         self._llm_config = LLMConfig.model_validate(self._cfg.get("model") or {})
         storage_cfg = self._cfg.get("storage", {})
@@ -94,6 +99,7 @@ class BenchmarkRunner:
     def _build_ragas_evaluator(
         self, model_name: str, metrics: Optional[Sequence[str]] = None
     ) -> RagasEvaluator:
+        """Build ragas evaluator."""
         ragas_cfg = self._cfg.get("ragas", {})
         all_metrics = ragas_cfg.get("metrics", ["faithfulness", "answer_relevancy"])
         requested = metrics or all_metrics
@@ -112,6 +118,7 @@ class BenchmarkRunner:
         )
 
     def _build_nemo_client(self) -> NemoEvaluatorClient:
+        """Build nemo client."""
         nemo_cfg = self._cfg.get("nemo_evaluator", {})
         return NemoEvaluatorClient(
             base_url=nemo_cfg.get("base_url"),
@@ -156,8 +163,7 @@ class BenchmarkRunner:
         dataset_name = request.dataset_name
 
         _log.info(
-            f"[Runner] Starting benchmark: dataset={dataset_name} "
-            f"model={model_name}"
+            f"[Runner] Starting benchmark: dataset={dataset_name} model={model_name}"
         )
 
         # 1. Load samples
@@ -186,7 +192,9 @@ class BenchmarkRunner:
 
         if nemo_cfg.get("enabled", True):
             nemo_client = self._build_nemo_client()
-            benchmarks = nemo_cfg.get("benchmarks", [{"name": "custom_qa", "task": "qa"}])
+            benchmarks = nemo_cfg.get(
+                "benchmarks", [{"name": "custom_qa", "task": "qa"}]
+            )
             for bench in benchmarks:
                 coros.append(
                     nemo_client.run_benchmark(
@@ -200,7 +208,9 @@ class BenchmarkRunner:
                 )
 
         # 3. Run concurrently
-        run_results: List[EvalRunResult] = await asyncio.gather(*coros, return_exceptions=False)
+        run_results: List[EvalRunResult] = await asyncio.gather(
+            *coros, return_exceptions=False
+        )
 
         # 4. Persist & assemble report
         threshold = float(self._cfg.get("regression_threshold", 0.05))
@@ -215,7 +225,9 @@ class BenchmarkRunner:
                     backend=str(run_result.backend),
                     status=EvalStatus.COMPLETED.value,
                 )
-                regressions = self._regression_check(run_result, threshold, previous[1:])
+                regressions = self._regression_check(
+                    run_result, threshold, previous[1:]
+                )
                 if regressions:
                     _log.warning(
                         f"[Runner] REGRESSION detected in {run_result.backend}: "

@@ -7,6 +7,7 @@ from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
 
+
 class VectorRAG(RAG):
     """
     A specialized implementation of the Retrieval-Augmented Generation (RAG) pipeline
@@ -23,7 +24,6 @@ class VectorRAG(RAG):
         self.embedding_dimensions = settings.embedder.embedding_dimensions
         super().__init__(db_manager=db_manager)
 
-
     def _initialize_managers(self) -> None:
         """
         Configures the vector manager and its associated storage context.
@@ -38,9 +38,13 @@ class VectorRAG(RAG):
             self.logger.info("Initializing vector manager...")
 
             # Create the vector store and its associated storage context
-            vector_store = self.db_manager.create_vector_store(embedding_dimensions=self.embedding_dimensions)
+            vector_store = self.db_manager.create_vector_store(
+                embedding_dimensions=self.embedding_dimensions
+            )
             self.knowledge_manager = VectorManager(vector_store)
 
             self.logger.success("Vector manager initialized successfully.")
         except Exception as e:
-            self.logger.error(f"Failed to initialize vector manager: {e}", exc_info=True)
+            self.logger.error(
+                f"Failed to initialize vector manager: {e}", exc_info=True
+            )

@@ -12,7 +12,11 @@ from pdf2image import convert_from_path
 from src.common.logging.logger import DebugLogger
 from src.common.document_processing.parser.table import TableHelper
 from src.common.document_processing.services.llm_service import LLMService
-from src.common.document_processing.utils.utils import delete_dir_content, write_md_file, convert_file_to_pdf
+from src.common.document_processing.utils.utils import (
+    delete_dir_content,
+    write_md_file,
+    convert_file_to_pdf,
+)
 from pydantic_ai.models import Model
 from xlsx2html import xlsx2html
 from xls2xlsx import XLS2XLSX
@@ -21,6 +25,7 @@ from src.services.md_maker.services.utils.language_detector import PdfLanguageDe
 from src.services.md_maker.services.parser.pdf import PDFHelper
 from src.services.md_maker.schemas.schemas import SlideDescription
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 STORAGE_PATH = settings.STORAGE_PATH
@@ -30,19 +35,23 @@ NUM_WORKERS = settings.system.num_workers
 class OfficeHelper:
     """Handles the different steps of the Office family doc (xlsx, docx, csv and xml) processing for conversion to markdown."""
 
-    def __init__(self,
-                 main_llm: Model,
-                 helper_llm: Model,
-                 lang_detector: PdfLanguageDetector,
-                 pdf_processor: PDFHelper,
-                 table_manager: TableHelper,
-                 llm_doc_service: LLMService,
-                 logger: Optional[DebugLogger] = None,
-                 max_retry: int = 5,
-                 ):
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+    def __init__(
+        self,
+        main_llm: Model,
+        helper_llm: Model,
+        lang_detector: PdfLanguageDetector,
+        pdf_processor: PDFHelper,
+        table_manager: TableHelper,
+        llm_doc_service: LLMService,
+        logger: Optional[DebugLogger] = None,
+        max_retry: int = 5,
+    ):
+        """Initialize the OfficeHelper instance."""
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing office helper...")
-        self.cache_dir =  STORAGE_PATH / "docs_tmp"
+        self.cache_dir = STORAGE_PATH / "docs_tmp"
         self.deployment_azure = os.environ.get("AZURE_OPENAI_CHAT_DEPLOYMENT_NAME")
         self.max_retry = max_retry
         self.counter = 0
@@ -69,9 +78,9 @@ class OfficeHelper:
 
     @DebugLogger.profile
     async def get_markdown_excel(
-            self,
-            full_path: str,
-            filename: str,
+        self,
+        full_path: str,
+        filename: str,
     ) -> List[dict]:
         """
         Convert an Excel file in Markdown format.
@@ -92,8 +101,14 @@ class OfficeHelper:
                 _filename = os.path.basename(filename) + ".xlsx"
                 full_path = cache_dir + "/" + _filename
                 x2x.to_xlsx(full_path)
-            sheets_dict = pd.read_excel(full_path, engine="openpyxl", sheet_name=None, index_col=0, header=None,
-                                        keep_default_na=False)
+            sheets_dict = pd.read_excel(
+                full_path,
+                engine="openpyxl",
+                sheet_name=None,
+                index_col=0,
+                header=None,
+                keep_default_na=False,
+            )
             results = []
             for _sheet_name, df in sheets_dict.items():
                 if df.empty:
@@ -106,23 +121,26 @@ class OfficeHelper:
                 df.to_excel(buf, header=False)
                 buf.seek(0)
 
-                _filename = cache_dir + f'/{sheet_name}.html'
+                _filename = cache_dir + f"/{sheet_name}.html"
                 _filename = sanitize_filepath(_filename)
                 xlsx2html(buf, _filename)
 
-                html = pd.read_html(_filename, index_col=0, header=0, keep_default_na=False)
+                html = pd.read_html(
+                    _filename, index_col=0, header=0, keep_default_na=False
+                )
 
-                if html: # skip empty sheets
+                if html:  # skip empty sheets
                     md = html[0].to_markdown(tablefmt="github")
                     md = self.table_manager.normalize_pandas_header(md, html[0])
 
                     results.append(
-                        {"page_content": md,
-                         "metadata":
-                             {"filename": filename,
-                              "page_number": sheet_name
-                              }
-                         }
+                        {
+                            "page_content": md,
+                            "metadata": {
+                                "filename": filename,
+                                "page_number": sheet_name,
+                            },
+                        }
                     )
             delete_dir_content(cache_dir)
             return results
@@ -132,12 +150,11 @@ class OfficeHelper:
             delete_dir_content(cache_dir)
             raise e
 
-
     @DebugLogger.profile
     async def get_markdown_csv(
-            self,
-            full_path: str,
-            filename: str,
+        self,
+        full_path: str,
+        filename: str,
     ) -> list[dict]:
         """
         Convert a csv file in Markdown format.
@@ -149,27 +166,18 @@ class OfficeHelper:
         self.logger.info(f"CSV processor started for '{filename}'")
 
         # detect delimiter
-        with open(full_path, 'r', encoding="utf8") as csvfile:
+        with open(full_path, "r", encoding="utf8") as csvfile:
             dialect = csv.Sniffer().sniff(csvfile.readline())
             sep = dialect.delimiter
 
-        df = pd.read_csv(full_path, sep=sep, on_bad_lines='skip')
-        df = df.replace('\n', '<br>', regex=True)
+        df = pd.read_csv(full_path, sep=sep, on_bad_lines="skip")
+        df = df.replace("\n", "<br>", regex=True)
         md = df.to_markdown(tablefmt="github", index=False)
-        return [
-            {"page_content": md,
-             "metadata":
-                 {"filename": filename}
-             }
-        ]
+        return [{"page_content": md, "metadata": {"filename": filename}}]
 
     @DebugLogger.profile
     async def get_markdown_word_office(
-            self,
-            full_path: str,
-            filename: str,
-            images: bool,
-            tables: bool
+        self, full_path: str, filename: str, images: bool, tables: bool
     ) -> List[dict]:
         """
         Convert a docx file in Markdown format.
@@ -189,27 +197,28 @@ class OfficeHelper:
             delete_dir_content(tmp_folder)
             raise FileNotFoundError("Cannot run 'soffice'")
         except Exception as e:
-            self.logger.error(f"Failed to use 'soffice' command: {str(e)}", exc_info=True)
+            self.logger.error(
+                f"Failed to use 'soffice' command: {str(e)}", exc_info=True
+            )
             delete_dir_content(tmp_folder)
             raise e
         try:
             _filename = filename.split(".")[0] + ".pdf"
             path_pdf = tmp_folder / _filename
-            return await self.pdf_processor.get_markdown_pdf(full_path=str(path_pdf),
-                                                       filename=filename,
-                                                       images=images,
-                                                       tables=tables)
+            return await self.pdf_processor.get_markdown_pdf(
+                full_path=str(path_pdf), filename=filename, images=images, tables=tables
+            )
         except Exception as e:
             self.logger.error(f"Failed to get markdown: {str(e)}", exc_info=True)
             delete_dir_content(tmp_folder)
             raise e
 
-
     @DebugLogger.profile
-    async def get_markdown_ppt(self,
-                         full_path: str,
-                         filename: str = "",
-                         ) -> List[dict]:
+    async def get_markdown_ppt(
+        self,
+        full_path: str,
+        filename: str = "",
+    ) -> List[dict]:
         """
         Convert a ppt file in Markdown format.
         :param full_path: path of the file
@@ -244,16 +253,21 @@ class OfficeHelper:
             self.logger.success("PDF file converted into images successfully.")
 
             # Describe slides
-            results = await self.slide_describer.describe_imgs_from_dir(cache_dir_img, self.main_llm, self.helper_llm)
+            results = await self.slide_describer.describe_imgs_from_dir(
+                cache_dir_img, self.main_llm, self.helper_llm
+            )
 
             out = [
-                {"page_content": result["text"],
-                 "metadata":
-                         {"filename": filename,
-                          "page_number": index + 1
-                          #"image_slide" :  result["image"]
-                          }
-                     } for index, result in enumerate(results) ]
+                {
+                    "page_content": result["text"],
+                    "metadata": {
+                        "filename": filename,
+                        "page_number": index + 1,
+                        # "image_slide" :  result["image"]
+                    },
+                }
+                for index, result in enumerate(results)
+            ]
 
             delete_dir_content(cache_dir)
             return out
@@ -263,12 +277,12 @@ class OfficeHelper:
             delete_dir_content(cache_dir)
             raise e
 
-
     @DebugLogger.profile
-    async def get_markdown_xml(self,
-                         full_path: str,
-                         filename: str = "",
-                         ) -> list[dict]:
+    async def get_markdown_xml(
+        self,
+        full_path: str,
+        filename: str = "",
+    ) -> list[dict]:
         """
         Convert a xml file in Markdown format.
         :param full_path: path of the file
@@ -277,21 +291,16 @@ class OfficeHelper:
         """
         self.logger.info(f"Xml processor started for '{filename}'")
         df = pd.read_xml(Path(full_path))
-        df = df.replace('\n', '<br>', regex=True)
+        df = df.replace("\n", "<br>", regex=True)
         md = df.to_markdown(tablefmt="github", index=False)
-        return [
-            {"page_content": md,
-             "metadata":
-                 {"filename": filename}
-             }
-        ]
-
+        return [{"page_content": md, "metadata": {"filename": filename}}]
 
     @DebugLogger.profile
-    async def get_markdown_text(self,
-                          full_path: str,
-                          filename: str = "",
-                          ) -> list[dict]:
+    async def get_markdown_text(
+        self,
+        full_path: str,
+        filename: str = "",
+    ) -> list[dict]:
         """
         Convert a text file to Markdown format.
         :param full_path: path of the file
@@ -301,23 +310,19 @@ class OfficeHelper:
         self.logger.info(f"Txt/md processor started for '{filename}'")
         with open(full_path, "r", encoding="utf8") as f:
             content = f.read()
-        return [
-            {"page_content": content,
-             "metadata":
-                 {"filename": filename}
-             }
-        ]
+        return [{"page_content": content, "metadata": {"filename": filename}}]
 
 
 class SlideDescriber:
-
     def __init__(self, llm_doc_service):
-        self.logger = DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+        """Initialize the SlideDescriber instance."""
+        self.logger = DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.llm_doc_service = llm_doc_service
         base_dir = os.path.dirname(os.path.abspath(__file__))
         prompt_path = os.path.join(base_dir, "..", "prompts")
-        self.prompt_manager = PromptManager(prompts_folder= prompt_path)
-
+        self.prompt_manager = PromptManager(prompts_folder=prompt_path)
 
     def config_log(self, user: Optional[str]):
         """
@@ -337,7 +342,9 @@ class SlideDescriber:
             return base64.b64encode(image_file.read()).decode("utf-8")
 
     @staticmethod
-    def _process_single_slide(img_filename, dir_path, prompt, llm_doc_service, main_llm, helper_llm):
+    def _process_single_slide(
+        img_filename, dir_path, prompt, llm_doc_service, main_llm, helper_llm
+    ):
         """
         Worker function to process a single slide image.
         """
@@ -350,16 +357,14 @@ class SlideDescriber:
             helper_llm=helper_llm,
             image_path=image_path,
             label="SLIDE_DESCRIPTION",
-            output_cls = SlideDescription
+            output_cls=SlideDescription,
         )
 
         return {"text": descr, "image": base64_image}
 
-    async def describe_imgs_from_dir(self,
-                               dir_path: str,
-                               main_llm: Model,
-                               helper_llm: Optional[Model] = None
-                               ) -> List[dict]:
+    async def describe_imgs_from_dir(
+        self, dir_path: str, main_llm: Model, helper_llm: Optional[Model] = None
+    ) -> List[dict]:
         """
         Describe all the images contained in a folder using multiprocessing.
         :param dir_path: The folder where the images are.
@@ -382,6 +387,8 @@ class SlideDescriber:
 
         with ThreadPool(processes=NUM_WORKERS) as pool:
             result_iterator = pool.starmap(self._process_single_slide, tasks)
-            results = list(tqdm.tqdm(result_iterator, total=len(imgs), desc="Describing slides..."))
+            results = list(
+                tqdm.tqdm(result_iterator, total=len(imgs), desc="Describing slides...")
+            )
 
         return results

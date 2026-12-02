@@ -8,21 +8,29 @@ from src.common.connectors.postgres.models import UserRecord
 from src.common.logging.logger import DebugLogger
 from src.schema.user import User, UserPermissions
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 
 class UserRepo:
     def __init__(self, db_manager: Optional[PostgresManager] = None):
+        """Initialize the UserRepo instance."""
         self.db_manager = db_manager or get_postgres_manager()
-        self.logger = DebugLogger(class_name=self.__class__.__name__, main_feature="DATABASE")
+        self.logger = DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DATABASE"
+        )
 
     def get(self, user_id: str) -> User:
+        """Return the requested value."""
         with self.db_manager.session() as session:
-            record = session.scalar(select(UserRecord).where(
-                or_(UserRecord.id == user_id, UserRecord.email == user_id)
-            ))
+            record = session.scalar(
+                select(UserRecord).where(
+                    or_(UserRecord.id == user_id, UserRecord.email == user_id)
+                )
+            )
             if record is None:
                 from src.services.authentication.errors import UserNotFoundError
+
                 raise UserNotFoundError(f"User {user_id} not found in the database.")
 
             defaults = settings.credentials.default_values
@@ -35,9 +43,13 @@ class UserRepo:
                 "domain": record.domain or "",
                 "permissions": record.permissions or {},
                 "last_login": datetime.now(timezone.utc).strftime(settings.DATE_FORMAT),
-                "tot_token_limit": record.tot_token_limit if record.tot_token_limit is not None else defaults.tot_token_limit,
-                "tot_limit_reset_period": record.tot_limit_reset_period or defaults.tot_limit_reset_period,
-                "expiring_date_trial": record.expiring_date_trial or defaults.expiring_date_trial,
+                "tot_token_limit": record.tot_token_limit
+                if record.tot_token_limit is not None
+                else defaults.tot_token_limit,
+                "tot_limit_reset_period": record.tot_limit_reset_period
+                or defaults.tot_limit_reset_period,
+                "expiring_date_trial": record.expiring_date_trial
+                or defaults.expiring_date_trial,
             }
         return User(
             id=data["id"],
@@ -54,10 +66,13 @@ class UserRepo:
         )
 
     def save(self, user: User) -> None:
+        """Save the requested value."""
         with self.db_manager.session() as session:
-            record = session.scalar(select(UserRecord).where(
-                or_(UserRecord.id == user.id, UserRecord.email == user.email)
-            ))
+            record = session.scalar(
+                select(UserRecord).where(
+                    or_(UserRecord.id == user.id, UserRecord.email == user.email)
+                )
+            )
             if record is None:
                 record = UserRecord(id=user.id, email=user.email)
                 session.add(record)
@@ -74,13 +89,17 @@ class UserRepo:
             record.expiring_date_trial = user.expiring_date_trial
 
     def delete(self, user_id: str) -> None:
+        """Delete the requested value."""
         with self.db_manager.session() as session:
-            record = session.scalar(select(UserRecord).where(
-                or_(UserRecord.id == user_id, UserRecord.email == user_id)
-            ))
+            record = session.scalar(
+                select(UserRecord).where(
+                    or_(UserRecord.id == user_id, UserRecord.email == user_id)
+                )
+            )
             if record is not None:
                 session.delete(record)
                 self.logger.warning(f"User {user_id} deleted from PostgreSQL.")
 
     def config_log(self, user: Optional[str]) -> None:
+        """Set the logging context for a user operation."""
         self.logger.set_user(user)

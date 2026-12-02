@@ -15,6 +15,7 @@ GET  /evaluate/health        Liveness check.
 The service uses background tasks for async runs so the caller gets a
 run_id immediately and can poll ``GET /evaluate/results/{id}``.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -70,9 +71,8 @@ _runner = BenchmarkRunner()
 # Background task helpers
 # ---------------------------------------------------------------------------
 
-async def _run_in_background(
-    request: TriggerEvalRequest, report_id: str
-) -> None:
+
+async def _run_in_background(request: TriggerEvalRequest, report_id: str) -> None:
     """Execute a full benchmark run as a background task."""
     try:
         await _runner.run(request=request, report_id=report_id)
@@ -119,6 +119,7 @@ async def _run_nemo_only(request: TriggerEvalRequest) -> List[EvalRunResult]:
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
 
 @app.get("/evaluate/health", tags=["Evaluation"])
 async def health() -> dict:
@@ -167,7 +168,9 @@ async def trigger_ragas(
     result = await _run_ragas_only(request)
     return EvalRunSummary(
         run_id=result.run_id,
-        backend=result.backend if isinstance(result.backend, str) else result.backend.value,
+        backend=result.backend
+        if isinstance(result.backend, str)
+        else result.backend.value,
         dataset_name=result.dataset_name,
         model_name=result.model_name,
         status=result.status if isinstance(result.status, str) else result.status.value,
@@ -243,7 +246,11 @@ async def trigger_full_benchmark(
         return {"report_id": report_id, "status": "pending"}
 
     report = await _runner.run(request=request, report_id=report_id)
-    return {"report_id": report.report_id, "status": "completed", "summary": report.summary}
+    return {
+        "report_id": report.report_id,
+        "status": "completed",
+        "summary": report.summary,
+    }
 
 
 @app.get(
@@ -254,8 +261,12 @@ async def trigger_full_benchmark(
 )
 async def list_results(
     limit: int = Query(50, ge=1, le=200),
-    backend: Optional[str] = Query(None, description="Filter by backend: ragas | nemo_evaluator"),
-    status: Optional[str] = Query(None, description="Filter by status: pending | running | completed | failed"),
+    backend: Optional[str] = Query(
+        None, description="Filter by backend: ragas | nemo_evaluator"
+    ),
+    status: Optional[str] = Query(
+        None, description="Filter by status: pending | running | completed | failed"
+    ),
 ) -> List[EvalRunSummary]:
     """Return a paginated list of recent evaluation runs."""
     runs = await _runner.list_runs(limit=limit, backend=backend, status=status)

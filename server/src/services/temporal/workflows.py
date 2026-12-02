@@ -17,6 +17,7 @@ DEFAULT_RETRY_POLICY = RetryPolicy(
     maximum_attempts=3,
 )
 
+
 @workflow.defn(name="document-ingestion-workflow")
 class DocumentIngestionWorkflow:
     """
@@ -28,6 +29,7 @@ class DocumentIngestionWorkflow:
 
     @workflow.run
     async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Run the requested value."""
         user = payload.get("user", "system")
         socket_id = payload.get("socket_id")
         docs_to_process = payload.get("docs_to_process", [])
@@ -121,6 +123,7 @@ class DocumentBatchDeleteWorkflow:
 
     @workflow.run
     async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Run the requested value."""
         user = payload.get("user", "system")
         docs_to_delete = payload.get("docs_to_delete", [])
 
@@ -141,6 +144,7 @@ class DocumentExtractionWorkflow:
 
     @workflow.run
     async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Run the requested value."""
         user = payload.get("user", "system")
         mode = payload.get("mode", "full")
         docs_to_process = payload.get("docs_to_process", [])
@@ -174,6 +178,7 @@ class EvaluationWorkflow:
 
     @workflow.run
     async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Run the requested value."""
         return await workflow.execute_activity(
             "run_evaluation_activity",
             {

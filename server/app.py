@@ -18,19 +18,22 @@ from src.common.realtime import _redis_url
 from src.services.chat.temporal import TemporalAgentLoopClient, temporal_enabled
 from src.services.rag.orchestrator import get_main_agent
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 ORIGINS = settings.system.allowed_origins
 PORT = settings.system.port
 
+
 def disable_external_loggers():
     """Disabling third libs loggers"""
-    warnings_lst = ["elastic_transport.transport", # Elasticsearch logger
-                    "neo4j.notifications", # Neo4j logger
-                    "uvicorn.error" # Uvicorn logger
-                    "werkzeug", # SocketIO logger
-                    "httpx" # Uvicorn logger
-                    ]
+    warnings_lst = [
+        "elastic_transport.transport",  # Elasticsearch logger
+        "neo4j.notifications",  # Neo4j logger
+        "uvicorn.error"  # Uvicorn logger
+        "werkzeug",  # SocketIO logger
+        "httpx",  # Uvicorn logger
+    ]
     for w in warnings_lst:
         logging.getLogger(w).disabled = True
     warnings.filterwarnings("ignore")
@@ -38,14 +41,17 @@ def disable_external_loggers():
 
 # --- Define Filters and Global Variables ---
 
+
 # Filter out healthcheck and metrics noise
 class HealthCheckFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
+        """Decide whether the record should pass the filter."""
         return "/healthcheck" not in record.getMessage()
 
 
 class MetricsCheckFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
+        """Decide whether the record should pass the filter."""
         return "/metrics" not in record.getMessage()
 
 
@@ -60,6 +66,7 @@ logger = DebugLogger(user="system", class_name="app", main_feature="SYSTEM")
 disable_external_loggers()
 
 # --- Application Factory Function ---
+
 
 def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None):
     """
@@ -85,18 +92,20 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     app.main_agent = main_agent
 
     app.config.update(
-        PERMANENT_SESSION_LIFETIME=timedelta(hours=24), # Absolute lifetime of the session cookie
-        SESSION_REFRESH_EACH_REQUEST=True, # This enforces an sliding timeout (on every request) instead of a absolute one
+        PERMANENT_SESSION_LIFETIME=timedelta(
+            hours=24
+        ),  # Absolute lifetime of the session cookie
+        SESSION_REFRESH_EACH_REQUEST=True,  # This enforces an sliding timeout (on every request) instead of a absolute one
     )
 
     # Initialize Flask-Login
     login_manager.init_app(app)
-    
+
     app.config.update(
         REMEMBER_COOKIE_DURATION=timedelta(hours=24),
         REMEMBER_COOKIE_REFRESH_EACH_REQUEST=False,  # keep it absolute
     )
-    
+
     # Set CORS
     CORS(app, origins=ORIGINS, methods=["GET", "POST", "OPTIONS", "PATCH", "DELETE"])
     socketio.init_app(app, cors_allowed_origins=ORIGINS, message_queue=_redis_url())
@@ -107,20 +116,24 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     async def http_error_handler(e):
         """Return JSON instead of HTML for HTTP errors."""
         response = e.get_response()
-        response.data = json.dumps({
-            "code": e.code,
-            "name": e.name,
-            "description": e.description,
-        })
+        response.data = json.dumps(
+            {
+                "code": e.code,
+                "name": e.name,
+                "description": e.description,
+            }
+        )
         response.content_type = "application/json"
         return response
 
     @app.errorhandler(500)
     async def internal_server_error(e):
+        """Return the response for an internal server error."""
         return {"error": {"code": 500, "message": "Internal server error."}}, 500
 
     @login_manager.unauthorized_handler
     def unauthorized_handler():
+        """Return the response for an unauthorized request."""
         return {"message": "Unauthorized request"}, 401
 
     # --- Routes ---
@@ -130,15 +143,18 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
 
     @app.route("/healthcheck", methods=["GET"])
     def healthcheck():
+        """Return the application health status."""
         return {"healthcheck": "HEALTHCHECK STATUS: EVERYTHING OK!"}
 
     # --- SocketIO Handlers ---
-    @socketio.on('connect')
+    @socketio.on("connect")
     def on_connect():
+        """Log a new Socket.IO client connection."""
         logger.info(f"New socket connection established with id {request.sid}")
 
     @socketio.on_error()
     def error_handler(e):
+        """Convert an application exception into an error response."""
         logger.error(f"Socket connection failed due to {request.event['message']}")
 
     return app

@@ -16,20 +16,26 @@ from src.common.document_processing.schemas.schemas import ImageDescription
 
 
 class LLMService:
-
-    def __init__(self,
-                 logger: Optional[DebugLogger] = None,
-                 db_manager: Optional[PostgresManager] = None):
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DOC")
+    def __init__(
+        self,
+        logger: Optional[DebugLogger] = None,
+        db_manager: Optional[PostgresManager] = None,
+    ):
+        """Initialize the LLMService instance."""
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="DOC"
+        )
         self.logger.info("Initializing LLMDocService...")
         self.token_repo = TokenRepo(db_manager=db_manager)
         self.logger.success("LLMDocService ready.")
 
     def config_log(self, user: str):
+        """Set the logging context for an LLM operation."""
         self.logger.set_user(user)
         self.token_repo.logger.set_user(user)
 
     def image_to_base64(self, image: PIL.Image.Image, ext: str):
+        """Encode image data as a Base64 string."""
         if image.mode == "RGBA":
             image = image.convert("RGB")
         image_bytes = BytesIO()
@@ -37,28 +43,32 @@ class LLMService:
         return base64.b64encode(image_bytes.getvalue()).decode("utf-8")
 
     def prepare_images(
-            self, images: Union[Image.Image, List[Image.Image]], client: Model
+        self, images: Union[Image.Image, List[Image.Image]], client: Model
     ) -> List[ImageBlock]:
+        """Prepare images."""
         if isinstance(images, Image.Image):
             images = [images]
-        return [ImageBlock(image=self.image_to_base64(image=img, ext="webp"), detail="high") for img in images]
+        return [
+            ImageBlock(image=self.image_to_base64(image=img, ext="webp"), detail="high")
+            for img in images
+        ]
 
     # -------------------------------------------------------------------------
     # ASYNC METHODS
     # -------------------------------------------------------------------------
 
     async def arun(
-            self,
-            prompt: str,
-            client: Model,
-            image: Union[PIL.Image.Image, List[PIL.Image.Image], None] = None,
-            text: str = "",
-            max_retries: int = 5,
-            structured: bool = False,
-            output_cls: BaseModel = None,
-            label: str = None,
-            helper_llm: Optional[Model] = None,
-            system_prompt: Optional[str] = None,
+        self,
+        prompt: str,
+        client: Model,
+        image: Union[PIL.Image.Image, List[PIL.Image.Image], None] = None,
+        text: str = "",
+        max_retries: int = 5,
+        structured: bool = False,
+        output_cls: BaseModel = None,
+        label: str = None,
+        helper_llm: Optional[Model] = None,
+        system_prompt: Optional[str] = None,
     ) -> Union[str, BaseModel]:
         """
         Main method to run a query against an LLM asynchronously, with support for retries,
@@ -87,7 +97,7 @@ class LLMService:
             helper_llm=helper_llm,
             user=self.logger.user,
             logger=self.logger,
-            max_retry=max_retries
+            max_retry=max_retries,
         )
 
         generator = llm_manager._aexecute_llm_call(
@@ -95,7 +105,7 @@ class LLMService:
             prompt=None if system_prompt is not None else prompt,
             streaming=False,
             output_model=output_cls if structured else None,
-            label=label
+            label=label,
         )
 
         final_result = None
@@ -104,16 +114,17 @@ class LLMService:
 
         return final_result
 
-    async def adescr_img(self,
-                        prompt: str,
-                        main_llm: Model,
-                        helper_llm: Optional[Model] = None,
-                        image_path: Optional[str] = None,
-                        image_pil: Optional[PIL.Image.Image] = None,
-                        max_retries: int = 10,
-                        output_cls: Type[BaseModel] = ImageDescription,
-                        label: str = "IMAGE_DESCRIPTION"
-                        ) -> str:
+    async def adescr_img(
+        self,
+        prompt: str,
+        main_llm: Model,
+        helper_llm: Optional[Model] = None,
+        image_path: Optional[str] = None,
+        image_pil: Optional[PIL.Image.Image] = None,
+        max_retries: int = 10,
+        output_cls: Type[BaseModel] = ImageDescription,
+        label: str = "IMAGE_DESCRIPTION",
+    ) -> str:
         """
         Query the llm asynchronously to describe the input image.
         :param image_path: The path of the image.
@@ -129,15 +140,16 @@ class LLMService:
         else:
             pil_image = image_pil
 
-        result = await self.arun(prompt=prompt,
-                                client=main_llm,
-                                helper_llm=helper_llm,
-                                image=pil_image,
-                                max_retries=max_retries,
-                                label=label,
-                                structured=True,
-                                output_cls=output_cls,
-                                )
+        result = await self.arun(
+            prompt=prompt,
+            client=main_llm,
+            helper_llm=helper_llm,
+            image=pil_image,
+            max_retries=max_retries,
+            label=label,
+            structured=True,
+            output_cls=output_cls,
+        )
 
         # Unpack the Pydantic model and return a string
         if isinstance(result, BaseModel):
@@ -151,16 +163,17 @@ class LLMService:
     # -------------------------------------------------------------------------
     # we used it for running the multithreading for describing the images
 
-    def run(self,
-            prompt: str,
-            client: Model,
-            image: Union[PIL.Image.Image, List[PIL.Image.Image], None] = None,
-            text: str = "",
-            max_retries: int = 5,
-            structured: bool = False,
-            output_cls: BaseModel = None,
-            label: str = None,
-            helper_llm: Optional[Model] = None,
+    def run(
+        self,
+        prompt: str,
+        client: Model,
+        image: Union[PIL.Image.Image, List[PIL.Image.Image], None] = None,
+        text: str = "",
+        max_retries: int = 5,
+        structured: bool = False,
+        output_cls: BaseModel = None,
+        label: str = None,
+        helper_llm: Optional[Model] = None,
     ) -> Union[str, BaseModel]:
         """
         Main method to run a query against an LLM synchronously, with support for retries,
@@ -182,7 +195,7 @@ class LLMService:
             helper_llm=helper_llm,
             user=self.logger.user,
             logger=self.logger,
-            max_retry=max_retries
+            max_retry=max_retries,
         )
 
         generator = llm_manager._execute_llm_call(
@@ -190,7 +203,7 @@ class LLMService:
             prompt=prompt,
             streaming=False,
             output_model=output_cls if structured else None,
-            label=label
+            label=label,
         )
 
         final_result = None
@@ -199,16 +212,17 @@ class LLMService:
 
         return final_result
 
-    def descr_img(self,
-                        prompt: str,
-                        main_llm: Model,
-                        helper_llm: Optional[Model] = None,
-                        image_path: Optional[str] = None,
-                        image_pil: Optional[PIL.Image.Image] = None,
-                        max_retries: int = 10,
-                        output_cls: Type[BaseModel] = ImageDescription,
-                        label: str = "IMAGE_DESCRIPTION"
-                        ) -> str:
+    def descr_img(
+        self,
+        prompt: str,
+        main_llm: Model,
+        helper_llm: Optional[Model] = None,
+        image_path: Optional[str] = None,
+        image_pil: Optional[PIL.Image.Image] = None,
+        max_retries: int = 10,
+        output_cls: Type[BaseModel] = ImageDescription,
+        label: str = "IMAGE_DESCRIPTION",
+    ) -> str:
         """
         Query the llm synchronously to describe the input image.
         :param image_path: The path of the image.
@@ -224,15 +238,16 @@ class LLMService:
         else:
             pil_image = image_pil
 
-        result = self.run(prompt=prompt,
-                                client=main_llm,
-                                helper_llm=helper_llm,
-                                image=pil_image,
-                                max_retries=max_retries,
-                                label=label,
-                                structured=True,
-                                output_cls=output_cls,
-                                )
+        result = self.run(
+            prompt=prompt,
+            client=main_llm,
+            helper_llm=helper_llm,
+            image=pil_image,
+            max_retries=max_retries,
+            label=label,
+            structured=True,
+            output_cls=output_cls,
+        )
 
         # Unpack the Pydantic model and return a string
         if isinstance(result, BaseModel):

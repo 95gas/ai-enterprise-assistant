@@ -10,9 +10,10 @@ class MemoryValidator:
     Validates that sufficient memory is available for processing.
     Rejects requests if memory is below the configured minimum threshold.
     """
-    def __init__(self, logger:Optional[DebugLogger]=None):
-        self.logger = logger or DebugLogger()
 
+    def __init__(self, logger: Optional[DebugLogger] = None):
+        """Initialize the MemoryValidator instance."""
+        self.logger = logger or DebugLogger()
 
     def check_free_memory(self) -> None:
         """
@@ -32,8 +33,9 @@ class MemoryValidator:
         if available_memory <= MemoryValidator._mb_to_bytes(memory_free_minimum):
             MemoryValidator._reject_request_due_to_low_memory(memory_free_minimum)
         else:
-            self.logger.info("Memory validation passed. Sufficient free memory available.")
-
+            self.logger.info(
+                "Memory validation passed. Sufficient free memory available."
+            )
 
     @staticmethod
     def _get_available_memory(self) -> int:
@@ -43,7 +45,6 @@ class MemoryValidator:
         :return: Available memory in bytes.
         """
         return psutil.virtual_memory().available
-
 
     def _get_memory_free_minimum_mb(self) -> int:
         """
@@ -59,7 +60,6 @@ class MemoryValidator:
                 "Invalid value for UNSTRUCTURED_MEMORY_FREE_MINIMUM_MB. Using default value of 1048 MB."
             )
             return 1048
-        
 
     @staticmethod
     def _mb_to_bytes(mb: int) -> int:
@@ -70,7 +70,6 @@ class MemoryValidator:
         :return: Memory in bytes.
         """
         return mb * 1024 * 1024
-    
 
     @staticmethod
     def _bytes_to_mb(bytes_value: int) -> int:
@@ -81,7 +80,6 @@ class MemoryValidator:
         :return: Memory in megabytes.
         """
         return bytes_value // (1024 * 1024)
-    
 
     def _reject_request_due_to_low_memory(self, memory_free_minimum: int) -> None:
         """
@@ -90,5 +88,7 @@ class MemoryValidator:
         :param memory_free_minimum: The minimum required free memory in MB.
         :raises: HTTP 503 error.
         """
-        self.logger.warning(f"Rejecting request: free memory below {memory_free_minimum} MB threshold.")
+        self.logger.warning(
+            f"Rejecting request: free memory below {memory_free_minimum} MB threshold."
+        )
         abort(503, description="Server is under heavy load. Please try again later.")

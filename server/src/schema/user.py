@@ -1,7 +1,7 @@
 import json
 from dataclasses import dataclass, asdict
 from typing import List
-from pydantic import BaseModel 
+from pydantic import BaseModel
 
 
 class UserPermissions(BaseModel):
@@ -15,6 +15,7 @@ class User:
     """
     Class to represent a logged-in user.
     """
+
     id: str
     password: str
     email: str
@@ -29,17 +30,21 @@ class User:
 
     @property
     def is_authenticated(self) -> bool:
+        """Return whether authenticated."""
         return True
 
     @property
     def is_active(self) -> bool:
+        """Return whether active."""
         return True
 
     @property
     def is_anonymous(self) -> bool:
+        """Return whether anonymous."""
         return False
 
     def get_id(self) -> str:
+        """Return id."""
         return str(self.id)
 
     def to_json(self) -> str:

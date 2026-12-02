@@ -38,7 +38,10 @@ from pydantic import BaseModel, Field
 # Project imports
 # ---------------------------------------------------------------------------
 from src.common.logging.logger import DebugLogger
-from src.common.privacy.pii_redactor import get_default_redactor, redact_document_sources
+from src.common.privacy.pii_redactor import (
+    get_default_redactor,
+    redact_document_sources,
+)
 from src.common.privacy.nemo_guardrails import NemoGuardrailsService, GuardrailViolation
 from src.common.telemetry import configure_fastapi_metrics
 from src.common.models.manager import ModelManager
@@ -47,7 +50,11 @@ from src.common.connectors.postgres.feedback import FeedbackRepo
 from src.common.connectors.postgres.token import TokenRepo
 from src.common.connectors.postgres.user import UserRepo
 from src.services.rag.orchestrator import get_main_agent
-from src.services.chat.hitl import HITLApprovalRequired, HITLRejectedError, default_hitl_gate
+from src.services.chat.hitl import (
+    HITLApprovalRequired,
+    HITLRejectedError,
+    default_hitl_gate,
+)
 from src.services.chat.code_sandbox import validate_workspace_files
 from src.services.chat.attachments import decode_chat_attachments
 from src.services.chat.schema import AgentProgress, Response
@@ -73,6 +80,8 @@ logger = DebugLogger(user="system", class_name="chat-service", main_feature="SYS
 main_agent = None
 pii_redactor = None
 nemo_guardrails = None
+
+
 # ---------------------------------------------------------------------------
 # Pydantic request / response schemas
 # ---------------------------------------------------------------------------
@@ -98,8 +107,15 @@ class ChatInvokeRequest(BaseModel):
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"] = "en"
     workflow: Literal[
-        "ExampleQuestions", "FocusMode", "UserSupport", "QA",
-        "Report", "AllForOne", "General", "DeepResearch", "AdminAssistant",
+        "ExampleQuestions",
+        "FocusMode",
+        "UserSupport",
+        "QA",
+        "Report",
+        "AllForOne",
+        "General",
+        "DeepResearch",
+        "AdminAssistant",
     ]
     user_question: str
     internal_knowledge: bool = False
@@ -117,6 +133,7 @@ class ChatInvokeRequest(BaseModel):
 # ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Initialize and clean up chat service resources."""
     global main_agent, pii_redactor, nemo_guardrails
     logger.info("Chat Service starting – initializing core components...")
     main_agent = get_main_agent()
@@ -155,11 +172,13 @@ configure_fastapi_metrics(app, "chat-service")
 # ---------------------------------------------------------------------------
 @app.get("/healthcheck")
 async def healthcheck():
+    """Return the application health status."""
     return {"healthcheck": "CHAT SERVICE OK"}
 
 
 @app.get("/")
 async def root():
+    """Return service information for the root endpoint."""
     return {"service": "chat-microservice", "status": "running"}
 
 
@@ -168,6 +187,7 @@ async def root():
 # ---------------------------------------------------------------------------
 @app.post("/login")
 async def login(body: LoginRequest):
+    """Authenticate a user and create a session."""
     auth_service_url = os.getenv("AUTH_SERVICE_URL", "http://localhost:8003")
     try:
         async with httpx.AsyncClient(timeout=10) as client:
@@ -183,16 +203,20 @@ async def login(body: LoginRequest):
         raise
     except httpx.HTTPError as exc:
         logger.error(f"Authentication service request failed: {exc}")
-        raise HTTPException(status_code=503, detail="Authentication service unavailable.") from exc
+        raise HTTPException(
+            status_code=503, detail="Authentication service unavailable."
+        ) from exc
 
 
 @app.get("/login")
 async def get_logged_in(user=Depends(require_user)):
+    """Return logged in."""
     return user.to_json()
 
 
 @app.post("/logout")
 async def logout(user=Depends(require_user)):
+    """End the current user session."""
     logger.info(f"User {user.email} logged out.")
     return JSONResponse(status_code=204, content=None)
 
@@ -202,6 +226,7 @@ async def logout(user=Depends(require_user)):
 # ---------------------------------------------------------------------------
 @app.get("/general/v0/user_token")
 async def get_user_tokens(user=Depends(require_user)):
+    """Return user tokens."""
     try:
         db_manager = main_agent.get_postgres_connection()
         token_manager = TokenRepo(db_manager=db_manager)
@@ -215,11 +240,14 @@ async def get_user_tokens(user=Depends(require_user)):
 # ---------------------------------------------------------------------------
 @app.get("/general/v0/chats")
 async def list_chats(user=Depends(require_user)):
+    """Return the current user chat list."""
     try:
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
         conversations = chat_repo.get_all(user_email=user.email)
-        chats = [{"name": c["_source"]["chat_name"], "id": c["_id"]} for c in conversations]
+        chats = [
+            {"name": c["_source"]["chat_name"], "id": c["_id"]} for c in conversations
+        ]
         return chats
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -227,6 +255,7 @@ async def list_chats(user=Depends(require_user)):
 
 @app.post("/general/v0/chats")
 async def create_chat(body: ChatCreateRequest, user=Depends(require_user)):
+    """Create chat."""
     try:
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
@@ -249,6 +278,7 @@ async def create_chat(body: ChatCreateRequest, user=Depends(require_user)):
 
 @app.get("/general/v0/chats/{chat_id}")
 async def get_chat(chat_id: str, user=Depends(require_user)):
+    """Return chat."""
     try:
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
@@ -259,9 +289,12 @@ async def get_chat(chat_id: str, user=Depends(require_user)):
 
 @app.patch("/general/v0/chats/{chat_id}")
 async def save_chat(chat_id: str, body: ChatSaveRequest, user=Depends(require_user)):
+    """Save chat."""
     try:
         if body.conversation is None and body.chat_name is None:
-            raise HTTPException(status_code=400, detail="Provide a conversation or chat_name to update.")
+            raise HTTPException(
+                status_code=400, detail="Provide a conversation or chat_name to update."
+            )
         if body.chat_name is not None and not body.chat_name.strip():
             raise HTTPException(status_code=400, detail="Chat name cannot be empty.")
 
@@ -284,6 +317,7 @@ async def save_chat(chat_id: str, body: ChatSaveRequest, user=Depends(require_us
 
 @app.delete("/general/v0/chats/{chat_id}")
 async def delete_chat(chat_id: str, user=Depends(require_user)):
+    """Delete chat."""
     try:
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
@@ -301,7 +335,10 @@ async def delete_chat(chat_id: str, user=Depends(require_user)):
 # Feedback
 # ---------------------------------------------------------------------------
 @app.post("/general/v0/chats/{chat_id}/feedback")
-async def submit_feedback(chat_id: str, body: FeedbackRequest, user=Depends(require_user)):
+async def submit_feedback(
+    chat_id: str, body: FeedbackRequest, user=Depends(require_user)
+):
+    """Save feedback for a chat."""
     try:
         db_manager = main_agent.get_postgres_connection()
         feedback_repo = FeedbackRepo(db_manager=db_manager)
@@ -317,7 +354,9 @@ async def submit_feedback(chat_id: str, body: FeedbackRequest, user=Depends(requ
 # Chat Invocation (main endpoint)
 # ---------------------------------------------------------------------------
 @app.post("/general/v0/chats/{chat_id}/invoke")
-async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(require_user)):
+async def invoke_chat(
+    chat_id: str, body: ChatInvokeRequest, user=Depends(require_user)
+):
     """Invoke the LLM agent pipeline and return the final response."""
     try:
         if not body.user_question:
@@ -368,7 +407,7 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
         # Chat history
         messages = conversation.get("messages", [])
         if body.checkpoint:
-            messages = messages[:body.checkpoint]
+            messages = messages[: body.checkpoint]
         chat_manager.initialize_chat(chat_history=messages)
         chat_history = chat_manager.get_chat_history()
         chat_history.append(user_message)
@@ -388,8 +427,12 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
                 role="assistant",
                 content=body.assistant_answer["content"],
                 additional_kwargs={"sources": body.assistant_answer["sources"]},
-            ) if body.assistant_answer else None,
-            "generate_chat_name": not body.chat_name or body.chat_name.strip().casefold() == "conversation title generation request",
+            )
+            if body.assistant_answer
+            else None,
+            "generate_chat_name": not body.chat_name
+            or body.chat_name.strip().casefold()
+            == "conversation title generation request",
             "chat_name_source": chat_name_source,
             "provided_sources": [],
             "approval_id": body.approval_id,
@@ -425,7 +468,9 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
             if hasattr(final_resp, "model_dump"):
                 final_resp = final_resp.model_dump()
             final_resp = redact_document_sources(final_resp, pii_redactor)
-            if isinstance(final_resp, dict) and isinstance(final_resp.get("answer"), str):
+            if isinstance(final_resp, dict) and isinstance(
+                final_resp.get("answer"), str
+            ):
                 answer = await nemo_guardrails.check_output(
                     body.user_question, final_resp["answer"]
                 )
@@ -437,7 +482,9 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
             final_response = final_resp
 
         if final_response is None:
-            raise HTTPException(status_code=500, detail="Stream ended without a final response.")
+            raise HTTPException(
+                status_code=500, detail="Stream ended without a final response."
+            )
 
         return final_response
 
@@ -468,7 +515,10 @@ async def invoke_chat(chat_id: str, body: ChatInvokeRequest, user=Depends(requir
 
 
 @app.get("/hitl/pending")
-async def list_pending_hitl(chat_id: Optional[str] = None, current_user=Depends(require_user)):
+async def list_pending_hitl(
+    chat_id: Optional[str] = None, current_user=Depends(require_user)
+):
+    """Return pending human-approval requests."""
     decision = await default_opa_enforcer.check_permission(current_user, "chat:read")
     if not decision.allowed:
         raise HTTPException(status_code=403, detail=decision.reason)
@@ -478,6 +528,7 @@ async def list_pending_hitl(chat_id: Optional[str] = None, current_user=Depends(
 
 @app.post("/hitl/{approval_id}/approve")
 async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
+    """Approve a pending human-approval request."""
     req = default_hitl_gate.get_request(approval_id)
     if req is None:
         raise HTTPException(status_code=404, detail="HITL approval request not found.")
@@ -493,7 +544,10 @@ async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
 
 
 @app.post("/hitl/{approval_id}/reject")
-async def reject_hitl(approval_id: str, reason: Optional[str] = None, current_user=Depends(require_user)):
+async def reject_hitl(
+    approval_id: str, reason: Optional[str] = None, current_user=Depends(require_user)
+):
+    """Reject a pending human-approval request."""
     req = default_hitl_gate.get_request(approval_id)
     if req is None:
         raise HTTPException(status_code=404, detail="HITL approval request not found.")
@@ -504,7 +558,9 @@ async def reject_hitl(approval_id: str, reason: Optional[str] = None, current_us
     )
     if not decision.allowed:
         raise HTTPException(status_code=403, detail=decision.reason)
-    updated = default_hitl_gate.reject(approval_id, decided_by=current_user.email, reason=reason)
+    updated = default_hitl_gate.reject(
+        approval_id, decided_by=current_user.email, reason=reason
+    )
     return updated.model_dump()
 
 
@@ -512,7 +568,9 @@ def _validate_user_access(current_user, user_repo: UserRepo, token_manager: Toke
     """Check trial status and token limits."""
     user_info = user_repo.get(current_user.id)
 
-    expiration_date = datetime.strptime(user_info.expiring_date_trial, DATE_FORMAT).date()
+    expiration_date = datetime.strptime(
+        user_info.expiring_date_trial, DATE_FORMAT
+    ).date()
     if expiration_date < date.today():
         raise PermissionError("Your trial period has expired!")
 

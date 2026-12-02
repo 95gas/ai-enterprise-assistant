@@ -2,6 +2,7 @@ from pathlib import Path
 
 
 def test_document_and_api_services_are_packages_under_services():
+    """Test that document and api services are packages under services."""
     services_dir = Path(__file__).parents[1] / "src" / "services"
     common_dir = Path(__file__).parents[1] / "src" / "common"
     assert (services_dir / "chat" / "app.py").is_file()

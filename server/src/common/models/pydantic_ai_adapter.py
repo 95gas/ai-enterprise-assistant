@@ -19,6 +19,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIModel
 
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 
@@ -34,12 +35,14 @@ class OpenRouterPydanticAIModel(OpenAIModel):
         default_headers: Optional[dict[str, str]] = None,
         **kwargs: Any,
     ) -> None:
+        """Initialize the OpenRouterPydanticAIModel instance."""
         super().__init__(model_name, **kwargs)
         object.__setattr__(self, "default_headers", default_headers)
 
     async def _completions_create(
         self, messages, stream, model_settings, model_request_parameters
     ):
+        """Create a completion through the wrapped provider client."""
         tools = self._get_tools(model_request_parameters)
         tool_choice = (
             None
@@ -58,7 +61,9 @@ class OpenRouterPydanticAIModel(OpenAIModel):
                 model=self.model_name,
                 messages=openai_messages,
                 n=1,
-                parallel_tool_calls=model_settings.get("parallel_tool_calls", NOT_GIVEN),
+                parallel_tool_calls=model_settings.get(
+                    "parallel_tool_calls", NOT_GIVEN
+                ),
                 tools=tools or NOT_GIVEN,
                 tool_choice=tool_choice or NOT_GIVEN,
                 stream=stream,
@@ -128,7 +133,7 @@ def build_pydantic_ai_model(
 
     provider_prefix = f"{resolved_provider}:"
     if resolved_name.lower().startswith(provider_prefix):
-        resolved_name = resolved_name[len(provider_prefix):]
+        resolved_name = resolved_name[len(provider_prefix) :]
 
     if resolved_provider == "openrouter":
         api_key = (
@@ -159,11 +164,19 @@ def build_pydantic_ai_model(
 
         azure_cfg = settings.models_secrets.azure
         client = AsyncAzureOpenAI(
-            api_key=getattr(llm, "api_key", None) or azure_cfg.llm_api_key or os.getenv("AZURE_OPENAI_API_KEY", ""),
-            azure_endpoint=getattr(llm, "azure_endpoint", None) or azure_cfg.endpoint or os.getenv("AZURE_OPENAI_ENDPOINT", ""),
-            api_version=getattr(llm, "api_version", None) or azure_cfg.llm_api_version or "2024-02-01",
+            api_key=getattr(llm, "api_key", None)
+            or azure_cfg.llm_api_key
+            or os.getenv("AZURE_OPENAI_API_KEY", ""),
+            azure_endpoint=getattr(llm, "azure_endpoint", None)
+            or azure_cfg.endpoint
+            or os.getenv("AZURE_OPENAI_ENDPOINT", ""),
+            api_version=getattr(llm, "api_version", None)
+            or azure_cfg.llm_api_version
+            or "2024-02-01",
         )
-        deployment = getattr(llm, "engine", None) or azure_cfg.deployment_name or resolved_name
+        deployment = (
+            getattr(llm, "engine", None) or azure_cfg.deployment_name or resolved_name
+        )
         return OpenAIModel(deployment, openai_client=client)
 
     if resolved_provider == "google":
@@ -208,13 +221,16 @@ def to_pydantic_ai_messages(messages: Optional[Sequence[Any]]) -> List[ModelMess
         else:
             converted.append(
                 ModelRequest(
-                    parts=[UserPromptPart(content=get_user_prompt_content(msg, content))]
+                    parts=[
+                        UserPromptPart(content=get_user_prompt_content(msg, content))
+                    ]
                 )
             )
     return converted
 
 
 def get_user_prompt_content(message: Any, text: Optional[str] = None):
+    """Return user prompt content."""
     content = text if text is not None else str(getattr(message, "content", "") or "")
     blocks = getattr(message, "blocks", None)
     image_urls = [

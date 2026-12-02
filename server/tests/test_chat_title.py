@@ -5,20 +5,28 @@ from src.services.chat.workflows.base import BaseWorkflow, _normalize_chat_name
 
 
 def test_normalize_chat_name_rejects_prompt_labels():
+    """Test that normalize chat name rejects prompt labels."""
     query = "How does the evaluation pipeline score generated answers?"
     fallback = "How does the evaluation pipeline score generated answers"
-    assert _normalize_chat_name("Conversation Title Generation Request", query) == fallback
+    assert (
+        _normalize_chat_name("Conversation Title Generation Request", query) == fallback
+    )
     assert _normalize_chat_name("Title: ---", query) == fallback
 
 
 def test_normalize_chat_name_keeps_concise_titles():
-    assert _normalize_chat_name(
-        "Evaluation pipeline metrics",
-        "How does the evaluation pipeline score generated answers?",
-    ) == "Evaluation pipeline metrics"
+    """Test that normalize chat name keeps concise titles."""
+    assert (
+        _normalize_chat_name(
+            "Evaluation pipeline metrics",
+            "How does the evaluation pipeline score generated answers?",
+        )
+        == "Evaluation pipeline metrics"
+    )
 
 
 def test_generate_chat_name_uses_configured_model_and_inline_prompts():
+    """Test that generate chat name uses configured model and inline prompts."""
     settings = SettingsManager.get_instance().get_settings()
     captured = {}
 
@@ -26,6 +34,7 @@ def test_generate_chat_name_uses_configured_model_and_inline_prompts():
         logger = type("Logger", (), {"info": staticmethod(lambda _message: None)})()
 
         async def _chat(self, **kwargs):
+            """Provide chat for the test."""
             captured.update(kwargs)
             return "Evaluation pipeline metrics"
 

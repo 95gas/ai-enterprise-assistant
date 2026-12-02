@@ -3,8 +3,8 @@ from pydantic import BaseModel, Field
 from typing import Optional, Generic, TypeVar
 
 
-InputT = TypeVar('InputT', bound=BaseModel)
-OutputT = TypeVar('OutputT', bound=BaseModel)
+InputT = TypeVar("InputT", bound=BaseModel)
+OutputT = TypeVar("OutputT", bound=BaseModel)
 
 
 class TaskSubmission(BaseModel):

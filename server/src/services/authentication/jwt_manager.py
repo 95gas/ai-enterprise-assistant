@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request
 
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 SECRET_KEY_PATH = settings.SECRET_KEY_PATH
@@ -21,11 +22,16 @@ class JWTAuthManager:
     the legacy local daily key for standalone development.
     """
 
-    def __init__(self, secret_key_path: Path = SECRET_KEY_PATH, algorithm: str = ALGORITHM):
+    def __init__(
+        self, secret_key_path: Path = SECRET_KEY_PATH, algorithm: str = ALGORITHM
+    ):
+        """Initialize the JWTAuthManager instance."""
         self.secret_key_path = secret_key_path
         self.algorithm = algorithm
         self.configured_secret = settings.jwt.secret
-        self.logger = DebugLogger(class_name=self.__class__.__name__, main_feature="AUTH")
+        self.logger = DebugLogger(
+            class_name=self.__class__.__name__, main_feature="AUTH"
+        )
 
     def get_daily_secret(self) -> str:
         """Return the shared secret, falling back to the legacy daily key."""
@@ -58,7 +64,9 @@ class JWTAuthManager:
             self.logger.error(f"Error reading/writing secret key: {e}")
             raise RuntimeError(f"Error reading secret key: {e}")
 
-    def generate_jwt(self, user: str, issuer: str, expires_in_minutes: int = 86400) -> str:
+    def generate_jwt(
+        self, user: str, issuer: str, expires_in_minutes: int = 86400
+    ) -> str:
         """
         Creates a digitally signed JWT.
         """
@@ -69,10 +77,12 @@ class JWTAuthManager:
             "sub": user,
             "iat": now,
             "exp": now + datetime.timedelta(minutes=expires_in_minutes),
-            "jti": str(uuid.uuid4())
+            "jti": str(uuid.uuid4()),
         }
         secret_key = self.get_daily_secret()
-        token = jwt.encode(payload, key=secret_key, algorithm=self.algorithm, headers=header)
+        token = jwt.encode(
+            payload, key=secret_key, algorithm=self.algorithm, headers=header
+        )
 
         return token
 
@@ -81,7 +91,9 @@ class JWTAuthManager:
         auth_header = request.headers.get("Authorization")
         if not auth_header or not auth_header.startswith("Bearer "):
             self.logger.error("Missing or invalid Authorization header")
-            raise HTTPException(status_code=401, detail="Unauthorized: Missing Bearer token")
+            raise HTTPException(
+                status_code=401, detail="Unauthorized: Missing Bearer token"
+            )
 
         token = auth_header.split(" ")[1]
         secret_key = self.get_daily_secret()
@@ -91,7 +103,9 @@ class JWTAuthManager:
             payload = jwt.decode(token, key=secret_key, algorithms=[self.algorithm])
             user = payload.get("sub")
             if not user:
-                raise HTTPException(status_code=401, detail="Unauthorized: Token missing user claim")
+                raise HTTPException(
+                    status_code=401, detail="Unauthorized: Token missing user claim"
+                )
             return user
         except jwt.ExpiredSignatureError:
             self.logger.error(f"Expired token!")
@@ -99,5 +113,6 @@ class JWTAuthManager:
         except Exception as e:
             self.logger.error(f"Invalid token error: {str(e)}")
             raise HTTPException(status_code=401, detail="Unauthorized: Invalid token")
+
 
 jwt_manager = JWTAuthManager()

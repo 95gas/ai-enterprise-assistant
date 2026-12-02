@@ -15,6 +15,7 @@ settings = SettingsManager.get_instance().get_settings()
 
 @pytest.fixture
 def db_manager():
+    """Provide the test database manager fixture."""
     engine = create_engine(
         "sqlite+pysqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -25,6 +26,7 @@ def db_manager():
 
 
 def test_user_repository_saves_and_loads_user(db_manager):
+    """Test that user repository saves and loads user."""
     user = User(
         id="person@example.com",
         password="hashed",
@@ -50,14 +52,17 @@ def test_user_repository_saves_and_loads_user(db_manager):
 
 
 def test_chat_repository_enforces_owner_on_read_and_delete(db_manager):
+    """Test that chat repository enforces owner on read and delete."""
     repository = ChatRepo(db_manager)
-    created = repository.add({
-        "user": "owner@example.com",
-        "chat_name": "A chat",
-        "conversation": [{"role": "user", "content": "question"}],
-        "creation_date": "2026/01/01 00:00:00",
-        "last_edit": "2026/01/01 00:00:00",
-    })
+    created = repository.add(
+        {
+            "user": "owner@example.com",
+            "chat_name": "A chat",
+            "conversation": [{"role": "user", "content": "question"}],
+            "creation_date": "2026/01/01 00:00:00",
+            "last_edit": "2026/01/01 00:00:00",
+        }
+    )
 
     assert repository.get_all("owner@example.com")[0]["_id"] == created["_id"]
     assert repository.get("owner@example.com", created["_id"])["messages"] == [
@@ -78,14 +83,17 @@ def test_chat_repository_enforces_owner_on_read_and_delete(db_manager):
 
 
 def test_chat_repository_renames_without_replacing_conversation(db_manager):
+    """Test that chat repository renames without replacing conversation."""
     repository = ChatRepo(db_manager)
-    created = repository.add({
-        "user": "owner@example.com",
-        "chat_name": "Before",
-        "conversation": [{"role": "user", "content": "keep this"}],
-        "creation_date": "2026/01/01 00:00:00",
-        "last_edit": "2026/01/01 00:00:00",
-    })
+    created = repository.add(
+        {
+            "user": "owner@example.com",
+            "chat_name": "Before",
+            "conversation": [{"role": "user", "content": "keep this"}],
+            "creation_date": "2026/01/01 00:00:00",
+            "last_edit": "2026/01/01 00:00:00",
+        }
+    )
 
     repository.save(
         "owner@example.com",
@@ -99,6 +107,7 @@ def test_chat_repository_renames_without_replacing_conversation(db_manager):
 
 
 def test_token_usage_and_model_limits_are_persisted(db_manager):
+    """Test that token usage and model limits are persisted."""
     repository = TokenRepo(db_manager)
     repository.save("person@example.com", 3, 5, "model-a", "openai", "CHAT")
     models = [
@@ -121,12 +130,15 @@ def test_token_usage_and_model_limits_are_persisted(db_manager):
 def test_chat_model_status_uses_answer_agent_and_aggregates_task_usage(
     db_manager, monkeypatch
 ):
+    """Test that chat model status uses answer agent and aggregates task usage."""
     monkeypatch.setattr(
         settings,
         "llm_synthesis",
         LLMConfig(model_name="model-a", provider="openai", context_window=8192),
     )
-    monkeypatch.setattr(settings, "llm_intent", LLMConfig(model_name="model-b", provider="openrouter"))
+    monkeypatch.setattr(
+        settings, "llm_intent", LLMConfig(model_name="model-b", provider="openrouter")
+    )
     repository = TokenRepo(db_manager)
     repository.save("person@example.com", 3, 5, "model-a", "openai", "CHAT")
     repository.save("person@example.com", 4, 3, "model-b", "openrouter", "CHAT")
@@ -142,6 +154,7 @@ def test_chat_model_status_uses_answer_agent_and_aggregates_task_usage(
 
 
 def test_model_limit_defaults_to_user_token_quota_when_not_configured():
+    """Test that model limit defaults to user token quota when not configured."""
     limit = TokenRepo._new_limit({"actual_model_name": "model-a"})
 
     assert limit["tokens_limit"] == 10000

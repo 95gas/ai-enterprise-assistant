@@ -4,12 +4,15 @@ from typing import List, Any, Optional, Dict, Literal
 from neo4j import GraphDatabase
 from src.common.logging.logger import DebugLogger
 from config.settings import SettingsManager
+
 settings = SettingsManager.get_instance().get_settings()
 
 NEO4J_URL = settings.neo4j.url
 NEO4J_USERNAME = settings.neo4j.username
 NEO4J_PASSWORD = settings.neo4j.password
 NEO4J_DATABASE = settings.neo4j.database
+
+
 class Neo4jDBManager:
     """
     Manages configuration and creation of Neo4j graph/vector stores.
@@ -28,6 +31,7 @@ class Neo4jDBManager:
     :param query_tool: Custom Neo4jQueryToolSpec for executing queries. Defaults to a new Neo4jQueryToolSpec instance.
     :type query_tool: Neo4jQueryToolSpec, optional
     """
+
     _instance = None
 
     def __new__(cls, *args, **kwargs):
@@ -39,20 +43,24 @@ class Neo4jDBManager:
             cls._instance = super(Neo4jDBManager, cls).__new__(cls)
         return cls._instance
 
-
     def __init__(
-            self,
-            url: str = None,
-            username: str = None,
-            password: str = None,
-            database: str = None,
-            logger: DebugLogger = None,
+        self,
+        url: str = None,
+        username: str = None,
+        password: str = None,
+        database: str = None,
+        logger: DebugLogger = None,
     ):
         # Check if instance is already initialized
-        if hasattr(self, '_initialized') and self._initialized:
+        """Initialize the Neo4jDBManager instance."""
+        if hasattr(self, "_initialized") and self._initialized:
             return
 
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="DATABASE", use_panel_for_errors=True)
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__,
+            main_feature="DATABASE",
+            use_panel_for_errors=True,
+        )
         self.url = url or NEO4J_URL
         self.username = username or NEO4J_USERNAME
         self.password = password or NEO4J_PASSWORD
@@ -70,7 +78,6 @@ class Neo4jDBManager:
         # Set flag to indicate initialization is complete
         self._initialized = True
 
-
     def _validate_password(self):
         """
         Validates that the Neo4j password is provided.
@@ -82,13 +89,13 @@ class Neo4jDBManager:
             self.logger.error(error_message)
             raise ValueError(error_message)
 
-
     def config_log(self, user: Optional[str]):
         """Set user logs for loggers"""
         self.logger.set_user(user)
 
-
-    def create_vector_store(self, embedding_dimensions: int = 1536, hybrid_search: bool = True):
+    def create_vector_store(
+        self, embedding_dimensions: int = 1536, hybrid_search: bool = True
+    ):
         """
         Creates and returns a Neo4jVectorStore instance.
         :param embedding_dimensions: Dimension of the embeddings. Defaults to 1536.
@@ -111,9 +118,9 @@ class Neo4jDBManager:
             "ON EACH [node.text]"
         )
         return self
-        
 
     def _run_query(self, neo4j_query: str) -> List[Dict[str, Any]]:
+        """Run query."""
         resp = self.query_graph_db(neo4j_query)
         keys = resp[0]
         values = resp[1:]
@@ -126,7 +133,6 @@ class Neo4jDBManager:
             result = session.run(query, parameters=params or {})
             records = list(result)
             return [list(result.keys())] + [list(record.values()) for record in records]
-
 
     def delete_document(self, s3_bucket: str, s3_path: str, filename: str) -> None:
         """
@@ -142,9 +148,13 @@ class Neo4jDBManager:
         except Exception as e:
             self.logger.error(str(e))
             raise e
-    
 
-    def get_list_docs(self, s3_bucket: Literal["users", "shared", "system"], s3_path: str, required_metadata: Optional[List[str]]) -> List[Dict[str, Any]]:
+    def get_list_docs(
+        self,
+        s3_bucket: Literal["users", "shared", "system"],
+        s3_path: str,
+        required_metadata: Optional[List[str]],
+    ) -> List[Dict[str, Any]]:
         """
         Retrieves documents metadata from the Neo4j database.
         :param folder: s3 folder path.
@@ -156,8 +166,10 @@ class Neo4jDBManager:
             "MATCH (n:Chunk) WHERE n.s3_bucket=$s3_bucket AND n.s3_path=$s3_path "
             "RETURN DISTINCT n.filename AS filename"
         )
-        if required_metadata:   
-            neo4j_query += ", " + ", ".join([f"n.{metadata} AS {metadata}" for metadata in required_metadata])
+        if required_metadata:
+            neo4j_query += ", " + ", ".join(
+                [f"n.{metadata} AS {metadata}" for metadata in required_metadata]
+            )
 
         params = {"s3_bucket": s3_bucket, "s3_path": s3_path}
         resp = self.RunQueryTool.query_graph_db(neo4j_query, params=params)
@@ -165,7 +177,6 @@ class Neo4jDBManager:
         values = resp[1:]
         list_of_dicts = [dict(zip(keys, item)) for item in values]
         return list_of_dicts
-
 
     def retrieve_documents(self, visibility_groups: List[str]) -> list[dict[Any, Any]]:
         """
@@ -178,43 +189,47 @@ class Neo4jDBManager:
             "MATCH (n:Chunk) "
             "WHERE ANY(group IN n.visibility_groups WHERE group IN $groups) "
             "RETURN n.filename AS filename, "
-                "n.s3_bucket AS s3_bucket, "
-                "n.s3_path AS s3_path, "
-                "n.upload_datetime AS upload_datetime, "
-                "n.uploaded_by AS uploaded_by, "
-                "sum(COALESCE(n.table_tokens, n.tokens)) AS totalTokens," \
-                "n.og_uri AS og_uri"
+            "n.s3_bucket AS s3_bucket, "
+            "n.s3_path AS s3_path, "
+            "n.upload_datetime AS upload_datetime, "
+            "n.uploaded_by AS uploaded_by, "
+            "sum(COALESCE(n.table_tokens, n.tokens)) AS totalTokens,"
+            "n.og_uri AS og_uri"
         )
-        resp = self.RunQueryTool.query_graph_db(neo4j_query, params={"groups": visibility_groups})
+        resp = self.RunQueryTool.query_graph_db(
+            neo4j_query, params={"groups": visibility_groups}
+        )
         keys = resp[0]
         values = resp[1:]
         list_of_dicts = [dict(zip(keys, item)) for item in values]
         return list_of_dicts
-    
 
     def get_private_docs(self, user_email: str) -> list[dict[Any, Any]]:
+        """Return private docs."""
         neo4j_query = (
             "MATCH (n:Chunk) "
             "WHERE ANY(group IN n.visibility_groups WHERE group IN $groups) "
             "RETURN DISTINCT n.filename AS filename"
         )
-        resp = self.RunQueryTool.query_graph_db(neo4j_query, params={"groups": [user_email]})
+        resp = self.RunQueryTool.query_graph_db(
+            neo4j_query, params={"groups": [user_email]}
+        )
         keys = resp[0]
         values = resp[1:]
         list_of_dicts = [dict(zip(keys, item)) for item in values]
         return list_of_dicts
-    
 
     def check_duplicate_doc(self, s3_bucket: str, s3_path: str, filename: str) -> bool:
+        """Check duplicate doc."""
         neo4j_query = (
             "MATCH (n:Chunk) "
             "WHERE n.s3_bucket = $s3_bucket AND n.s3_path = $s3_path AND n.filename = $filename "
             "RETURN COUNT(n) AS duplicate_count"
         )
-        resp = self.RunQueryTool.query_graph_db(neo4j_query,
-                                                params={"s3_bucket": s3_bucket,
-                                                        "s3_path": s3_path,
-                                                        "filename": filename})
+        resp = self.RunQueryTool.query_graph_db(
+            neo4j_query,
+            params={"s3_bucket": s3_bucket, "s3_path": s3_path, "filename": filename},
+        )
         if resp and len(resp) > 1:
             duplicate_count = resp[1][0]
             return duplicate_count > 0

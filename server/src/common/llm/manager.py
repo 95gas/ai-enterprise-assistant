@@ -33,6 +33,7 @@ class LLMCallManager:
         logger: Optional[DebugLogger] = None,
         max_retry: int = 5,
     ) -> None:
+        """Initialize the LLMCallManager instance."""
         self.llm = llm
         self.helper_llm = helper_llm
         self.max_retry = max_retry
@@ -49,10 +50,12 @@ class LLMCallManager:
 
     @staticmethod
     def get_model_name(client: Any) -> str:
+        """Return model name."""
         return get_model_name(client)
 
     @staticmethod
     def get_provider_name(client: Any) -> str:
+        """Return provider name."""
         name = client.__class__.__name__.lower()
         if "openrouter" in name:
             return "openrouter"
@@ -67,6 +70,7 @@ class LLMCallManager:
         raise TypeError(f"Unknown client type: {type(client).__name__}")
 
     def _record_tokens(self, prompt, messages, output_model, completion, label):
+        """Record tokens."""
         provider = self.get_provider_name(self.llm)
         model_name = self.get_model_name(self.llm)
         tokenizer = TokenCounter(
@@ -92,13 +96,17 @@ class LLMCallManager:
             )
 
     def _messages(self, messages: Optional[List[ChatMessage]], prompt: Optional[str]):
+        """Build the message list for the LLM request."""
         all_messages = list(messages or [])
         if prompt:
             all_messages.insert(0, ChatMessage(role="system", content=prompt))
         if not all_messages:
             raise RuntimeError("No messages or prompt provided.")
         system_prompt = ""
-        if str(getattr(all_messages[0].role, "value", all_messages[0].role)).lower() == "system":
+        if (
+            str(getattr(all_messages[0].role, "value", all_messages[0].role)).lower()
+            == "system"
+        ):
             system_prompt = str(all_messages.pop(0).content or "")
         last = all_messages[-1]
         user_prompt = get_user_prompt_content(last)
@@ -113,6 +121,7 @@ class LLMCallManager:
         streaming: bool = False,
         label: Optional[str] = None,
     ) -> AsyncGenerator[Any, None]:
+        """Run async."""
         if streaming and output_model:
             raise RuntimeError("You cannot stream a structured output.")
         system_prompt, user_prompt, history = self._messages(messages, prompt)
@@ -143,19 +152,31 @@ class LLMCallManager:
                     yield completion
                 try:
                     await asyncio.to_thread(
-                        self._record_tokens, prompt, messages, output_model, completion, label
+                        self._record_tokens,
+                        prompt,
+                        messages,
+                        output_model,
+                        completion,
+                        label,
                     )
                 except Exception as exc:
                     self.logger.warning(f"Could not record LLM usage: {exc}")
                 return
             except Exception as exc:
                 last_exception = exc
-                if isinstance(exc, (APITimeoutError, RateLimitError)) and self.helper_llm:
-                    self.logger.warning("Rate limit hit; switching to the helper model.")
+                if (
+                    isinstance(exc, (APITimeoutError, RateLimitError))
+                    and self.helper_llm
+                ):
+                    self.logger.warning(
+                        "Rate limit hit; switching to the helper model."
+                    )
                     self.llm = self.helper_llm
                 elif attempt + 1 < self.max_retry:
                     delay = min(2**attempt, 30) + random.random()
-                    self.logger.warning(f"LLM call failed; retrying in {delay:.1f}s: {exc}")
+                    self.logger.warning(
+                        f"LLM call failed; retrying in {delay:.1f}s: {exc}"
+                    )
                     await asyncio.sleep(delay)
         raise RuntimeError("LLM call failed after maximum retries.") from last_exception
 
@@ -167,6 +188,7 @@ class LLMCallManager:
         output_model: type[BaseModel] = None,
         label: str = None,
     ) -> AsyncGenerator[Any, None]:
+        """Execute an LLM request asynchronously."""
         async for result in self._run_async(
             messages=messages,
             prompt=prompt,
@@ -184,6 +206,7 @@ class LLMCallManager:
         output_model: type[BaseModel] = None,
         label: str = None,
     ) -> Generator[Any, None, None]:
+        """Execute llm call."""
         if streaming:
             raise ValueError("Synchronous PydanticAI streaming is not supported.")
         system_prompt, user_prompt, history = self._messages(messages, prompt)
@@ -208,6 +231,7 @@ class LLMCallManager:
         streaming: bool = False,
         output_model: type[BaseModel] = None,
     ):
+        """Generate a completion asynchronously."""
         value = prompt.format() if isinstance(prompt, PromptTemplate) else prompt
         generator = self._aexecute_llm_call(
             prompt=value,
@@ -230,6 +254,7 @@ class LLMCallManager:
         streaming: bool = False,
         output_model: type[BaseModel] = None,
     ):
+        """Send a chat completion request asynchronously."""
         prompt_text = prompt.format() if isinstance(prompt, PromptTemplate) else prompt
         generator = self._aexecute_llm_call(
             messages=messages,
@@ -252,13 +277,16 @@ class LLMCallManager:
         streaming: bool = False,
         output_model: type[BaseModel] = None,
     ):
+        """Generate a completion."""
         value = prompt.format() if isinstance(prompt, PromptTemplate) else prompt
-        return next(self._execute_llm_call(
-            prompt=value,
-            label=label,
-            streaming=streaming,
-            output_model=output_model,
-        ))
+        return next(
+            self._execute_llm_call(
+                prompt=value,
+                label=label,
+                streaming=streaming,
+                output_model=output_model,
+            )
+        )
 
     def chat(
         self,
@@ -268,11 +296,14 @@ class LLMCallManager:
         streaming: bool = False,
         output_model: type[BaseModel] = None,
     ):
+        """Send a chat completion request."""
         prompt_text = prompt.format() if isinstance(prompt, PromptTemplate) else prompt
-        return next(self._execute_llm_call(
-            messages=messages,
-            prompt=prompt_text,
-            label=label,
-            streaming=streaming,
-            output_model=output_model,
-        ))
+        return next(
+            self._execute_llm_call(
+                messages=messages,
+                prompt=prompt_text,
+                label=label,
+                streaming=streaming,
+                output_model=output_model,
+            )
+        )

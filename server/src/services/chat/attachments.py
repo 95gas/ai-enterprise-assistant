@@ -19,8 +19,17 @@ settings = SettingsManager.get_instance().get_settings()
 
 
 SUPPORTED_EXTENSIONS = {
-    ".pdf", ".txt", ".md", ".csv", ".xlsx", ".xls",
-    ".png", ".jpg", ".jpeg", ".webp", ".bmp",
+    ".pdf",
+    ".txt",
+    ".md",
+    ".csv",
+    ".xlsx",
+    ".xls",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".bmp",
 }
 
 
@@ -39,6 +48,7 @@ class ExtractedAttachment:
 
 
 def decode_chat_attachments(payload: object) -> List[ChatAttachment]:
+    """Decode chat attachments."""
     if not isinstance(payload, list):
         raise ValueError("Uploaded files must be provided as a list.")
     if len(payload) > settings.CHAT_ATTACHMENT_MAX_FILES:
@@ -59,7 +69,9 @@ def decode_chat_attachments(payload: object) -> List[ChatAttachment]:
         filename = PurePath(filename).name
         suffix = PurePath(filename).suffix.lower()
         if not filename or suffix not in SUPPORTED_EXTENSIONS:
-            raise ValueError(f"Unsupported uploaded file type: {filename or 'unknown'}.")
+            raise ValueError(
+                f"Unsupported uploaded file type: {filename or 'unknown'}."
+            )
         if filename in filenames:
             raise ValueError(f"Duplicate uploaded filename: {filename}.")
         filenames.add(filename)
@@ -67,7 +79,9 @@ def decode_chat_attachments(payload: object) -> List[ChatAttachment]:
         try:
             content = base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError) as error:
-            raise ValueError(f"Uploaded file {filename} is not valid base64.") from error
+            raise ValueError(
+                f"Uploaded file {filename} is not valid base64."
+            ) from error
         if not content:
             raise ValueError(f"Uploaded file {filename} is empty.")
         if len(content) > settings.CHAT_ATTACHMENT_MAX_FILE_BYTES:
@@ -83,6 +97,7 @@ def decode_chat_attachments(payload: object) -> List[ChatAttachment]:
 
 
 def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
+    """Extract chat attachment."""
     suffix = PurePath(attachment.filename).suffix.lower()
     digest = hashlib.sha256(attachment.content).hexdigest()
 
@@ -104,9 +119,7 @@ def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
                 for row in sheet.iter_rows(values_only=True)
             ]
             sheets.append(f"Sheet: {sheet.title}\n" + "\n".join(rows))
-        return ExtractedAttachment(
-            attachment.filename, "\n\n".join(sheets), digest
-        )
+        return ExtractedAttachment(attachment.filename, "\n\n".join(sheets), digest)
 
     if suffix == ".xls":
         workbook = xlrd.open_workbook(file_contents=attachment.content)
@@ -117,9 +130,7 @@ def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
                 for row_index in range(sheet.nrows)
             ]
             sheets.append(f"Sheet: {sheet.name}\n" + "\n".join(rows))
-        return ExtractedAttachment(
-            attachment.filename, "\n\n".join(sheets), digest
-        )
+        return ExtractedAttachment(attachment.filename, "\n\n".join(sheets), digest)
 
     if suffix == ".pdf":
         document = fitz.open(stream=attachment.content, filetype="pdf")
@@ -136,9 +147,7 @@ def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
                 page_image = Image.open(io.BytesIO(pixmap.tobytes("png")))
                 page_text = pytesseract.image_to_string(page_image).strip()
             pages.append(f"Page {index + 1}\n{page_text}")
-        return ExtractedAttachment(
-            attachment.filename, "\n\n".join(pages), digest
-        )
+        return ExtractedAttachment(attachment.filename, "\n\n".join(pages), digest)
 
     if suffix in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
         image = Image.open(io.BytesIO(attachment.content))
@@ -155,9 +164,19 @@ def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
 def code_workspace_from_attachments(
     attachments: List[ChatAttachment],
 ) -> Dict[str, str]:
+    """Create a code workspace from the supplied attachments."""
     supported_code_extensions = {
-        ".py", ".js", ".ts", ".tsx", ".jsx", ".json", ".toml",
-        ".yaml", ".yml", ".html", ".css",
+        ".py",
+        ".js",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".json",
+        ".toml",
+        ".yaml",
+        ".yml",
+        ".html",
+        ".css",
     }
     workspace = {}
     for attachment in attachments:

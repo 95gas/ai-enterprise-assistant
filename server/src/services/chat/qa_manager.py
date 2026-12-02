@@ -1,4 +1,4 @@
-from typing import AsyncGenerator, Dict, Optional, Union, Any, List
+from typing import Any, AsyncGenerator, Dict, Optional
 from src.knowledge.nodes import SimilarityPostprocessor
 
 from src.services.chat.workflows.base import BaseWorkflow, StreamingEvent
@@ -11,46 +11,64 @@ from src.common.logging.logger import DebugLogger
 
 
 class QAManager:
-    def __init__(self,
-                 db_manager_neo4j: Neo4jDBManager,
-                 db_manager: PostgresManager,
-                 user: Optional[str] = None,
-                 logger: Optional[DebugLogger] = None,
-                 ):
+    """Build retrievers and execute the selected chat workflow."""
+
+    SUPPORTED_WORKFLOWS = frozenset(
+        {
+            "ExampleQuestions",
+            "FocusMode",
+            "UserSupport",
+            "QA",
+            "Report",
+            "AllForOne",
+            "General",
+            "DeepResearch",
+            "AdminAssistant",
+        }
+    )
+
+    def __init__(
+        self,
+        db_manager_neo4j: Neo4jDBManager,
+        db_manager: PostgresManager,
+        user: Optional[str] = None,
+        logger: Optional[DebugLogger] = None,
+    ) -> None:
+        """Initialize the QAManager instance."""
         self.db_manager_neo4j = db_manager_neo4j
         self.db_manager = db_manager
         self.user = user
-        self.logger = logger or DebugLogger(user=self.user,
-                                            class_name=self.__class__.__name__,
-                                            main_feature="CHAT")
+        self.logger = logger or DebugLogger(
+            user=self.user, class_name=self.__class__.__name__, main_feature="CHAT"
+        )
         self.logger.success("QAManager initialized")
 
-
-    def get_retriever(self,
-                      llm: Any,
-                      groups: Optional[list[str]] = None,
-                      ) -> CustomRetriever:
+    def get_retriever(
+        self,
+        llm: Any,
+        groups: Optional[list[str]] = None,
+    ) -> CustomRetriever:
         """Set up the retriever, restricting results to the user's groups."""
         retriever = CustomRetriever(
             database_manager=self.db_manager_neo4j,
             llm=llm,
             node_postprocessors=[SimilarityPostprocessor(similarity_cutoff=0.8)],
-            user=self.user
+            user=self.user,
         )
         retriever.set_groups(groups)
         return retriever
-    
 
-    async def invoke(self,
-                     llm: Any,
-                     req_info: Dict[str, Any]
-                     ) -> AsyncGenerator[str, Response]:
+    async def invoke(
+        self,
+        llm: Any,
+        req_info: Dict[str, Any],
+    ) -> AsyncGenerator[Any, None]:
         """
         Makes the agent question the llm
         :param user_query: the query to send to the llm
         :param rag: whether to use RAG pipeline or not, for any workflow
         :param focus_mode: whether to use FocusModeWorkflow or not
-        :param prev_answer: the previous answer to the question (whether to use ExpandWorkflow or not)
+        :param prev_answer: the previous answer for workflows that expand it
         :param llm: the llm to use
         :param provider: the provider offering the llm
         :param chat_history: the chat history
@@ -58,62 +76,56 @@ class QAManager:
         :param generate_chat_name: if a chat name should be generated.
         :return: the response to the query by the agent
         """
-        try:
-            retriever = self.get_retriever(
-                llm=llm,
-                groups=req_info.get("user_roles", []),
+        retriever = self.get_retriever(
+            llm=llm,
+            groups=req_info.get("user_roles", []),
+        )
+
+        workflow_name = req_info["workflow"]
+        self.logger.info("Selecting the workflow...")
+        if workflow_name == "FocusMode":
+            retriever.set_focus_mode(True)
+        if workflow_name not in self.SUPPORTED_WORKFLOWS:
+            self.logger.error("Unknown workflow type: %s", req_info["workflow"])
+            raise NotImplementedError(
+                f"Unknown workflow type: {workflow_name}",
             )
 
-            workflow_name = req_info["workflow"]
-            self.logger.info("Selecting the workflow...")
-            if workflow_name == "FocusMode":
-                retriever.set_focus_mode(True)
-            workflow_options = {
-                "chat_id": req_info["chat_id"],
-                "llm": llm,
-                "retriever": retriever,
-                "db_manager": self.db_manager,
-                "provider": req_info["provider"],
-                "user": self.user,
-                "vision_llm": req_info.get("vision_llm"),
-            }
-            supported_workflows = {
-                "ExampleQuestions", "FocusMode", "UserSupport", "QA", "Report",
-                "AllForOne", "General", "DeepResearch", "AdminAssistant",
-            }
-            if workflow_name not in supported_workflows:
-                self.logger.error(f"Unknown workflow type: {req_info['workflow']}")
-                raise NotImplementedError(f"Unknown workflow type: {workflow_name}")
-            w = OrchestratorAgent(**workflow_options)
+        workflow = OrchestratorAgent(
+            chat_id=req_info["chat_id"],
+            llm=llm,
+            retriever=retriever,
+            db_manager=self.db_manager,
+            provider=req_info["provider"],
+            user=self.user,
+            vision_llm=req_info.get("vision_llm"),
+        )
+        async for result in self.run_workflow(
+            workflow=workflow,
+            req_info=req_info,
+        ):
+            yield result
 
-            async for result in self.run_workflow(workflow=w,
-                                                  req_info=req_info,
-                                                  ):
-                yield result
-        except Exception as e:
-            raise e
-        
-        
-    async def run_workflow(self,
-                           workflow: BaseWorkflow,
-                           req_info: Dict) \
-                           -> AsyncGenerator:
-
+    async def run_workflow(
+        self, workflow: BaseWorkflow, req_info: Dict
+    ) -> AsyncGenerator:
+        """Run workflow."""
         self.logger.info(f"Running workflow {req_info['workflow']}...")
 
-        handler = workflow.run(chat_history=req_info.get("chat_history"),
-                               doc_search=req_info.get("doc_search"),
-                               web_search=req_info.get("web_search"),
-                               internal_knowledge=req_info.get("internal_knowledge"), # TODO Passed by FE
-                               prev_answer=req_info.get("prev_answer"),
-                               generate_chat_name=req_info.get("generate_chat_name"),
-                               chat_name_source=req_info.get("chat_name_source"),
-                               selected_language=req_info.get("selected_language"),
-                               provided_sources=req_info.get("provided_sources", []),
-                               approval_id=req_info.get("approval_id"),
-                               workspace_files=req_info.get("workspace_files", {}),
-                               uploaded_files=req_info.get("uploaded_files", []),
-                               )
+        handler = workflow.run(
+            chat_history=req_info.get("chat_history"),
+            doc_search=req_info.get("doc_search"),
+            web_search=req_info.get("web_search"),
+            internal_knowledge=req_info.get("internal_knowledge"),  # TODO Passed by FE
+            prev_answer=req_info.get("prev_answer"),
+            generate_chat_name=req_info.get("generate_chat_name"),
+            chat_name_source=req_info.get("chat_name_source"),
+            selected_language=req_info.get("selected_language"),
+            provided_sources=req_info.get("provided_sources", []),
+            approval_id=req_info.get("approval_id"),
+            workspace_files=req_info.get("workspace_files", {}),
+            uploaded_files=req_info.get("uploaded_files", []),
+        )
         async for ev in handler.stream_events():
             if isinstance(ev, StreamingEvent):
                 language = req_info.get("selected_language", "en")
@@ -123,7 +135,8 @@ class QAManager:
                         phase=ev.progress_phase,
                         tool_name=ev.progress_tool_name or "agent_step",
                         label=ev.progress_label or "Agent",
-                        message=ev.progress_message or f"{ev.progress_agent}: {ev.progress_phase}",
+                        message=ev.progress_message
+                        or f"{ev.progress_agent}: {ev.progress_phase}",
                         language=language,
                         duration_ms=ev.duration_ms,
                         detail=ev.progress_detail,
@@ -133,14 +146,18 @@ class QAManager:
 
         response = await handler
         self.logger.success(f"Workflow {req_info['workflow']} has finished.")
-        #self.logger.debug(f"Workflow answer:\n{str(response)}")
+        # self.logger.debug(f"Workflow answer:\n{str(response)}")
 
-        if hasattr(response, 'response'):
-            yield Response(response=response.response,
-                           sources=response.sources,
-                           metadata=Metadata(input_tokens=response.input_tokens,
-                                             output_tokens=response.output_tokens,
-                                             llm_model=response.llm_model,
-                                             chat_name=response.chat_name))
+        if hasattr(response, "response"):
+            yield Response(
+                response=response.response,
+                sources=response.sources,
+                metadata=Metadata(
+                    input_tokens=response.input_tokens,
+                    output_tokens=response.output_tokens,
+                    llm_model=response.llm_model,
+                    chat_name=response.chat_name,
+                ),
+            )
         else:
             yield response.output

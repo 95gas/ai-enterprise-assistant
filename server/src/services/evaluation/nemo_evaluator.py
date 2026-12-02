@@ -14,6 +14,7 @@ When NeMo Evaluator is not available the client gracefully degrades and
 returns a FAILED result with a descriptive error — evaluation continues
 with Ragas so the CI pipeline never hard-blocks.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +38,7 @@ from src.common.logging.logger import DebugLogger
 logger = logging.getLogger(__name__)
 
 _DEFAULT_NEMO_URL = "http://localhost:8010"
-_CONNECT_TIMEOUT = 10.0   # seconds — fail fast if service not reachable
+_CONNECT_TIMEOUT = 10.0  # seconds — fail fast if service not reachable
 
 
 class NemoEvaluatorClient:
@@ -61,9 +62,9 @@ class NemoEvaluatorClient:
         api_key: Optional[str] = None,
         request_timeout: float = 300.0,
     ) -> None:
+        """Initialize the NemoEvaluatorClient instance."""
         self._base_url = (
-            base_url
-            or os.getenv("NEMO_EVALUATOR_URL", _DEFAULT_NEMO_URL)
+            base_url or os.getenv("NEMO_EVALUATOR_URL", _DEFAULT_NEMO_URL)
         ).rstrip("/")
         self._api_key = api_key or os.getenv("NEMO_EVALUATOR_API_KEY", "")
         self._timeout = request_timeout
@@ -77,7 +78,11 @@ class NemoEvaluatorClient:
     # ------------------------------------------------------------------
 
     def _headers(self) -> Dict[str, str]:
-        h: Dict[str, str] = {"Content-Type": "application/json", "Accept": "application/json"}
+        """Build the HTTP headers for the evaluator request."""
+        h: Dict[str, str] = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
         if self._api_key:
             h["Authorization"] = f"Bearer {self._api_key}"
         return h
@@ -130,8 +135,7 @@ class NemoEvaluatorClient:
             await asyncio.sleep(poll_interval)
 
         raise TimeoutError(
-            f"NeMo Evaluator job {job_id} did not complete within "
-            f"{self._timeout}s"
+            f"NeMo Evaluator job {job_id} did not complete within {self._timeout}s"
         )
 
     @staticmethod
@@ -251,9 +255,7 @@ class NemoEvaluatorClient:
                 result.aggregate_scores = self._extract_scores(job_result)
                 result.sample_results = job_result.get("results", {}).get("tasks", [])
                 result.status = EvalStatus.COMPLETED
-                self._log.success(
-                    f"[NeMo] Completed: scores={result.aggregate_scores}"
-                )
+                self._log.success(f"[NeMo] Completed: scores={result.aggregate_scores}")
 
             except Exception as exc:
                 self._log.error(f"[NeMo] Benchmark failed: {exc}", exc_info=True)

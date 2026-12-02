@@ -31,7 +31,9 @@ class HITLRequest(BaseModel):
     user: Optional[str] = None
     chat_id: Optional[str] = None
     status: Literal["pending", "approved", "rejected", "consumed"] = "pending"
-    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
     decided_by: Optional[str] = None
     decided_at: Optional[str] = None
     reason: Optional[str] = None
@@ -41,6 +43,7 @@ class HITLApprovalRequired(PermissionError):
     """Raised when a write tool requires human approval before execution."""
 
     def __init__(self, request: HITLRequest) -> None:
+        """Initialize the HITLApprovalRequired instance."""
         self.request = request
         self.approval_id = request.approval_id
         super().__init__(
@@ -53,6 +56,7 @@ class HITLRejectedError(PermissionError):
     """Raised when a human reviewer rejects a write tool invocation."""
 
     def __init__(self, request: HITLRequest) -> None:
+        """Initialize the HITLRejectedError instance."""
         self.request = request
         self.approval_id = request.approval_id
         reason_suffix = f": {request.reason}" if request.reason else ""
@@ -73,6 +77,7 @@ class HITLGate:
         approval_callback: Optional[Callable[[HITLRequest], Any]] = None,
         auto_approve: Optional[bool] = None,
     ) -> None:
+        """Initialize the HITLGate instance."""
         self._requests: Dict[str, HITLRequest] = {}
         self._approval_callback = approval_callback
         self._auto_approve = auto_approve
@@ -82,22 +87,31 @@ class HITLGate:
         tool_name: str,
         explicit_write_tools: Optional[Set[str]] = None,
     ) -> bool:
+        """Return whether write tool."""
         normalized = (tool_name or "").strip().lower()
         if normalized in WRITE_TOOL_NAMES:
             return True
-        if explicit_write_tools and normalized in {t.lower() for t in explicit_write_tools}:
+        if explicit_write_tools and normalized in {
+            t.lower() for t in explicit_write_tools
+        }:
             return True
         return bool(_MUTATING_TOOL_PATTERN.search(normalized))
 
     @staticmethod
     def _hash_args(arguments: Dict[str, Any]) -> str:
+        """Create a stable hash of the approval arguments."""
         serialized = json.dumps(arguments, sort_keys=True, default=str)
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
 
     def _is_auto_approve_enabled(self) -> bool:
+        """Return whether automatic approval is enabled."""
         if self._auto_approve is not None:
             return self._auto_approve
-        return os.getenv("HITL_AUTO_APPROVE", "false").strip().lower() in {"1", "true", "yes"}
+        return os.getenv("HITL_AUTO_APPROVE", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
 
     def _find_matching_request(
         self,
@@ -107,6 +121,7 @@ class HITLGate:
         chat_id: Optional[str],
         approval_id: Optional[str] = None,
     ) -> Optional[HITLRequest]:
+        """Find matching request."""
         if approval_id:
             request = self._requests.get(approval_id)
             if request and (
@@ -188,6 +203,7 @@ class HITLGate:
         raise HITLApprovalRequired(req)
 
     def approve(self, approval_id: str, decided_by: str = "human") -> HITLRequest:
+        """Approve a pending request."""
         req = self._requests.get(approval_id)
         if req is None:
             raise KeyError(f"Unknown HITL approval_id: {approval_id}")
@@ -202,6 +218,7 @@ class HITLGate:
         decided_by: str = "human",
         reason: Optional[str] = None,
     ) -> HITLRequest:
+        """Reject a pending request."""
         req = self._requests.get(approval_id)
         if req is None:
             raise KeyError(f"Unknown HITL approval_id: {approval_id}")
@@ -212,6 +229,7 @@ class HITLGate:
         return req
 
     def get_request(self, approval_id: str) -> Optional[HITLRequest]:
+        """Return request."""
         return self._requests.get(approval_id)
 
     def list_pending(
@@ -219,6 +237,7 @@ class HITLGate:
         user: Optional[str] = None,
         chat_id: Optional[str] = None,
     ) -> List[HITLRequest]:
+        """Return pending approval requests."""
         return [
             req
             for req in self._requests.values()

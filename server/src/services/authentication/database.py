@@ -8,6 +8,7 @@ from src.common.connectors.postgres.user import UserRepo
 from src.common.logging.logger import DebugLogger
 from src.schema.user import User
 
+
 class DBAuthService:
     """
     Handles user authentication against PostgreSQL.
@@ -23,9 +24,12 @@ class DBAuthService:
         """
         self.user_repo = user_repo or UserRepo()
         self.password_hasher = password_hasher or PasswordHasher()
-        self.logger = logger or DebugLogger(class_name=self.__class__.__name__, main_feature="LOGIN")
+        self.logger = logger or DebugLogger(
+            class_name=self.__class__.__name__, main_feature="LOGIN"
+        )
 
     def set_logger(self, user: str):
+        """Set logger."""
         self.logger.set_user(user)
 
     def login_db(self, email: str, password: str) -> User:
@@ -37,7 +41,7 @@ class DBAuthService:
         :return: The authenticated User object.
         :raises AuthenticationError: For validation errors or unexpected issues.
         :raises UserNotFoundError: If the user is not found in the database.
-        :raises WrongCredentialsError: If the password is incorrect.        """
+        :raises WrongCredentialsError: If the password is incorrect."""
         self.set_logger(email)
         self.logger.info(f"Attempting database login for user: {email}")
 
@@ -77,7 +81,9 @@ class DBAuthService:
         :raises AuthenticationError: If either e-mail or password is missing.
         """
         if not email or not password:
-            raise AuthenticationError("E-mail and password are required for authentication.")
+            raise AuthenticationError(
+                "E-mail and password are required for authentication."
+            )
 
     def _retrieve_user(self, email: str) -> User:
         """

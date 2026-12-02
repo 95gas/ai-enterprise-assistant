@@ -23,17 +23,23 @@ def setup_logger(class_name: str, main_feature: str):
     """
     A decorator factory to configure the logger context for a Flask route.
     """
+
     def decorator(func):
+        """Configure the route handler decorator."""
+
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
-            user_email = getattr(flask_login.current_user, 'email', None)
+            """Invoke the wrapped function with the configured behavior."""
+            user_email = getattr(flask_login.current_user, "email", None)
             if user_email:
                 logger.set_user(user_email)
             logger.set_class_name(class_name)
             logger.set_main_feature(main_feature)
             logger.api(f"{request.method}  {request.path}")
             return func(*args, **kwargs)
+
         return wrapper
+
     return decorator
 
 
@@ -58,14 +64,14 @@ def enforce_max_session_age():
         return
 
     try:
-        login_ts = session.get('login_ts')
+        login_ts = session.get("login_ts")
         if login_ts is None:
-            session['login_ts'] = time.time()
+            session["login_ts"] = time.time()
             return
 
         max_age_seconds = int(current_app.permanent_session_lifetime.total_seconds())
         if (time.time() - float(login_ts)) > max_age_seconds:
-            user_email = getattr(flask_login.current_user, 'email', 'unknown')
+            user_email = getattr(flask_login.current_user, "email", "unknown")
             logger.set_user(user_email)
             logger.set_class_name("login")
             logger.set_main_feature("LOGIN")
@@ -95,8 +101,8 @@ def login() -> Union[str, tuple]:
         return jsonify({"message": "User already logged in"}), 400
 
     data = request.get_json() or {}
-    email = data.get('email', '').strip()
-    password = data.get('password', '').strip()
+    email = data.get("email", "").strip()
+    password = data.get("password", "").strip()
 
     if not email or not password:
         logger.warning("E-mail or password missing in the request.")
@@ -106,7 +112,7 @@ def login() -> Union[str, tuple]:
         user = auth_service.authenticate_user(email, password)
         flask_login.login_user(user)
         session.permanent = True
-        session['login_ts'] = datetime.now(timezone.utc).timestamp()
+        session["login_ts"] = datetime.now(timezone.utc).timestamp()
 
         logger.set_user(user.email)
         logger.success(f"User {email} logged in successfully.")
@@ -140,4 +146,4 @@ def logout() -> tuple[str, int]:
     flask_login.logout_user()
     for k in list(session.keys()):
         session.pop(k, None)
-    return '', 204
+    return "", 204

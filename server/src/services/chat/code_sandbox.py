@@ -17,6 +17,7 @@ MAX_OUTPUT_BYTES = 64_000
 
 
 def validate_workspace_files(files: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Validate workspace files."""
     if files is None:
         files = {}
     if not isinstance(files, dict):
@@ -42,7 +43,10 @@ def validate_workspace_files(files: Optional[Dict[str, str]] = None) -> Dict[str
 
     if len(workspace) > MAX_FILES:
         raise ValueError(f"A workspace can contain at most {MAX_FILES} files.")
-    if sum(len(content.encode("utf-8")) for content in workspace.values()) > MAX_WORKSPACE_BYTES:
+    if (
+        sum(len(content.encode("utf-8")) for content in workspace.values())
+        > MAX_WORKSPACE_BYTES
+    ):
         raise ValueError("The workspace exceeds the 1 MB size limit.")
 
     return workspace
@@ -53,6 +57,7 @@ def validate_workspace(
     code: str,
     files: Optional[Dict[str, str]] = None,
 ) -> Dict[str, str]:
+    """Validate workspace."""
     if language not in SUPPORTED_LANGUAGES:
         raise ValueError(f"Unsupported language: {language}")
     if not isinstance(code, str):
@@ -81,6 +86,7 @@ async def run_code(
     run_tests: bool = False,
     timeout_seconds: float = 45,
 ) -> str:
+    """Run code."""
     workspace = validate_workspace(language, code, files)
     jobs_dir = Path(os.getenv("CODE_SANDBOX_JOBS_DIR", "/sandbox_jobs"))
     requests_dir = jobs_dir / "requests"
@@ -105,10 +111,14 @@ async def run_code(
         deadline = asyncio.get_running_loop().time() + timeout_seconds
         while asyncio.get_running_loop().time() < deadline:
             if result_path.exists():
-                result = json.loads(await asyncio.to_thread(result_path.read_text, encoding="utf-8"))
+                result = json.loads(
+                    await asyncio.to_thread(result_path.read_text, encoding="utf-8")
+                )
                 output = str(result.get("output", ""))[:MAX_OUTPUT_BYTES]
-                status = "timed out" if result.get("timed_out") else (
-                    "passed" if result.get("exit_code") == 0 else "failed"
+                status = (
+                    "timed out"
+                    if result.get("timed_out")
+                    else ("passed" if result.get("exit_code") == 0 else "failed")
                 )
                 return (
                     f"Sandbox run {status} (exit code: {result.get('exit_code')}).\n"
