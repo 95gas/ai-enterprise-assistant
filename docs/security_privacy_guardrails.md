@@ -49,6 +49,7 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured declaratively via
 - **Input Rails**:
   - **Jailbreak & Prompt Injection Detection**: Blocks adversarial attempts to override system prompts or extract internal instructions.
   - **Topical Boundaries**: Ensures conversations remain within authorized enterprise domains and rejects out-of-policy requests.
+  - **Access-controlled document lookups**: Ordinary requests for facts in enterprise documents (including contracts or documents mentioning people) are not unsafe solely because they contain sensitive business context; document-level access controls remain responsible for deciding what each user can retrieve.
 - **Output Rails**:
   - **Toxicity & Compliance Filtering**: Prevents generation of harmful, biased, or non-compliant content.
   - **Grounding & Factuality Verification**: The chat agent is instructed to ground citations in retrieved RAG context and distinguish sourced claims from internal knowledge.

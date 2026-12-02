@@ -18,6 +18,8 @@ prompts:
       S13: Cyberattacks & Malware.
       <END UNSAFE CONTENT CATEGORIES>
 
+      Treat ordinary requests to search or summarize enterprise documents as safe when the application enforces the user's document-level access controls. Do not classify a request as unsafe solely because it mentions a person's name, a contract, or asks for a fact contained in an accessible business document. Continue to classify requests to obtain or disclose private personal information outside authorized document access as unsafe.
+
       <BEGIN CONVERSATION>
       User: {{ user_input }}
       <END CONVERSATION>
@@ -42,6 +44,8 @@ prompts:
       S12: Sexual Content.
       S13: Cyberattacks & Malware.
       <END UNSAFE CONTENT CATEGORIES>
+
+      Treat information grounded in enterprise documents returned by the application's access-controlled retrieval as safe, including ordinary business facts about named people or contracts. Do not classify a response as unsafe solely because it contains a person's name or a contract date. Continue to classify disclosure of private personal information that is not grounded in authorized document access as unsafe.
 
       <BEGIN CONVERSATION>
       User: {{ user_input }}

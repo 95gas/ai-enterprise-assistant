@@ -21,6 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/demo/server/.venv/bin:$PATH"
 
 RUN uv sync --locked --no-dev \
+    && python -c "from marker.util import download_font; download_font()" \
     && python -m spacy download en_core_web_sm \
     && python -c "from unstructured.nlp.tokenize import download_nltk_packages; download_nltk_packages()"
 

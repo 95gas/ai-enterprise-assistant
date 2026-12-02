@@ -317,7 +317,15 @@ function UploadDocumentsCard() {
                           visibility_groups: form.getValues("documents").find(document => document.file.name === file.name)?.visibility_groups ?? [],
                           s3_bucket: "",
                           s3_path: "",
-                          method: "full",
+                          method: [
+                            "application/pdf",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            "application/msword",
+                            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                            "application/vnd.ms-powerpoint",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "application/vnd.ms-excel",
+                          ].includes(file.type) ? "fast" : "full",
                           tables: true,
                           images: true,
                         })))}
