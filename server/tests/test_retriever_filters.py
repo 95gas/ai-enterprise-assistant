@@ -1,4 +1,5 @@
 from src.services.rag.filters import build_start_query
+from src.services.rag.retriever import CustomRetriever
 
 
 def test_start_query_binds_every_filter_as_a_parameter():
@@ -41,3 +42,21 @@ def test_start_query_omits_unset_optional_filters():
     assert "$excluded_ids" not in query
     assert "$chunk_numbers" not in query
     assert "$page_numbers" not in query
+
+
+def test_retriever_uses_model_manager_for_default_embedder(monkeypatch):
+    """Test that the default embedder does not depend on the database manager."""
+    embed_model = object()
+
+    class FakeModelManager:
+        def get_model_from_config(self, _config):
+            return embed_model
+
+    monkeypatch.setattr(
+        "src.services.rag.retriever.ModelManager",
+        lambda: FakeModelManager(),
+    )
+
+    retriever = CustomRetriever(database_manager=object())
+
+    assert retriever._embed_model is embed_model

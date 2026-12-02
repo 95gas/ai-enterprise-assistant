@@ -110,8 +110,8 @@ class Neo4jDBManager:
         self.query_graph_db(
             "CREATE VECTOR INDEX vector IF NOT EXISTS FOR (node:Chunk) "
             f"ON (node.embedding) OPTIONS {{indexConfig: {{"
-            f"'vector.dimensions': {embedding_dimensions}, "
-            "'vector.similarity_function': 'cosine'}}}",
+            f"`vector.dimensions`: {embedding_dimensions}, "
+            "`vector.similarity_function`: 'cosine'}}",
         )
         self.query_graph_db(
             "CREATE FULLTEXT INDEX keyword IF NOT EXISTS FOR (node:Chunk) "

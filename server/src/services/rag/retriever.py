@@ -9,6 +9,7 @@ from src.knowledge.nodes import (
 )
 from src.common.connectors.neo4j.manager import Neo4jDBManager
 from src.common.logging.logger import DebugLogger
+from src.common.models.manager import ModelManager
 import re, json
 from src.services.rag.filters import build_start_query
 
@@ -57,7 +58,7 @@ class CustomRetriever:
         if embed_model is None:
             from config.settings import SettingsManager
 
-            embed_model = database_manager.model_manager.get_model_from_config(
+            embed_model = ModelManager().get_model_from_config(
                 SettingsManager.get_instance().get_settings().embedder
             )
         self._embed_model = embed_model

@@ -17,6 +17,7 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 | **[Security, Privacy & Guardrails](security_privacy_guardrails.md)** | Local database authentication, JWT/session management, NVIDIA NeMo Guardrails, automated PII redaction, RBAC document filtering, and secrets management. |
 | **[Frontend & White-Label Architecture](frontend_and_whitelabel.md)** | React + Vite + TypeScript client, Shadcn UI components, real-time agent trace visualization, token forecasting, i18n (`en`, `it`, `zh`), and tenant builds (`default`, `askme`, `necto`). |
 | **[Deployment, Observability & Testing](deployment_observability_testing.md)** | Docker Compose stack, DB initialization, Temporal workers, OpenTelemetry/Prometheus/Loki/Tempo/Grafana dashboards, and Pytest suite. |
+| **[Architecture & Scalability Recommendations](scalability_and_architecture.md)** | Current deployment constraints, a replica-safe target shape, production packaging options, and a phased path to scalable deployment. |
 
 ---
 
@@ -25,7 +26,7 @@ The system combines **hybrid vector retrieval** (dense vector search + full-text
 | Layer | Technologies & Frameworks |
 | :--- | :--- |
 | **Frontend Client** | React, TypeScript, Vite, Tailwind CSS, Shadcn/Radix UI, Lingui (`en`, `it`, `zh`), PDF.js, WebSockets |
-| **API Gateway & Services** | Python 3.10+, FastAPI, Uvicorn, Pydantic, `uv` dependency management |
+| **API Gateway & Services** | Python 3.10+, Flask/Flask-SocketIO gateway, FastAPI internal services, Pydantic, `uv` dependency management |
 | **Chat Agent & Tooling** | PydanticAI orchestrator and specialists, document/web/file retrieval, Markdown generation, approval-gated code sandbox |
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
 | **Retrieval & Knowledge** | Hybrid vector/full-text search over Neo4j, UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |

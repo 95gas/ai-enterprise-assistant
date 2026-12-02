@@ -14,7 +14,9 @@
 | `[DONE]` | **Add Descriptions to All Functions** | Added clear docstrings/descriptions to all production functions to support PydanticAI tool schemas and maintainability. |
 | `[DONE]` | **Rewrite Using PEP** | Refactor and format the codebase to strictly follow Python Enhancement Proposals (e.g., PEP 8 style, PEP 484 type hints). |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
-| `[ ]` | **Fis STOP** |  |
+| `[ ]` | **Fix STOP** |  |
+| `[ ]` | **understand how to scale it up** |  |
+| `[ ]` | **understand how to set up an evaluation pipeline** |  |
 
 ---
 
