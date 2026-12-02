@@ -1,7 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from src.common.document_processing.services import llm_service
+from src.shared.document_processing.services import llm_service
 
 
 def test_arun_keeps_configured_system_and_user_prompts_separate(monkeypatch):

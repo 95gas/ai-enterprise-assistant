@@ -43,7 +43,7 @@ services:
     replicas: 1
     port: 8000
     portEnv: AUTH_SERVICE_PORT
-    command: ["python", "-m", "src.services.authentication.app"]
+    command: ["python", "-m", "src.features.authentication.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   chat-service:
@@ -51,7 +51,7 @@ services:
     replicas: 1
     port: 8000
     portEnv: CHAT_SERVICE_PORT
-    command: ["python", "-m", "src.services.chat.app"]
+    command: ["python", "-m", "src.features.chat.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   rag-service:
@@ -59,27 +59,27 @@ services:
     replicas: 1
     port: 8000
     portEnv: RAG_SERVICE_PORT
-    command: ["python", "-m", "src.services.rag.app"]
+    command: ["python", "-m", "src.features.knowledge_retrieval.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   md-maker:
     enabled: true
     replicas: 1
     port: 8000
-    command: ["python", "-m", "uvicorn", "src.services.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "uvicorn", "src.features.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   md-ingestor:
     enabled: true
     replicas: 1
     port: 8000
-    command: ["python", "-m", "uvicorn", "src.services.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "uvicorn", "src.features.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   temporal-worker:
     enabled: true
     replicas: 1
-    command: ["python", "-m", "src.services.temporal.worker"]
+    command: ["python", "-m", "src.features.temporal.worker"]
     extraEnv:
       - name: TEMPORAL_ENABLED
         value: "true"
@@ -91,7 +91,7 @@ services:
     enabled: false
     replicas: 1
     port: 8012
-    command: ["uvicorn", "src.services.evaluation.app:app", "--host", "0.0.0.0", "--port", "8012", "--log-level", "info", "--loop", "asyncio"]
+    command: ["uvicorn", "src.features.evaluation.app:app", "--host", "0.0.0.0", "--port", "8012", "--log-level", "info", "--loop", "asyncio"]
     readinessPath: /evaluate/health
     livenessPath: /evaluate/health
     resources:

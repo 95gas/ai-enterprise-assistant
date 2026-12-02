@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.common.telemetry import configure_fastapi_metrics
+from src.shared.telemetry import configure_fastapi_metrics
 
 
 def test_fastapi_metrics_expose_request_count_and_route():

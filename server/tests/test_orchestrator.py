@@ -10,18 +10,18 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.test import TestModel
 
-from src.common.models.pydantic_ai_adapter import (
+from src.shared.models.pydantic_ai_adapter import (
     OpenRouterPydanticAIModel,
     build_pydantic_ai_model,
     to_pydantic_ai_messages,
 )
-from src.common.models.manager import ModelManager
-from src.services.chat import code_sandbox
-from src.services.chat.agents.orchestrator import OrchestratorAgent
-import src.services.chat.agents.orchestrator as orchestrator
-import src.services.chat.attachments as attachments
-from src.services.chat.hitl import HITLApprovalRequired, HITLGate
-from src.services.chat.schema import Source
+from src.shared.models.manager import ModelManager
+from src.features.chat.components import code_sandbox
+from src.features.chat.agents.orchestrator import OrchestratorAgent
+import src.features.chat.agents.orchestrator as orchestrator
+import src.features.chat.components.attachments as attachments
+from src.features.chat.components.hitl import HITLApprovalRequired, HITLGate
+from src.features.chat.schemas.schemas import Source
 
 
 class DummyDBManager:
@@ -31,7 +31,7 @@ class DummyDBManager:
 def create_agent(tmp_path, monkeypatch):
     """Create agent for the test."""
     monkeypatch.setattr(
-        "src.services.chat.workflows.base.STORAGE_CHATS",
+        "src.features.chat.workflows.chat_workflow.STORAGE_CHATS",
         tmp_path,
     )
     return OrchestratorAgent(

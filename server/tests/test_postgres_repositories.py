@@ -2,12 +2,12 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
-from src.common.connectors.postgres.base import PostgresManager
-from src.common.connectors.postgres.chat import ChatRepo
-from src.common.connectors.postgres.models import Base
-from src.common.connectors.postgres.token import TokenRepo
-from src.common.connectors.postgres.user import UserRepo
-from src.schema.user import User, UserPermissions
+from src.shared.connectors.postgres.base import PostgresManager
+from src.shared.connectors.postgres.chat import ChatRepo
+from src.shared.connectors.postgres.models import Base
+from src.shared.connectors.postgres.token import TokenRepo
+from src.shared.connectors.postgres.user import UserRepo
+from src.domain.schema.user import User, UserPermissions
 from config.settings import LLMConfig, SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()

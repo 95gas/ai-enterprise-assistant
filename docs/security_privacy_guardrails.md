@@ -20,11 +20,11 @@ flowchart TD
 
 ---
 
-## 1. Identity & Authentication (`services/authentication/`)
+## 1. Identity & Authentication (`server/src/features/authentication/`)
 
 - **Local Database Authentication**:
   - The Flask gateway authenticates users with `AuthService` and stores the authenticated identity in a signed Flask session cookie.
-  - Password verification and user lookup are implemented by `server/src/services/authentication/`.
+  - Password verification and user lookup are implemented by `server/src/features/authentication/`.
   - The standalone Authentication FastAPI service can also verify PostgreSQL users and issue bearer JWTs.
 - **JWT Session Management (`jwt_manager.py`)**:
   - The standalone service issues signed bearer tokens containing the user identity and configured claims.
@@ -32,7 +32,7 @@ flowchart TD
 
 ---
 
-## 2. Automated PII Redaction (`common/privacy/pii_redactor.py`)
+## 2. Automated PII Redaction (`server/src/shared/privacy/pii_redactor.py`)
 
 `pii_redactor.py` masks PII in document chunk text before embedding and indexing, in retrieved document-source excerpts (including previously saved conversations), and in application logs before they are written or displayed. Table source text is masked before table-description generation. Chunk metadata such as filenames and source-location indexes is preserved.
 
@@ -43,7 +43,7 @@ flowchart TD
 
 ---
 
-## 3. Programmable AI Safety with NVIDIA NeMo Guardrails (`common/privacy/nemo_guardrails.py`)
+## 3. Programmable AI Safety with NVIDIA NeMo Guardrails (`server/src/shared/privacy/nemo_guardrails.py`)
 
 The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config/chat.yaml` under `guardrail.llm` and `guardrail.rails`:
 
@@ -58,14 +58,14 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
 
 ---
 
-## 4. OPA RBAC & Document-Level Corpus Isolation (`services/authentication/opa.py`)
+## 4. OPA RBAC & Document-Level Corpus Isolation (`server/src/features/authentication/opa.py`)
 
 - **Open Policy Agent (OPA) Enforcement (`opa.py`)**:
   - Enforces role-based and group-based access control across chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), tools (`tool:web_search`, `tool:doc_search`), document ingestion (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL approval decisions (`hitl:approve`, `hitl:reject`).
   - Search-tool entitlements come from policy groups (`web-search-enabled`, `document-search-enabled`, or `demo-full-access`); chat requests cannot grant themselves tool access. Document-level visibility filtering remains an additional resource-level check.
   - Supports remote OPA server evaluation (`OPA_URL`) with fail-closed behavior (`OPA_FAIL_CLOSED=true`) and deterministic local policy fallback when no external OPA server is configured. `config/opa/rbac.rego` provides the equivalent policy for a separately deployed OPA server.
   - Exposes `POST /authorize` on the Authentication Service and `require_opa_permission(...)` FastAPI / Flask guards.
-- **Metadata-Driven Access Control (`services/rag/filters.py`)**:
+- **Metadata-Driven Access Control (`server/src/features/knowledge_retrieval/filters.py`)**:
   - Every ingested document chunk in the Neo4j-backed vector index carries visibility metadata.
   - At query time, the retriever applies mandatory access predicates to vector and full-text searches, preventing retrieval of unauthorized chunks.
 - **Scoped document retrieval**:

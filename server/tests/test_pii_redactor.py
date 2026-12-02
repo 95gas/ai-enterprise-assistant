@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pydantic import BaseModel
 
-from src.common.privacy.pii_redactor import (
+from src.shared.privacy.pii_redactor import (
     PresidioRedactor,
     redact_document_chunks,
     redact_document_sources,

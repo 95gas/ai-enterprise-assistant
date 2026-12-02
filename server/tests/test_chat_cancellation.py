@@ -3,7 +3,7 @@ from threading import Event, Thread
 
 import pytest
 
-from api.conversation import (
+from src.api.conversation import (
     ChatExecutionCancelled,
     _active_chat_cancellations,
     _active_chat_completions,

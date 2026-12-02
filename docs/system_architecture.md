@@ -19,7 +19,7 @@ flowchart TB
         GR["NeMo Guardrails & PII Redactor"]
     end
 
-    subgraph Microservices["Backend Microservices (server/src/services/)"]
+    subgraph Microservices["Backend Microservices (server/src/features/)"]
         Auth["Authentication Service<br/>(PostgreSQL + Bearer JWT / RBAC)"]
         Chat["Chat Service<br/>(Multi-Agent Orchestrator & Specialists)"]
         RAG["Hybrid RAG Service<br/>(Vector + Graph + Reranker)"]
@@ -75,23 +75,23 @@ flowchart TB
 
 ## Core Microservices Breakdown
 
-The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-submission base in `server/src/common/microservices/` (`base.py` and `schemas.py`). The authentication, chat, and RAG services are separate FastAPI applications with their own route and lifecycle setup. These contracts are covered by `server/tests/test_service_layout.py` and `server/tests/test_microservices_orchestration.py`.
+The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-submission base in `server/src/shared/microservices/` (`base.py` and `schemas.py`). The authentication, chat, knowledge-retrieval, and document-processing services are separate FastAPI applications under `server/src/features/`. These package boundaries are covered by `server/tests/test_service_layout.py` and `server/tests/test_microservices_orchestration.py`.
 
 ### 1. API Gateway (`server/app.py`)
 - **Role**: Unified external entry point for the React client and external API consumers.
 - **Responsibilities**:
-  - Mounts public routers (`server/api/login.py`, `server/api/conversation.py`, `server/api/ingest.py`).
+  - Mounts public routers (`server/src/api/login.py`, `server/src/api/conversation.py`, `server/src/api/ingest.py`).
   - Enforces request validation, CORS, authentication middleware, and rate/guardrail policies.
   - Exposes Prometheus `/metrics` endpoints and OpenTelemetry trace propagation headers.
 
-### 2. Authentication Service (`server/src/services/authentication/`)
+### 2. Authentication Service (`server/src/features/authentication/`)
 - **Role**: Identity verification, directory federation, and token lifecycle management.
 - **Key Modules**:
   - `database.py` & `hashing.py`: Local PostgreSQL credential storage with salted cryptographic password hashing.
   - `jwt_manager.py`: Issuance, verification, and expiration handling of stateless JSON Web Tokens (JWT).
   - `client.py`: Typed internal HTTP client used by the Gateway and sibling services to validate tokens.
 
-### 3. Chat & Multi-Agent Service (`server/src/services/chat/`)
+### 3. Chat & Multi-Agent Service (`server/src/features/chat/`)
 - **Role**: Conversational state management, intent routing to focused specialists, scoped search, file reading, Markdown/code generation, and final-answer streaming.
 - **Key Modules**:
   - `chat_manager.py` & `chat_history.py`: Conversation lifecycle, message persistence, and context window trimming.
@@ -100,7 +100,7 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
   - `workflows/base.py`: Shared retrieval, model, and streaming primitives used by the orchestrator.
   - `temporal.py`: Defines a bounded agent-loop workflow and client scaffold. The current chat request path does not invoke it, and Compose does not start its corresponding agent-loop worker.
 
-### 4. Vector RAG Service (`server/src/services/rag/`)
+### 4. Knowledge-Retrieval Service (`server/src/features/knowledge_retrieval/`)
 - **Role**: Knowledge retrieval combining semantic vector search and full-text search over the Neo4j-backed vector index.
 - **Key Modules**:
   - `orchestrator.py`: Initializes the vector RAG and chat orchestration components.
@@ -109,23 +109,23 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
   - `filters.py`: Metadata, tenant, and document-level access control filtering.
   - `reranker.py`: Cross-encoder / LLM-based relevance scoring to reorder retrieved passages before synthesis.
 
-### 5. Markdown Maker Service (`server/src/services/md_maker/`)
+### 5. Markdown Maker Service (`server/src/features/md_maker/`)
 - **Role**: Multi-format document ingestion, structural partitioning, and multimodal enrichment into clean Markdown.
 - **Key Modules**:
-  - `parser/pdf.py`, `parser/office.py`, `parser/generic.py`: Format-specific extractors for PDFs, DOCX/PPTX/XLSX, and plain text/HTML.
-  - `partitioner.py`: Logical document segmentation (headings, paragraphs, tables, embedded images, slides).
-  - `utils/language_detector.py`: Automatic language classification.
-  - `prompts/`: LLM/VLM prompt templates for describing images (`img_descr.md`), slides (`slide_descr.md`), and language detection (`lang_det.md`).
-  - `memory/manager.py` & `validator.py`: Intermediate state tracking and Markdown schema validation.
+  - `core/parser/pdf.py`, `core/parser/office.py`, `core/parser/generic.py`: Format-specific extractors for PDFs, DOCX/PPTX/XLSX, and plain text/HTML.
+  - `core/partitioner.py`: Logical document segmentation (headings, paragraphs, tables, embedded images, slides).
+  - `core/utils/language_detector.py`: Automatic language classification.
+  - `core/prompts/`: LLM/VLM prompt templates for describing images (`img_descr.md`), slides (`slide_descr.md`), and language detection (`lang_det.md`).
+  - `core/memory/manager.py` & `core/memory/validator.py`: Intermediate state tracking and Markdown schema validation.
 
-### 6. Markdown Ingestor Service (`server/src/services/md_ingestor/`)
+### 6. Markdown Ingestor Service (`server/src/features/md_ingestor/`)
 - **Role**: Transforms normalized Markdown artifacts into searchable vector embeddings.
 - **Key Modules**:
-  - `pipeline/chunker.py`: Structure-aware semantic text splitting with configurable overlap.
-  - `pipeline/embedder.py`: Batch embedding generation via `server/src/common/models/`.
-  - `pipeline/ingestor.py`: Atomic writes to the Vector Store and S3 artifact storage.
+  - `core/chunker.py`: Structure-aware semantic text splitting with configurable overlap.
+  - `core/embedder.py`: Batch embedding generation via `server/src/shared/models/`.
+  - `core/ingestor.py`: Atomic writes to the Vector Store and S3 artifact storage.
 
-### 7. Temporal Durable Execution Service (`server/src/services/temporal/`)
+### 7. Temporal Durable Execution Service (`server/src/features/temporal/`)
 - **Role**: Guarantees fault tolerance, retries, and state durability for long-running background operations.
 - **Key Modules**:
   - `workflows.py`: Document ingestion, batch deletion, extraction, and evaluation workflow definitions.
@@ -134,21 +134,21 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
 
 ---
 
-## Shared Foundation (`server/src/common/`)
+## Shared Foundation (`server/src/shared/`)
 
-Shared packages in `server/src/common/` provide reusable connectors and utilities. Individual services import the components they need:
+Shared packages in `server/src/shared/` provide reusable connectors and utilities. Individual services import the components they need:
 
-- **Connectors (`common/connectors/`)**:
+- **Connectors (`connectors/`)**:
   - `postgres/`: SQLAlchemy/asyncpg repositories for `chat`, `user`, `token`, and `feedback` (`models.py`, `base.py`).
   - `neo4j/manager.py`: Connection pooling and Cypher query execution.
   - `s3/manager.py`: Bucket operations for raw uploads and parsed Markdown files.
   - `sharepoint/manager.py`: Microsoft Graph / SharePoint document library synchronization.
-- **LLM & Model Management (`common/llm/` & `common/models/`)**:
+- **LLM & Model Management (`llm/` & `models/`)**:
   - `llm/manager.py`: Provider-agnostic chat/completion interface configured via `server/config/models.yaml`.
   - `models/manager.py`, `tokenizer.py`: PydanticAI model setup, provider embeddings, and token counting.
-- **Document Processing Primitives (`common/document_processing/`)**:
+- **Document Processing Primitives (`document_processing/`)**:
   - `parser/table.py` & `prompts/table_descr.md`: Converts complex tabular layouts into structured Markdown + natural-language summaries.
-- **Prompt Management (`common/prompt_manager.py`)**:
+- **Prompt Management (`prompt_manager.py`)**:
   - Loader and variable renderer for service-local Markdown templates. Chat-title prompts are configured inline with `llm_chat_name` in `chat.yaml`.
 
 ---
@@ -166,4 +166,4 @@ S3, and NeMo Guardrails load their configuration files directly:
 | `ingestion.yaml` | Chunking, date formatting, and private-document limits. |
 | `users.yaml` | Default account limits, group mappings, and permission rules. |
 | `evaluation.yaml` | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
-| `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback is implemented in `services/authentication/opa.py`. |
+| `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback is implemented in `src/features/authentication/opa.py`. |

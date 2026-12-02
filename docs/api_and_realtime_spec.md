@@ -1,6 +1,6 @@
 # API Reference & Real-Time Streaming Protocol
 
-The browser-facing REST surface is exposed by the Flask gateway (`server/app.py`) through three API modules in `server/api/`: `login.py`, `conversation.py`, and `ingest.py`. Real-time token streaming and multi-agent trace updates are delivered over Socket.IO. Standalone FastAPI applications also expose internal authentication, chat, RAG, and evaluation services.
+The browser-facing REST surface is exposed by the Flask gateway (`server/app.py`) through three API modules in `server/src/api/`: `login.py`, `conversation.py`, and `ingest.py`. Real-time token streaming and multi-agent trace updates are delivered over Socket.IO. Standalone FastAPI applications also expose internal authentication, chat, RAG, and evaluation services.
 
 ---
 
@@ -10,7 +10,7 @@ The Flask gateway uses a signed, server-managed session cookie and Flask-Login. 
 
 ---
 
-## 1. Authentication API (`server/api/login.py`)
+## 1. Authentication API (`server/src/api/login.py`)
 
 ### `POST /login`
 Authenticates a user against the local PostgreSQL user store and creates a Flask session.
@@ -35,7 +35,7 @@ Authenticates a user against the local PostgreSQL user store and creates a Flask
 
 ---
 
-## 2. Conversation & Multi-Agent API (`server/api/conversation.py`)
+## 2. Conversation & Multi-Agent API (`server/src/api/conversation.py`)
 
 Manages chat sessions, message turns, document scoping, user feedback, and token usage analytics.
 
@@ -57,7 +57,7 @@ The invoke route runs input through PII and guardrail handling, applies OPA auth
 
 ---
 
-## 3. Document Ingestion & Management API (`server/api/ingest.py`)
+## 3. Document Ingestion & Management API (`server/src/api/ingest.py`)
 
 Handles file uploads, SharePoint sync triggers, ingestion job status tracking, and corpus management.
 
@@ -67,7 +67,7 @@ Accepts indexed `multipart/form-data` fields (`file_0`, `visibility_groups_0`, `
 While the request is running, the service emits `docs-progress` to that socket only. Stages are `queued`, `extracting`, `converting`, `analyzing_tables`, `describing_tables`, `chunking`, `embedding`, `stored`, `indexing`, `ready`, and `failed`. The payload is `{ stage, filename, source_id, chunks_count?, error? }`. The shared Redis Socket.IO message queue is what allows Temporal and document-worker processes to publish to the gateway's connected browser.
 
 ### `POST /ingest/sharepoint`
-Triggers an incremental or full synchronization of configured SharePoint document libraries (`common/connectors/sharepoint/manager.py`).
+Triggers an incremental or full synchronization of configured SharePoint document libraries (`server/src/shared/connectors/sharepoint/manager.py`).
 
 ### `GET /general/v0/docs`
 Lists indexed documents accessible to the current user (`client/src/api/document.ts`).
@@ -91,7 +91,7 @@ Model chain-of-thought is not exposed. Progress messages are concise workflow/ag
 
 ---
 
-## 5. Internal Microservice Contracts (`common/microservices/schemas.py`)
+## 5. Internal Microservice Contracts (`server/src/shared/microservices/schemas.py`)
 
 Internal service-to-service HTTP calls use standardized Pydantic envelopes (`ServiceRequest` / `ServiceResponse`) carrying:
 - `traceparent` / `tracestate` W3C OpenTelemetry context headers.

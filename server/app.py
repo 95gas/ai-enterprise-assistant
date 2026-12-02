@@ -6,17 +6,17 @@ from werkzeug.exceptions import HTTPException
 from datetime import timedelta
 
 # Import your routes and managers
-from api.conversation import chat_router
-from api.ingest import ingest_router
-from api.login import login_router, login_manager
+from src.api.conversation import chat_router
+from src.api.ingest import ingest_router
+from src.api.login import login_router, login_manager
 
-from src.common.logging.logger import DebugLogger
-from src.common.privacy.pii_redactor import get_default_redactor
-from src.common.privacy.nemo_guardrails import NemoGuardrailsService
-from src.common.telemetry import configure_telemetry
-from src.common.realtime import _redis_url
-from src.services.chat.temporal import TemporalAgentLoopClient, temporal_enabled
-from src.services.rag.orchestrator import get_main_agent
+from src.shared.logging.logger import DebugLogger
+from src.shared.privacy.pii_redactor import get_default_redactor
+from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
+from src.shared.telemetry import configure_telemetry
+from src.shared.realtime import _redis_url
+from src.features.chat.temporal import TemporalAgentLoopClient, temporal_enabled
+from src.features.knowledge_retrieval.orchestrator import get_main_agent
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()

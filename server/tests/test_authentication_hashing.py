@@ -1,6 +1,6 @@
 import hashlib
 
-from src.services.authentication.hashing import PasswordHasher
+from src.features.authentication.hashing import PasswordHasher
 
 
 def test_password_hashes_are_salted_and_verified():

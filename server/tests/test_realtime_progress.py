@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
-from src.common import realtime
-from src.services.chat.agents.orchestrator import OrchestratorAgent
+from src.shared import realtime
+from src.features.chat.agents.orchestrator import OrchestratorAgent
 
 
 def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):

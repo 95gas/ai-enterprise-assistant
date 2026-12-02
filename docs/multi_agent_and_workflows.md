@@ -1,6 +1,6 @@
 # Chat Agent and Tools
 
-Each chat turn runs through an orchestrator in `server/src/services/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
+Each chat turn runs through an orchestrator in `server/src/features/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
 
 ## Orchestrator and specialists
 
@@ -16,7 +16,7 @@ Each chat turn runs through an orchestrator in `server/src/services/chat/agents/
 
 `server/config/chat.yaml` gives intent routing, web/document research, file reading, vision, Markdown writing, code generation, and answer synthesis separate `llm_*` settings. Each agent can independently select its model, provider, temperature, token limit, and reasoning configuration. Docker Compose starts a SearXNG container and points the chat service to it at `http://searxng:8080`; its JSON API is enabled in `docker/searxng/settings.yml`. The instance is exposed on `http://localhost:8088` by default; configure `SEARXNG_HOST`, `SEARXNG_PORT`, and a strong `SEARXNG_SECRET` in `server/config/secrets.env` before deployment. For a backend running outside Compose, set `SEARXNG_URL` to the instance base URL. The file also sets `WEB_SEARCH_TOP_PAGES` (default `5`) and upload bounds: up to five files, 10 MB per file, 20 MB total, and 20 pages per PDF. Independent retrieval, file-reading, and code-generation specialists run concurrently; code waits for uploaded-file findings when those are needed, and execution requests wait for approval. Markdown creation waits for specialist findings, and answer synthesis runs last. The supported uploaded formats are PDF, TXT, CSV, XLS, XLSX, PNG, JPG/JPEG, WEBP, and BMP. Uploaded content is treated as untrusted data, extracted content is bounded before summarization, and code execution only receives validated text workspace files.
 
-The web and document actions are granted by the configured OPA policy: `web-search-enabled` grants web search, `document-search-enabled` grants document search, and `demo-full-access` grants both. The local fallback policy is implemented in `server/src/services/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. Document visibility remains enforced by the retriever and the user's groups.
+The web and document actions are granted by the configured OPA policy: `web-search-enabled` grants web search, `document-search-enabled` grants document search, and `demo-full-access` grants both. The local fallback policy is implemented in `server/src/features/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. Document visibility remains enforced by the retriever and the user's groups.
 
 ## Progress and approvals
 

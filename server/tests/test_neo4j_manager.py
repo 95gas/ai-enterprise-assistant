@@ -1,4 +1,4 @@
-from src.common.connectors.neo4j.manager import Neo4jDBManager
+from src.shared.connectors.neo4j.manager import Neo4jDBManager
 
 
 def test_create_vector_store_uses_valid_cypher_index_config_keys(monkeypatch):

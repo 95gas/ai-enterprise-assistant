@@ -10,6 +10,7 @@ The root [README](../README.md) provides the system overview. The documents belo
 
 | Document | Scope & Audience |
 | :--- | :--- |
+| **[Codebase Structure & Function-Calling Flow](codebase_structure.md)** | Folder/file responsibilities, package boundaries, key entry points, and the main chat, upload, retrieval, ingestion, and authentication call paths. |
 | **[System & Microservices Architecture](system_architecture.md)** | Module-level service boundaries, shared connectors, configuration ownership, persistence details, and request-flow topology beyond the README architecture summary. |
 | **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Specialist responsibilities and dependencies, per-agent configuration, progress reporting, citations, approval gates, and code-runner isolation. |
 | **[Vector RAG & Document Ingestion Pipeline](hybrid_rag_and_ingestion.md)** | Step-by-step parsing, enrichment, chunking, provenance, Neo4j indexing, access filtering, retrieval, and real-time ingestion status. |
@@ -58,16 +59,18 @@ ai-enterprise-assistant/
 │   └── {chat,client,rag,server,services}/  # Service-specific Dockerfiles & DB bootstrap scripts
 ├── docs/                       # Architectural & operational Markdown documentation
 └── server/                     # Python 3.10+ backend monorepo
-    ├── api/                    # Flask Gateway blueprints (conversation, ingest, login)
     ├── config/                 # YAML service configs, prompts, guardrails, and secrets templates
-    ├── scripts/                # Admin & migration utilities (create_user, ES-to-Postgres migration)
+    ├── scripts/                # Administrative utilities (create_user)
     ├── src/
-    │   ├── common/             # Shared connectors, LLM/Model managers, guardrails, telemetry, schemas
-    │   ├── knowledge/          # Vector and Graph knowledge abstractions
-    │   ├── schema/             # Core domain Pydantic schemas (user)
-    │   ├── services/           # Independent microservices (authentication, chat, md_ingestor, md_maker, rag, temporal)
-    │   ├── user/               # User domain management
-    │   └── utils/              # Environment and bootstrap helpers
+    │   ├── api/                # Flask Gateway blueprints (conversation, ingest, login)
+    │   ├── domain/             # Knowledge graphs/provenance and core user/domain schemas
+    │   ├── features/           # Authentication, chat, evaluation, retrieval, ingestion, and Temporal applications
+    │   │   ├── chat/           # Chat API, agents, workflows, components, and chat schemas
+    │   │   ├── knowledge_retrieval/ # RAG orchestration, retrieval, reranking, and vector logic
+    │   │   ├── md_maker/       # Markdown conversion with core parsers, partitioning, memory, and utilities
+    │   │   ├── md_ingestor/    # Chunking, embedding, and ingestion core
+    │   │   └── temporal/       # Temporal activities, workflows, client, and worker
+    │   └── shared/             # Cross-feature connectors, LLMs/models, guardrails, telemetry, and schemas
     └── tests/                  # Automated Pytest unit and integration test suite
 ```
 

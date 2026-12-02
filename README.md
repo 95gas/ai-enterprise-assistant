@@ -9,6 +9,7 @@
 ## Table of Contents
 
 - [Key Features](#key-features)
+- [Codebase Map](#codebase-map)
 - [Architecture at a Glance](#architecture-at-a-glance)
 - [System Architecture](#system-architecture)
   - [Microservices](#microservices)
@@ -43,6 +44,8 @@
 ---
 
 ## Architecture at a Glance
+
+The platform uses a React and TypeScript client with a Flask/Socket.IO gateway, specialized AI and document-processing services, and dedicated stores for relational data, vectors and graphs, objects, tasks, and workflows.
 
 ```mermaid
 flowchart LR
@@ -145,13 +148,13 @@ sequenceDiagram
 | Service | Responsibility |
 | :--- | :--- |
 | **API Gateway** (`server/app.py`) | External entry point, CORS, API routing, JWT verification, Socket.IO streaming, and Prometheus/OpenTelemetry integration. |
-| **Authentication** (`server/src/services/authentication/`) | Local database login, password verification, signed JWT issuance and validation, authorization lookup, and OPA/RBAC policy enforcement. |
-| **Chat** (`server/src/services/chat/`) | Chat CRUD, conversation history, token/feedback tracking, PII redaction, NeMo guardrails, specialist-agent routing, answer streaming, and human-in-the-loop approvals. |
-| **RAG** (`server/src/services/rag/`) | Document listing/retrieval/deletion, dense vector plus full-text retrieval, metadata/RBAC filtering, reranking, Markdown page access, and Temporal ingestion submission. |
-| **MD Maker** (`server/src/services/md_maker/`) | Converts PDF, Office, text, HTML, and image inputs into structured Markdown. It handles layout partitioning, OCR, language detection, and table/image/slide descriptions. |
-| **MD Ingestor** (`server/src/services/md_ingestor/`) | Splits Markdown into semantic chunks, generates embeddings, writes chunks and vectors to Neo4j, stores Markdown/artifacts in S3, and performs batch deletion. |
-| **Temporal Worker** (`server/src/services/temporal/`) | Executes registered document extraction, ingestion, and deletion activities. Activities poll microservice task endpoints and send Temporal heartbeats. The evaluation workflow is defined but its activity is not registered by this worker. |
-| **Evaluation** (`server/src/services/evaluation/`) | Runs Ragas and optionally NeMo RAG benchmarks and stores reports as JSON or through the configured evaluation storage backend. |
+| **Authentication** (`server/src/features/authentication/`) | Local database login, password verification, signed JWT issuance and validation, authorization lookup, and OPA/RBAC policy enforcement. |
+| **Chat** (`server/src/features/chat/`) | Chat CRUD, conversation history, token/feedback tracking, PII redaction, NeMo guardrails, specialist-agent routing, answer streaming, and human-in-the-loop approvals. |
+| **Knowledge Retrieval** (`server/src/features/knowledge_retrieval/`) | Document listing/retrieval/deletion, dense vector plus full-text retrieval, metadata/RBAC filtering, reranking, Markdown page access, and Temporal ingestion submission. |
+| **MD Maker** (`server/src/features/md_maker/`) | Converts PDF, Office, text, HTML, and image inputs into structured Markdown. It handles layout partitioning, OCR, language detection, and table/image/slide descriptions. |
+| **MD Ingestor** (`server/src/features/md_ingestor/`) | Splits Markdown into semantic chunks, generates embeddings, writes chunks and vectors to Neo4j, stores Markdown/artifacts in S3, and performs batch deletion. |
+| **Temporal Worker** (`server/src/features/temporal/`) | Executes registered document extraction, ingestion, and deletion activities. Activities poll microservice task endpoints and send Temporal heartbeats. The evaluation workflow is defined but its activity is not registered by this worker. |
+| **Evaluation** (`server/src/features/evaluation/`) | Runs Ragas and optionally NeMo RAG benchmarks and stores reports as JSON or through the configured evaluation storage backend. |
 
 The legacy Flask server remains as a backward-compatible entry point. The Docker Compose topology also runs the isolated FastAPI services above, while the legacy server is gradually retained for compatible routes and schema initialization.
 
@@ -220,7 +223,7 @@ The application's `DebugLogger` also writes daily log files under the platform c
 
 ### Evaluation Pipeline
 
-The evaluation service is a separate FastAPI application (`server/src/services/evaluation/app.py`), exposed by Docker Compose on port `8012`. It benchmarks supplied test samples; it does **not** currently intercept or score every live chat request.
+The evaluation service is a separate FastAPI application (`server/src/features/evaluation/app.py`), exposed by Docker Compose on port `8012`. It benchmarks supplied test samples; it does **not** currently intercept or score every live chat request.
 
 ```mermaid
 flowchart LR
@@ -271,8 +274,8 @@ Results can be listed with `GET /evaluate/results` (optionally filtered by backe
 
 **Redis** is used in two runtime roles:
 
-1. Microservices use `server/src/common/microservices/base.py` to save task status and results under `task:<task_id>`. The Temporal activity helper polls `/tasks/<task_id>` every few seconds and uses `TASK_TTL` as the task lifetime.
-2. `src/common/realtime.py` uses Redis as the Flask-SocketIO message queue. This lets extraction and ingestion processes publish document progress to the correct browser socket even though the processes are separate from the gateway.
+1. Microservices use `server/src/shared/microservices/base.py` to save task status and results under `task:<task_id>`. The Temporal activity helper polls `/tasks/<task_id>` every few seconds and uses `TASK_TTL` as the task lifetime.
+2. `src/shared/realtime.py` uses Redis as the Flask-SocketIO message queue. This lets extraction and ingestion processes publish document progress to the correct browser socket even though the processes are separate from the gateway.
 
 **Temporal** coordinates multi-service work:
 
@@ -296,13 +299,17 @@ ai-enterprise-assistant/
 │   └── observability/          # OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana
 ├── docs/                       # Detailed architecture, API, RAG, security & ops documentation
 ├── server/                     # Python 3.10+ FastAPI backend & microservices
-│   ├── api/                    # Public Gateway routers (/login, /conversation, /ingest)
 │   ├── config/                 # YAML service configs, prompts, guardrails & secrets templates
-│   ├── scripts/                # Admin utilities (create_user.py, ES-to-Postgres migration)
+│   ├── scripts/                # Administrative utilities (create_user.py)
 │   ├── src/
-│   │   ├── common/             # Shared DB/S3/SharePoint connectors, LLM managers, privacy, telemetry
-│   │   ├── knowledge/          # Vector and Graph knowledge abstractions
-│   │   └── services/           # Microservices: authentication, chat, evaluation, md_ingestor, md_maker, rag, temporal
+│   │   ├── api/                # Public Gateway routers (/login, /conversation, /ingest)
+│   │   ├── domain/             # Knowledge/provenance and core user/domain schemas
+│   │   ├── features/           # Authentication, chat, evaluation, retrieval, ingestion, and Temporal applications
+│   │   │   ├── chat/           # API, agents, workflows, components, and schemas
+│   │   │   ├── knowledge_retrieval/ # RAG orchestration, retrieval, reranking, and vector logic
+│   │   │   ├── md_maker/       # Core parsers, partitioning, memory, and language utilities
+│   │   │   └── md_ingestor/    # Core chunking, embedding, and ingestion logic
+│   │   └── shared/             # DB/S3/Neo4j connectors, LLMs/models, privacy, and telemetry
 │   └── tests/                  # Automated Pytest unit & integration suite
 └── start-dev.ps1               # Windows local development multi-service launcher
 ```
@@ -484,7 +491,7 @@ These are recommended minimums for a local development deployment, not productio
    # Limited: can search documents visible to demo-readers, but not the web or upload
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers
    ```
-   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is granted by the configured OPA policy: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The local fallback policy is implemented in `server/src/services/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
+   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is granted by the configured OPA policy: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The local fallback policy is implemented in `server/src/features/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
 
    To upload a document, sign in as `demo-full@gmail.com`, open **Documents**, and upload a supported file. Choose **Common** to share it with selected visibility groups (for this example, include `demo-readers`), or **Private** to restrict it to the uploader. The account must have the matching `--upload-common` or `--upload-private` permission. Document search also requires policy authorization and only returns documents whose visibility groups the user belongs to. The limited account above can search the shared demo documents but cannot upload documents or use web search. Re-running a command for an existing email updates its upload permissions and password.
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*
@@ -556,12 +563,12 @@ For rapid iteration on backend services or the React UI:
      ```bash
      cd server
      ENV_FLAG=prod uv run --locked python app.py                                                                # Gateway (port 8080)
-     ENV_FLAG=prod AUTH_SERVICE_PORT=8003 uv run --locked python -m src.services.authentication.app             # Auth service (port 8003)
-     ENV_FLAG=prod uv run --locked python -m src.services.chat.app                                              # Chat service (port 8001)
-     ENV_FLAG=prod uv run --locked python -m src.services.rag.app                                               # RAG service (port 8002)
-     ENV_FLAG=prod uv run --locked uvicorn src.services.md_maker.app:app --host 0.0.0.0 --port 8005             # MD Maker (port 8005)
-     ENV_FLAG=prod uv run --locked uvicorn src.services.md_ingestor.app:app --host 0.0.0.0 --port 8006          # MD Ingestor (port 8006)
-     ENV_FLAG=prod TEMPORAL_ENABLED=true uv run --locked python -m src.services.temporal.worker                 # Temporal worker
+     ENV_FLAG=prod AUTH_SERVICE_PORT=8003 uv run --locked python -m src.features.authentication.app             # Auth service (port 8003)
+     ENV_FLAG=prod uv run --locked python -m src.features.chat.app                                              # Chat service (port 8001)
+     ENV_FLAG=prod uv run --locked python -m src.features.knowledge_retrieval.app                                               # RAG service (port 8002)
+     ENV_FLAG=prod uv run --locked uvicorn src.features.md_maker.app:app --host 0.0.0.0 --port 8005             # MD Maker (port 8005)
+     ENV_FLAG=prod uv run --locked uvicorn src.features.md_ingestor.app:app --host 0.0.0.0 --port 8006          # MD Ingestor (port 8006)
+     ENV_FLAG=prod TEMPORAL_ENABLED=true uv run --locked python -m src.features.temporal.worker                 # Temporal worker
      ```
      Then start the frontend dev server in another terminal:
      ```bash
@@ -585,11 +592,20 @@ uv run pytest -v
 
 ---
 
+## Codebase Map
+
+For a folder-by-folder and file-by-file implementation guide, including chat,
+upload, ingestion, retrieval, and authentication call flows, see
+[Codebase Structure and Function-Calling Flow](docs/codebase_structure.md).
+
+---
+
 ## Detailed Documentation
 
 The README is the high-level system tour. These focused documents add implementation details, contracts, operational steps, or production recommendations beyond the summaries above:
 
 - **[Documentation Hub](docs/README.md)** — Index of the deep dives and technology stack.
+- **[Codebase Structure & Function-Calling Flow](docs/codebase_structure.md)** — Folder/file responsibilities, package boundaries, key entry points, and major end-to-end call paths.
 - **[System & Microservices Architecture](docs/system_architecture.md)** — Module-level service responsibilities, shared connectors, configuration ownership, and architectural topology.
 - **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — Specialist selection/dependencies, per-agent configuration, progress events, approval gates, and sandbox isolation.
 - **[Vector RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — Conversion, multimodal enrichment, chunk metadata/provenance, indexing, access filtering, and retrieval stages.

@@ -1,4 +1,4 @@
-from src.common.connectors.postgres.base import get_postgres_manager
+from src.shared.connectors.postgres.base import get_postgres_manager
 
 
 if __name__ == "__main__":

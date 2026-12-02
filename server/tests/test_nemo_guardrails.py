@@ -5,7 +5,7 @@ import pytest
 
 from config.settings import SettingsManager
 from nemoguardrails import RailsConfig
-from src.common.privacy.nemo_guardrails import (
+from src.shared.privacy.nemo_guardrails import (
     GuardrailViolation,
     NemoGuardrailsService,
 )

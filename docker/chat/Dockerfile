@@ -17,7 +17,7 @@ RUN apt-get -y update && apt-get upgrade -y && apt-get install -y build-essentia
 lcov valgrind
 
 # install the cv2 dependencies
-RUN apt-get -y update && apt-get install -y ffmpeg libsm6 libxext6
+RUN apt-get -y update && apt-get install -y ffmpeg libsm6 libxext6 tesseract-ocr
 
 # Keeps Python from generating .pyc files in the container
 ENV PYTHONDONTWRITEBYTECODE=1

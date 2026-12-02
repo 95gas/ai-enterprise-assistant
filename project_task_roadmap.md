@@ -19,6 +19,11 @@
 | `[DONE]` | **understand how to set up an evaluation pipeline** |  |
 | `[ ]` | **Apply the new ui** |  |
 | `[ ]` | **add graphrag** |  |
+| `[ ]` | **update marker** |  |
+| `[ ]` | **fix feedback. Now we stored them in postgres but they are not enabled in the ui** |  |
+| `[ ]` | **add an automatic way to create tools on the fly and store them** |  |
+| `[ ]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
+
 
 
 

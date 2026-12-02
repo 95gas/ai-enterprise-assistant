@@ -10,8 +10,6 @@ from config.settings import (
     Settings,
     SettingsManager,
 )
-from src.utils.env_loader import EnvLoader
-
 settings = SettingsManager.get_instance().get_settings()
 
 
@@ -152,21 +150,3 @@ def test_legacy_database_url_is_supported_without_shared_postgres_values(
     configured = PostgresSettings(_env_file=legacy_env)
 
     assert configured.url == "postgresql+psycopg://old:old@db.example.test:5432/old"
-
-
-def test_env_loader_loads_configured_environment_file(tmp_path, monkeypatch):
-    """Test that env loader loads configured environment file."""
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    (config_dir / "secrets.env").write_text(
-        "POSTGRES_USER=demo\nOPENAI_API_KEY=local-key\n",
-        encoding="utf-8",
-    )
-    for key in ("POSTGRES_USER", "OPENAI_API_KEY"):
-        monkeypatch.delenv(key, raising=False)
-
-    loader = EnvLoader(config_dir)
-    loader.load_env_files()
-
-    assert os.environ["POSTGRES_USER"] == "demo"
-    assert os.environ["OPENAI_API_KEY"] == "local-key"

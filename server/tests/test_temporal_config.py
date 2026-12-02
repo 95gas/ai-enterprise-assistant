@@ -1,4 +1,4 @@
-from src.services.chat.temporal import temporal_enabled
+from src.features.chat.temporal import temporal_enabled
 
 
 def test_temporal_is_opt_in(monkeypatch):

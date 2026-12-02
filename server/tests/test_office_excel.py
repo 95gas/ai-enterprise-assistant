@@ -2,7 +2,7 @@ import asyncio
 
 import pandas as pd
 
-from src.services.md_maker.services.parser.office import OfficeHelper
+from src.features.md_maker.core.parser.office import OfficeHelper
 
 
 class FakeLogger:

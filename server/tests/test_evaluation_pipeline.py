@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 
-from src.services.evaluation.schemas import (
+from src.features.evaluation.schemas import (
     BenchmarkReport,
     EvalRunResult,
     EvalSample,
@@ -34,8 +34,8 @@ from src.services.evaluation.schemas import (
     MetricName,
     TriggerEvalRequest,
 )
-from src.services.evaluation.storage import JsonEvalStorage
-from src.services.evaluation.dataset_loader import load_dataset
+from src.features.evaluation.storage import JsonEvalStorage
+from src.features.evaluation.dataset_loader import load_dataset
 
 
 # =============================================================================
@@ -225,7 +225,7 @@ class TestRagasEvaluator:
     async def test_run_success(self, sample: EvalSample) -> None:
         """RagasEvaluator.run() correctly parses a mocked ragas result."""
         import pandas as pd
-        from src.services.evaluation.ragas_evaluator import RagasEvaluator
+        from src.features.evaluation.ragas_evaluator import RagasEvaluator
 
         mock_df = pd.DataFrame(
             [
@@ -250,7 +250,7 @@ class TestRagasEvaluator:
 
         with (
             patch(
-                "src.services.evaluation.ragas_evaluator.evaluate",
+                "src.features.evaluation.ragas_evaluator.evaluate",
                 return_value=mock_result,
             ),
             patch.object(evaluator, "_build_ragas_llm", return_value=MagicMock()),
@@ -267,7 +267,7 @@ class TestRagasEvaluator:
     @pytest.mark.asyncio
     async def test_run_failure_returns_failed_status(self, sample: EvalSample) -> None:
         """When ragas.evaluate() raises, run() returns FAILED status."""
-        from src.services.evaluation.ragas_evaluator import RagasEvaluator
+        from src.features.evaluation.ragas_evaluator import RagasEvaluator
 
         evaluator = RagasEvaluator(model_name="gpt-4o-mini")
 
@@ -277,7 +277,7 @@ class TestRagasEvaluator:
                 evaluator, "_build_ragas_embeddings", return_value=MagicMock()
             ),
             patch(
-                "src.services.evaluation.ragas_evaluator.evaluate",
+                "src.features.evaluation.ragas_evaluator.evaluate",
                 side_effect=RuntimeError("API error"),
             ),
         ):
@@ -288,7 +288,7 @@ class TestRagasEvaluator:
 
     def test_samples_to_ragas_dataset(self, sample: EvalSample) -> None:
         """EvalSample → Ragas SingleTurnSample conversion."""
-        from src.services.evaluation.ragas_evaluator import RagasEvaluator
+        from src.features.evaluation.ragas_evaluator import RagasEvaluator
 
         evaluator = RagasEvaluator()
         dataset = evaluator._samples_to_ragas_dataset([sample])
@@ -307,7 +307,7 @@ class TestNemoEvaluatorClient:
         self, sample: EvalSample
     ) -> None:
         """When the service is unreachable, the run should fail gracefully."""
-        from src.services.evaluation.nemo_evaluator import NemoEvaluatorClient
+        from src.features.evaluation.nemo_evaluator import NemoEvaluatorClient
         import httpx
 
         client = NemoEvaluatorClient(base_url="http://localhost:9999")
@@ -321,7 +321,7 @@ class TestNemoEvaluatorClient:
     @pytest.mark.asyncio
     async def test_run_benchmark_success(self, sample: EvalSample) -> None:
         """Full happy-path: health OK → submit → poll → extract scores."""
-        from src.services.evaluation.nemo_evaluator import NemoEvaluatorClient
+        from src.features.evaluation.nemo_evaluator import NemoEvaluatorClient
 
         health_resp = MagicMock(status_code=200)
         submit_resp = MagicMock(status_code=200)
@@ -353,7 +353,7 @@ class TestNemoEvaluatorClient:
 
     def test_build_payload_structure(self, sample: EvalSample) -> None:
         """_build_payload produces the expected NeMo API shape."""
-        from src.services.evaluation.nemo_evaluator import NemoEvaluatorClient
+        from src.features.evaluation.nemo_evaluator import NemoEvaluatorClient
 
         payload = NemoEvaluatorClient._build_payload(
             samples=[sample],
@@ -396,7 +396,7 @@ class TestBenchmarkRunner:
     @pytest.fixture
     def runner(self, eval_config: Dict, tmp_path: Path) -> "BenchmarkRunner":
         """Provide the benchmark runner fixture."""
-        from src.services.evaluation.benchmark_runner import BenchmarkRunner
+        from src.features.evaluation.benchmark_runner import BenchmarkRunner
 
         storage = JsonEvalStorage(root_dir=str(tmp_path))
         return BenchmarkRunner(storage=storage, eval_config=eval_config)
@@ -405,7 +405,7 @@ class TestBenchmarkRunner:
         self, runner: "BenchmarkRunner", monkeypatch
     ) -> None:
         """Test that ragas evaluator uses shared llm settings."""
-        import src.services.evaluation.benchmark_runner as benchmark_runner
+        import src.features.evaluation.benchmark_runner as benchmark_runner
 
         captured = {}
 
@@ -426,7 +426,7 @@ class TestBenchmarkRunner:
     async def test_run_produces_report(self, runner: "BenchmarkRunner") -> None:
         """Full runner with mocked Ragas produces a BenchmarkReport."""
         import pandas as pd
-        from src.services.evaluation.ragas_evaluator import RagasEvaluator
+        from src.features.evaluation.ragas_evaluator import RagasEvaluator
 
         mock_df = pd.DataFrame(
             [
@@ -441,7 +441,7 @@ class TestBenchmarkRunner:
 
         with (
             patch(
-                "src.services.evaluation.ragas_evaluator.evaluate",
+                "src.features.evaluation.ragas_evaluator.evaluate",
                 return_value=mock_result,
             ),
             patch.object(RagasEvaluator, "_build_ragas_llm", return_value=MagicMock()),
@@ -510,10 +510,10 @@ class TestEvalAPI:
     def client(self, tmp_path: Path):
         """Provide the test client fixture."""
         from fastapi.testclient import TestClient
-        from src.services.evaluation import app as eval_app
+        from src.features.evaluation import app as eval_app
 
         # Patch the shared runner with a tmp-storage version
-        import src.services.evaluation.app as eval_app_module
+        import src.features.evaluation.app as eval_app_module
 
         storage = JsonEvalStorage(root_dir=str(tmp_path))
         eval_app_module._runner = eval_app_module._runner.__class__(

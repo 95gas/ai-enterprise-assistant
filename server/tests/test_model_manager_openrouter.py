@@ -1,8 +1,8 @@
 import pytest
 
-from src.common.models.manager import ModelManager
-from src.common.models.manager import EmbeddingModel
-from src.common.models.pydantic_ai_adapter import OpenRouterPydanticAIModel
+from src.shared.models.manager import ModelManager
+from src.shared.models.manager import EmbeddingModel
+from src.shared.models.pydantic_ai_adapter import OpenRouterPydanticAIModel
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()

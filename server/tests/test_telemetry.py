@@ -1,4 +1,4 @@
-from src.common.telemetry import _scrub_http_request, configure_telemetry
+from src.shared.telemetry import _scrub_http_request, configure_telemetry
 
 
 class FakeSpan:

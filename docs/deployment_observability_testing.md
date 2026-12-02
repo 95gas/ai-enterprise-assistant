@@ -12,8 +12,8 @@ The `docker/docker-compose.yml` file orchestrates the local and single-host deve
 | :--- | :--- |
 | `docker/client/Dockerfile` | Multi-stage Node/Vite build served by Nginx (`client/nginx.conf`). |
 | `docker/server/Dockerfile` | Flask/Socket.IO API Gateway (`server/app.py`) when built as a separate image. |
-| `docker/chat/Dockerfile` | Chat & Multi-Agent Orchestration microservice (`services/chat/`). |
-| `docker/rag/Dockerfile` | Hybrid Vector + Graph RAG microservice (`services/rag/`). |
+| `docker/chat/Dockerfile` | Chat & Multi-Agent Orchestration microservice (`server/src/features/chat/`). |
+| `docker/rag/Dockerfile` | Knowledge-retrieval microservice (`server/src/features/knowledge_retrieval/`). |
 | `docker/services/Dockerfile` | Ingestion (`md_maker`, `md_ingestor`), Authentication, and Temporal workers. |
 | **Infrastructure Services** | PostgreSQL, Neo4j, S3-compatible Object Storage, Redis, Temporal Server, SearXNG web search, and the optional Observability Stack. |
 
@@ -50,21 +50,12 @@ docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml
 
 ---
 
-## 2. Legacy Elasticsearch Migration
-
-Elasticsearch migration support is not currently implemented by a checked-in
-command. The repository retains legacy connector code and migration-related test
-references, but no migration utility should be considered available until the
-missing implementation is restored and verified.
-
----
-
-## 3. Temporal Durable Workers (`services/temporal/`)
+## 2. Temporal Durable Workers (`server/src/features/temporal/`)
 
 Temporal currently orchestrates the document-processing workflows independently of the synchronous service implementation:
-- **Worker Process (`src/services/temporal/worker.py`)**: Polls the microservices task queue and registers document extraction, ingestion, and deletion activities. It also registers the workflow definitions in `workflows.py`.
-- **Client Integration (`src/services/temporal/client.py`)**: Used by the document-ingestion API paths to start ingestion, extraction, and deletion workflows and wait for their results.
-- **Chat workflow scaffold (`src/services/chat/temporal.py`)**: Defines a bounded agent-loop workflow/client, but the chat request path does not call it and Compose does not start its separate agent-loop worker.
+- **Worker Process (`src/features/temporal/worker.py`)**: Polls the microservices task queue and registers document extraction, ingestion, and deletion activities. It also registers the workflow definitions in `workflows.py`.
+- **Client Integration (`src/features/temporal/client.py`)**: Used by the document-ingestion API paths to start ingestion, extraction, and deletion workflows and wait for their results.
+- **Chat workflow scaffold (`src/features/chat/temporal.py`)**: Defines a bounded agent-loop workflow/client, but the chat request path does not call it and Compose does not start its separate agent-loop worker.
 - **Evaluation caveat**: `EvaluationWorkflow` is among the registered workflow definitions, but `run_evaluation_activity` is not in this worker's activity list. The workflow therefore cannot currently complete on this worker. The evaluation REST service instead uses its own FastAPI background tasks for asynchronous requests.
 - **Configuration Validation**: Verified by `server/tests/test_temporal_config.py`.
 
@@ -72,7 +63,7 @@ Temporal currently orchestrates the document-processing workflows independently 
 
 ## 4. Full-Stack Observability (`docker/observability/`)
 
-Observability is split between Prometheus scraping and the Flask gateway's optional OpenTelemetry export. The Authentication, Chat, RAG, MD Maker, and MD Ingestor FastAPI services use `configure_fastapi_metrics` in `server/src/common/telemetry.py` to expose request/process metrics at `/metrics`; they are not configured there to export OTLP logs or traces. The Evaluation FastAPI service is not currently instrumented or included in the Prometheus scrape configuration. When `OTEL_ENABLED=true`, the Flask gateway exposes its Prometheus metrics endpoint and exports traces and logs from the `ask.telemetry` logger to the OpenTelemetry Collector. Prometheus scrapes the configured application `/metrics` endpoints directly and also scrapes the Collector's Prometheus exporter:
+Observability is split between Prometheus scraping and the Flask gateway's optional OpenTelemetry export. The Authentication, Chat, RAG, MD Maker, and MD Ingestor FastAPI services use `configure_fastapi_metrics` in `server/src/shared/telemetry.py` to expose request/process metrics at `/metrics`; they are not configured there to export OTLP logs or traces. The Evaluation FastAPI service is not currently instrumented or included in the Prometheus scrape configuration. When `OTEL_ENABLED=true`, the Flask gateway exposes its Prometheus metrics endpoint and exports traces and logs from the `ask.telemetry` logger to the OpenTelemetry Collector. Prometheus scrapes the configured application `/metrics` endpoints directly and also scrapes the Collector's Prometheus exporter:
 
 Enable the Compose `observability` profile when `OTEL_ENABLED=true`. If the profile is off (as recommended with the low-memory override), set `OTEL_ENABLED=false` to avoid retry messages from exporters targeting an unavailable collector.
 
@@ -165,15 +156,15 @@ The Temporal workflow definition points to the same benchmark runner through `ru
 
 | Module | Description |
 |:---|:---|
-| `src/services/evaluation/schemas.py` | Pydantic types: `EvalSample`, `EvalRunResult`, `BenchmarkReport`. |
-| `src/services/evaluation/ragas_evaluator.py` | Wraps Ragas 0.3 `evaluate()` with `SingleTurnSample` API. |
-| `src/services/evaluation/nemo_evaluator.py` | Async REST client for the NeMo Evaluator microservice. |
-| `src/services/evaluation/benchmark_runner.py` | Orchestrates both backends concurrently; regression detection. |
-| `src/services/evaluation/dataset_loader.py` | Loads YAML golden-question datasets from `config/evaluation/datasets/`. |
-| `src/services/evaluation/storage.py` | `JsonEvalStorage` (default) and `PostgresEvalStorage`. |
-| `src/services/evaluation/app.py` | FastAPI microservice exposing eval endpoints. |
-| `src/services/temporal/workflows.py` | `EvaluationWorkflow`, which can be started by a Temporal client or an externally configured schedule. |
-| `src/services/temporal/activities.py` | Implements `run_evaluation_activity`; it is not currently registered by `src/services/temporal/worker.py`. |
+| `src/features/evaluation/schemas.py` | Pydantic types: `EvalSample`, `EvalRunResult`, `BenchmarkReport`. |
+| `src/features/evaluation/ragas_evaluator.py` | Wraps Ragas 0.3 `evaluate()` with `SingleTurnSample` API. |
+| `src/features/evaluation/nemo_evaluator.py` | Async REST client for the NeMo Evaluator microservice. |
+| `src/features/evaluation/benchmark_runner.py` | Orchestrates both backends concurrently; regression detection. |
+| `src/features/evaluation/dataset_loader.py` | Loads YAML golden-question datasets from `config/evaluation/datasets/`. |
+| `src/features/evaluation/storage.py` | `JsonEvalStorage` (default) and `PostgresEvalStorage`. |
+| `src/features/evaluation/app.py` | FastAPI microservice exposing eval endpoints. |
+| `src/features/temporal/workflows.py` | `EvaluationWorkflow`, which can be started by a Temporal client or an externally configured schedule. |
+| `src/features/temporal/activities.py` | Implements `run_evaluation_activity`; it is not currently registered by `src/features/temporal/worker.py`. |
 
 ### Configuration
 

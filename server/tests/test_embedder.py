@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.common.errors import FileProcessingError
-from src.services.md_ingestor.services.pipeline.embedder import Embedder
+from src.shared.errors import FileProcessingError
+from src.features.md_ingestor.core.embedder import Embedder
 
 
 class FakeLogger:

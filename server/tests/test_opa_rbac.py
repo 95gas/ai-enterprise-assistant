@@ -1,7 +1,7 @@
 import asyncio
 
-from src.schema.user import User, UserPermissions
-from src.services.authentication.opa import OPARBACEnforcer
+from src.domain.schema.user import User, UserPermissions
+from src.features.authentication.opa import OPARBACEnforcer
 
 
 def _make_user(

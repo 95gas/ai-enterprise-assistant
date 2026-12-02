@@ -1,7 +1,7 @@
 import sys
 
 from scripts import create_user
-from src.services.authentication.hashing import PasswordHasher
+from src.features.authentication.hashing import PasswordHasher
 
 
 def test_create_user_hashes_password_before_saving(monkeypatch):

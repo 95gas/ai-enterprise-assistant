@@ -2,14 +2,14 @@ import pytest
 
 pytest.importorskip("temporalio")
 
-from src.services.chat.temporal import temporal_enabled
-from src.services.temporal.workflows import (
+from src.features.chat.temporal import temporal_enabled
+from src.features.temporal.workflows import (
     DocumentIngestionWorkflow,
     DocumentBatchDeleteWorkflow,
     DocumentExtractionWorkflow,
     ALL_WORKFLOWS,
 )
-from src.services.temporal.client import TemporalMicroserviceClient
+from src.features.temporal.client import TemporalMicroserviceClient
 
 
 def test_redis_settings_configuration():

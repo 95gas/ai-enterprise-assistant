@@ -2,7 +2,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from src.common.models.tokenizer import TokenCounter
+from src.shared.models.tokenizer import TokenCounter
 
 
 def test_huggingface_provider_uses_local_model_tokenizer(monkeypatch):

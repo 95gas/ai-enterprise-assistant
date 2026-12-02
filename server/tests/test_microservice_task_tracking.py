@@ -5,7 +5,7 @@ import pytest
 import redis
 from fastapi import HTTPException
 
-from src.common.microservices.base import Microservice
+from src.shared.microservices.base import Microservice
 
 
 class _ConcreteMicroservice(Microservice):

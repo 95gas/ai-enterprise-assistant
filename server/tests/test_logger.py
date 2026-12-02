@@ -1,5 +1,5 @@
-from src.common.logging import logger as logger_module
-from src.common.logging.logger import DebugLogger
+from src.shared.logging import logger as logger_module
+from src.shared.logging.logger import DebugLogger
 
 
 class IdentityRedactor:

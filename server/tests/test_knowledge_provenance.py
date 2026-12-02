@@ -1,12 +1,12 @@
 from pathlib import Path
 
-from src.common.schema.documents import (
+from src.shared.schema.documents import (
     DocumentToIngest,
     DocumentToProcess,
     MarkdownPage,
 )
-from src.knowledge.provenance import ProvenanceTracker, generate_uuid7, is_valid_uuid7
-from src.services.chat.schema import Source
+from src.domain.knowledge.provenance import ProvenanceTracker, generate_uuid7, is_valid_uuid7
+from src.features.chat.schemas.schemas import Source
 
 
 def test_uuid7_generation_and_validation():
@@ -83,4 +83,4 @@ def test_document_and_source_schemas_carry_stable_knowledge_source_id():
         filename="manual.pdf",
         id="node-1",
     )
-    assert src.knowledge_source_id == doc.knowledge_source_id
+    assert src.domain.knowledge_source_id == doc.knowledge_source_id

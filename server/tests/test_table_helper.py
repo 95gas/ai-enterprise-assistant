@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.common.document_processing.parser.table import TableHelper
-from src.common.document_processing.schemas.schemas import TableDescription
+from src.shared.document_processing.parser.table import TableHelper
+from src.shared.document_processing.schemas.schemas import TableDescription
 
 
 class FakePromptManager:

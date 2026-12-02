@@ -1,8 +1,8 @@
 # Vector RAG Engine & Document Ingestion Pipeline
 
-The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`server/src/knowledge/provenance.py`) into retrieval and citations.
+The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`server/src/domain/knowledge/provenance.py`) into retrieval and citations.
 
-Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
+Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`server/src/api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
 
 ### Live document processing status
 
@@ -20,17 +20,17 @@ flowchart LR
         S3Raw["S3 Raw Bucket"]
     end
 
-    subgraph Stage1["Stage 1: MD Maker (services/md_maker/)"]
+    subgraph Stage1["Stage 1: MD Maker (server/src/features/md_maker/)"]
         Parsers["Format Parsers<br/>PDF | Office | Generic"]
         Part["Partitioner & Table Parser<br/>(parser/table.py)"]
         VLM["Multimodal Enrichment<br/>Images | Slides | Tables | LangDet"]
         MDVal["Memory & MD Validator"]
     end
 
-    subgraph Stage2["Stage 2: MD Ingestor (services/md_ingestor/)"]
+    subgraph Stage2["Stage 2: MD Ingestor (server/src/features/md_ingestor/)"]
         StoreMD["Upload Markdown pages to S3"]
-        Chunk["Structure-Aware Chunker<br/>(pipeline/chunker.py)"]
-        Embed["Batch Embedder<br/>(pipeline/embedder.py)"]
+        Chunk["Structure-Aware Chunker<br/>(core/chunker.py)"]
+        Embed["Batch Embedder<br/>(core/embedder.py)"]
     end
 
     subgraph Stores["Knowledge Stores"]
@@ -38,7 +38,7 @@ flowchart LR
         Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Vector RAG (services/rag/)"]
+    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/knowledge_retrieval/)"]
         Filter["Metadata & RBAC Filters<br/>(filters.py)"]
         Retriever["Vector + Full-Text Retriever<br/>(retriever.py)"]
         Rerank["Cross-Encoder / LLM Reranker<br/>(reranker.py)"]
@@ -56,41 +56,41 @@ flowchart LR
 
 ---
 
-## Stage 1: Document Conversion (`services/md_maker/`)
+## Stage 1: Document Conversion (`server/src/features/md_maker/`)
 
 The **`md_maker`** microservice converts heterogeneous enterprise files into clean, self-contained, semantically enriched Markdown documents.
 
-### 1. Multi-Format Parsers (`md_maker/parser/`)
+### 1. Multi-Format Parsers (`core/parser/`)
 - **`pdf.py`**: Extracts text blocks, layout coordinates, embedded images, and multi-column structures from PDF documents.
 - **`office.py`**: Parses Microsoft Office formats (`.docx`, `.pptx`, `.xlsx`), preserving slide boundaries, speaker notes, sheet names, and document hierarchy.
 - **`generic.py`**: Handles Markdown, plain text, CSV, HTML, and structured text files.
 
 ### 2. Structural Partitioning & Table Enrichment
-- **`partitioner.py`**: Splits raw parsed elements into typed blocks (Headings, Narrative Text, Tables, Figures, Slides).
-- **`common/document_processing/parser/table.py`**: Reconstructs complex tables into valid Markdown tables and invokes `common/document_processing/services/llm_service.py` with `prompts/table_descr.md` to generate a natural-language semantic summary of each table's contents and metrics.
+- **`core/partitioner.py`**: Splits raw parsed elements into typed blocks (Headings, Narrative Text, Tables, Figures, Slides).
+- **`server/src/shared/document_processing/parser/table.py`**: Reconstructs complex tables into valid Markdown tables and invokes `server/src/shared/document_processing/services/llm_service.py` with `core/prompts/table_descr.md` to generate a natural-language semantic summary of each table's contents and metrics.
 
 ### 3. Multimodal & Linguistic Enrichment
-- **Image Description (`prompts/img_descr.md`)**: Vision-Language Models (VLMs) describe charts, diagrams, schematics, and screenshots embedded in PDFs/documents so visual knowledge becomes searchable via text and vector queries.
-- **Slide Description (`prompts/slide_descr.md`)**: Synthesizes slide visuals + bullet points + speaker notes into cohesive slide-level summaries.
-- **Language Detection (`utils/language_detector.py` & `prompts/lang_det.md`)**: Tags each document and section with ISO language codes (e.g., `en`, `it`, `zh`) for downstream filtering and tokenizer selection.
-- **Validation (`memory/manager.py` & `memory/validator.py`)**: Ensures generated Markdown conforms to `common/schema/documents.py` before persisting to S3 (`common/connectors/s3/manager.py`).
+- **Image Description (`core/prompts/img_descr.md`)**: Vision-Language Models (VLMs) describe charts, diagrams, schematics, and screenshots embedded in PDFs/documents so visual knowledge becomes searchable via text and vector queries.
+- **Slide Description (`core/prompts/slide_descr.md`)**: Synthesizes slide visuals + bullet points + speaker notes into cohesive slide-level summaries.
+- **Language Detection (`core/utils/language_detector.py` & `core/prompts/lang_det.md`)**: Tags each document and section with ISO language codes (e.g., `en`, `it`, `zh`) for downstream filtering and tokenizer selection.
+- **Validation (`core/memory/manager.py` & `core/memory/validator.py`)**: Ensures generated Markdown conforms to `server/src/shared/schema/documents.py` before persisting to S3 (`server/src/shared/connectors/s3/manager.py`).
 
 ---
 
-## Stage 2: Chunking & Vector Indexing (`services/md_ingestor/`)
+## Stage 2: Chunking & Vector Indexing (`server/src/features/md_ingestor/`)
 
 The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (directly via HTTP or orchestrated asynchronously via Temporal `activities.py`).
 
-1. **Structure-Aware Chunking (`pipeline/chunker.py`)**:
+1. **Structure-Aware Chunking (`core/chunker.py`)**:
    - Respects Markdown heading hierarchies (`#`, `##`, `###`), code fences, and table boundaries so tables and semantic sections are not arbitrarily severed mid-row.
    - Attaches rich provenance metadata to every chunk: `document_id`, `filename`, `page_number`, `section_title`, `language`, `source_type` (S3/SharePoint/Upload), and access-control tags.
-2. **Dense Vector Embedding (`pipeline/embedder.py`)**:
-   - Computes dense vector representations using the configured embedding model in `models.yaml` and `common/models/manager.py`.
-3. **Vector Indexing (`pipeline/ingestor.py` & `src/knowledge/vector/`)**:
+2. **Dense Vector Embedding (`core/embedder.py`)**:
+   - Computes dense vector representations using the configured embedding model in `models.yaml` and `server/src/shared/models/manager.py`.
+3. **Vector Indexing (`core/ingestor.py` & `src/domain/knowledge/vector/`)**:
    - Converts embedded chunks and their metadata into vector-store records.
-   - Upserts chunk text, embeddings, and metadata into Neo4j via `knowledge/vector/manager.py`.
+   - Upserts chunk text, embeddings, and metadata into Neo4j via `server/src/domain/knowledge/vector/manager.py`.
 
-## Stage 3: Vector RAG Retrieval (`services/rag/`)
+## Stage 3: Knowledge-Retrieval (`server/src/features/knowledge_retrieval/`)
 
 When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 
