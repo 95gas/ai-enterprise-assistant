@@ -1,4 +1,4 @@
-from features.rag.chat import temporal_enabled
+from src.features.temporal.config import temporal_enabled
 
 
 def test_temporal_is_opt_in(monkeypatch):

@@ -73,7 +73,7 @@ def test_response_iteration_stops_when_cancel_event_is_set():
         yield "unreachable"
 
     async def run():
-        """Run the fake workflow."""
+        """Run the fake response generator."""
         cancel_event = Event()
         next_response = asyncio.create_task(
             _next_response_or_cancel(stalled_response().__aiter__(), cancel_event)

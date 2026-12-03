@@ -67,8 +67,8 @@ ai-enterprise-assistant/
     │   ├── domain/             # Knowledge graphs/provenance and core user/domain schemas
     │   ├── features/           # Authentication, chat, evaluation, retrieval, ingestion, and Temporal applications
     │   │   ├── rag/            # Independently runnable chat and knowledge-retrieval apps
-    │   │   │   ├── chat/       # Chat API, agents, workflows, components, and chat schemas
-    │   │   │   └── knowledge_retrieval/ # Retrieval API, reranking, and vector logic
+    │   │   │   ├── chat/       # Chat API, agents, components, and chat schemas
+    │   │   │   └── knowledge/           # Retrieval API routes, dependencies, reranking, and vector logic
     │   │   ├── md_maker/       # Markdown conversion with core parsers, partitioning, memory, and utilities
     │   │   ├── md_ingestor/    # Chunking, embedding, and ingestion core
     │   │   └── temporal/       # Temporal activities, workflows, client, and worker

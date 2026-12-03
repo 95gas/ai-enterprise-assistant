@@ -84,7 +84,7 @@ Removes the Markdown data from S3 and deletes the document and associated chunks
 
 ## 4. Real-Time WebSocket Protocol (`SocketProvider.tsx`)
 
-The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains a Socket.IO connection. Chat updates are sent to `chat-{chat_id}`. String events contain the current moderated answer prefix (not private chain-of-thought); object events with `type: "agent-action"` report user-facing agent/tool progress and lifecycle phases. Both are emitted while the model/workflow is running. Final citations and usage arrive in the HTTP response envelope.
+The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains a Socket.IO connection. Chat updates are sent to `chat-{chat_id}`. String events contain the current moderated answer prefix (not private chain-of-thought); object events with `type: "agent-action"` report user-facing agent/tool progress and lifecycle phases. Both are emitted while the orchestrator is running. Final citations and usage arrive in the HTTP response envelope.
 
 | Event Type | Payload Schema | UI Consumer |
 | :--- | :--- | :--- |
@@ -92,7 +92,7 @@ The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains a 
 | `chat-{chat_id}` string | Full moderated answer prefix as it grows | `ChatPage.tsx`, `AskPage.tsx` |
 | `chat-{chat_id}` object | `{ "type": "agent-action", "phase": "start", "tool_name": "agent_step", "message": "…" }` | `AgentActionRow.tsx`, `PersistentTraceBlock.tsx` |
 
-Model chain-of-thought is not exposed. Progress messages are concise workflow/agent status; generated answer text is checked by output guardrails before each prefix is sent.
+Model chain-of-thought is not exposed. Progress messages describe agent activity; generated answer text is checked by output guardrails before each prefix is sent.
 
 ---
 

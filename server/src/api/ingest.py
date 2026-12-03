@@ -19,7 +19,7 @@ from src.shared.document_cancellation import (
     request_document_cancellation,
 )
 from src.features.temporal.client import TemporalMicroserviceClient
-from features.rag.chat import temporal_enabled
+from src.features.temporal.config import temporal_enabled
 from src.shared.utils.validator import FileManager
 from src.shared.logging.logger import DebugLogger
 from config.settings import SettingsManager

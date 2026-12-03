@@ -2,6 +2,8 @@
 
 Each chat turn runs through an orchestrator in `server/src/features/rag/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
 
+The chat pipeline uses **plan-then-execute**, not a ReAct loop. The intent planner produces a bounded task list; the orchestrator runs those selected tools and specialists (in parallel when independent), then passes their findings to the synthesizer. It does not repeatedly return to the planner to choose another action based on each tool result. The event-stream loop only forwards progress and answer events; it is not an agent reasoning loop.
+
 ## Orchestrator and specialists
 
 - **Intent router** selects web search, authorized document retrieval, uploaded-file reading, Markdown creation, and/or code generation. Search actions are filtered against the server's OPA decision for the current user.
@@ -28,4 +30,4 @@ Every code run requires explicit user approval, regardless of automatic-approval
 
 The Docker Compose stack builds and starts `code-runner` automatically. It uses a private shared job volume for requests/results and runs with `network_mode: none`, a read-only root filesystem, dropped Linux capabilities except those required for the worker to drop privileges for child processes, and explicit resource limits. Do not mount host files or credentials into the runner.
 
-Legacy workflow names remain accepted at the API boundary for compatibility, but all chat turns use the same orchestrator and specialist set. The former one-agent tool-selection implementation and LaTeX report capability have been removed.
+All chat turns use the General orchestrator, which selects tools and specialists from the user's request. The former workflow-specific chat modes, one-agent tool-selection implementation, and LaTeX report capability have been removed.

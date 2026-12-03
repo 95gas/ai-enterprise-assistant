@@ -94,20 +94,24 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
 ### 3. Chat & Multi-Agent Service (`server/src/features/rag/chat/`)
 - **Role**: Conversational state management, intent routing to focused specialists, scoped search, file reading, Markdown/code generation, and final-answer streaming.
 - **Key Modules**:
-  - `chat_manager.py` & `chat_history.py`: Conversation lifecycle, message persistence, and context window trimming.
-  - `qa_manager.py`: Coordinates Q&A turns between user queries, guardrails, RAG retrieval, and specialized agents.
-  - `agents/orchestrator.py`: Intent router, web/document/file/Markdown/code specialists, and mandatory final answer synthesis.
-  - `workflows/base.py`: Shared retrieval, model, and streaming primitives used by the orchestrator.
-  - `temporal.py`: Defines a bounded agent-loop workflow and client scaffold. The current chat request path does not invoke it, and Compose does not start its corresponding agent-loop worker.
+  - `app.py`: FastAPI application setup, lifespan initialization, and API router registration.
+  - `api/routes/`: Separate authentication, chat, HITL, and system endpoint modules.
+  - `api/schemas.py`, `api/common.py`, and `api/dependencies.py`: Request models, shared API helpers, and app-scoped dependencies.
+  - `core/service.py` and `core/chat_history.py`: Chat execution, guardrails, file persistence, and conversation context/history management.
+  - `agents/`: Composition-based planner, orchestrator, specialists, and final-answer synthesizer.
+  - `tools/`: Attachment parsing, sandbox execution, and document/web search tools.
+  - `shared/agent_runtime/` and `shared/hitl/`: Chat-scoped runtime/events/token accounting and approval handling.
 
-### 4. Knowledge-Retrieval Service (`server/src/features/rag/knowledge_retrieval/`)
+### 4. Knowledge-Retrieval Service (`server/src/features/rag/knowledge/`)
 - **Role**: Knowledge retrieval combining semantic vector search and full-text search over the Neo4j-backed vector index.
 - **Key Modules**:
-  - `orchestrator.py`: Initializes the vector RAG and chat orchestration components.
-  - `vector_retrieval.py`: Initializes the vector index manager through `VectorKnowledgeRetrieval`.
-  - `retriever.py`: Executes vector and full-text searches with metadata and access-control filters.
-  - `filters.py`: Metadata, tenant, and document-level access control filtering.
-  - `reranker.py`: Cross-encoder / LLM-based relevance scoring to reorder retrieved passages before synthesis.
+  - `api/app.py` and `api/routes/`: FastAPI setup and separate document,
+    ingestion, and retrieval endpoints.
+  - `dependencies.py`: Constructs the shared database, storage, model, and vector-retrieval dependencies.
+  - `retrieval/retriever.py`: Executes vector and full-text searches with metadata and access-control filters.
+  - `retrieval/filters.py`: Builds metadata, group, and document-selection filters.
+  - `retrieval/reranker.py`: Cross-encoder / LLM-based relevance scoring to reorder retrieved passages before synthesis.
+  - `retrieval/vector_retrieval.py`: Initializes the Neo4j-backed vector index manager.
 
 ### 5. Markdown Maker Service (`server/src/features/md_maker/`)
 - **Role**: Multi-format document ingestion, structural partitioning, and multimodal enrichment into clean Markdown.

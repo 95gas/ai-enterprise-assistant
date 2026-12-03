@@ -11,6 +11,7 @@ class DocumentProcessingCancelled(Exception):
 
 
 def _client() -> redis.Redis:
+    """Return the lazily initialized Redis cancellation client."""
     global _redis
     if _redis is None:
         _redis = redis.Redis.from_url(_redis_url(), decode_responses=True)
@@ -18,10 +19,12 @@ def _client() -> redis.Redis:
 
 
 def _key(source_id: str) -> str:
+    """Build the Redis key for one document-processing job."""
     return f"document-processing:{source_id}"
 
 
 def register_document_processing(source_id: str, owner: str) -> None:
+    """Register an active document job and its owner with a bounded TTL."""
     client = _client()
     key = _key(source_id)
     client.hset(key, mapping={"status": "active", "owner": owner})
@@ -29,6 +32,7 @@ def register_document_processing(source_id: str, owner: str) -> None:
 
 
 def request_document_cancellation(source_id: str, owner: str) -> bool | None:
+    """Request cancellation when the registered owner matches the caller."""
     result = _client().eval(
         """
         local status = redis.call('HGET', KEYS[1], 'status')
@@ -55,17 +59,20 @@ def request_document_cancellation(source_id: str, owner: str) -> bool | None:
 
 
 def is_document_cancellation_requested(source_id: str | None) -> bool:
+    """Check whether Redis records a cancellation request for this document."""
     return bool(source_id) and (
         _client().hget(_key(source_id), "status") == "cancel_requested"
     )
 
 
 def raise_if_document_cancelled(source_id: str | None) -> None:
+    """Raise the cancellation exception when the job has been cancelled."""
     if is_document_cancellation_requested(source_id):
         raise DocumentProcessingCancelled()
 
 
 def complete_document_processing(source_id: str) -> bool:
+    """Mark a job complete unless cancellation was requested first."""
     result = _client().eval(
         """
         local status = redis.call('HGET', KEYS[1], 'status')
@@ -86,4 +93,5 @@ def complete_document_processing(source_id: str) -> bool:
 
 
 def clear_document_processing(source_id: str) -> None:
+    """Remove the Redis cancellation record for a document-processing job."""
     _client().delete(_key(source_id))

@@ -44,10 +44,10 @@ flowchart LR
         Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/rag/knowledge_retrieval/)"]
-        Filter["Metadata & RBAC Filters<br/>(filters.py)"]
-        Retriever["Vector + Full-Text Retriever<br/>(retriever.py)"]
-        Rerank["Cross-Encoder / LLM Reranker<br/>(reranker.py)"]
+    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/rag/knowledge/)"]
+        Filter["Metadata & RBAC Filters<br/>(retrieval/filters.py)"]
+        Retriever["Vector + Full-Text Retriever<br/>(retrieval/retriever.py)"]
+        Rerank["Cross-Encoder / LLM Reranker<br/>(retrieval/reranker.py)"]
     end
 
     Upload & SP & S3Raw --> Parsers
@@ -96,15 +96,15 @@ The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (
    - Stages all pages for a document before converting its embedded chunks and metadata into vector-store records.
    - Upserts chunk text, embeddings, and metadata into Neo4j via `server/src/domain/knowledge/vector/manager.py`.
 
-## Stage 3: Knowledge-Retrieval (`server/src/features/rag/knowledge_retrieval/`)
+## Stage 3: Knowledge-Retrieval (`server/src/features/rag/knowledge/`)
 
 When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 
-### 1. Pre-Retrieval Metadata & Security Filtering (`filters.py`)
+### 1. Pre-Retrieval Metadata & Security Filtering (`retrieval/filters.py`)
 - Translates user RBAC permissions and selected documents, pages, and chunks into backend-native predicates for the indexed chunks.
 - Verified by `server/tests/test_retriever_filters.py`.
 
-### 2. Hybrid Vector and Full-Text Retrieval (`retriever.py`)
+### 2. Hybrid Vector and Full-Text Retrieval (`retrieval/retriever.py`)
 - Encodes the user query and searches the vector index for semantically similar chunks.
 - Searches the full-text index for keyword matches, combines the candidate rankings, and returns the top results.
 - Applies the same visibility and selection filters to both searches.

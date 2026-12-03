@@ -95,7 +95,7 @@ if ($Worker) {
             }
             "rag-service" {
                 $env:RAG_SERVICE_PORT = if ($env:RAG_SERVICE_PORT) { $env:RAG_SERVICE_PORT } else { "8002" }
-                uv run --project $serverPath --locked python -m src.features.rag.knowledge_retrieval.app
+                uv run --project $serverPath --locked python -m src.features.rag.knowledge.api.app
             }
             "md-maker" {
                 $mdMakerPort = if ($env:MD_MAKER_PORT) { $env:MD_MAKER_PORT } else { "8005" }

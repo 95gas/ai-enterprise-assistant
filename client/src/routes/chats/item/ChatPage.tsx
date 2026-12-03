@@ -5,7 +5,7 @@ import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
-import { createStoppedAssistantMessage, DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message";
+import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Repeat from "@/components/ui/custom/repeat";
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments";
@@ -38,8 +38,6 @@ function ChatPage() {
 
   const [message, setMessage] = useState("")
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
-  const workflow: Workflow = DEFAULT_WORKFLOW
-  const mode = workflowToMode(workflow)
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
 
@@ -172,7 +170,6 @@ function ChatPage() {
   const callChatCompletion = (
     oldMessages: Message[],
     userMessage: UserMessage,
-    workflow: Workflow,
   ) => {
     pageChanged.current = false
     stoppingRef.current = false
@@ -185,7 +182,6 @@ function ChatPage() {
         chatId,
         "chat",
         userMessage,
-        workflow,
         true,
         oldMessages.length,
         null,
@@ -312,9 +308,9 @@ function ChatPage() {
     setMessage("")
 
     const oldMessages = messages
-    const userMessage: UserMessage = {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}
+    const userMessage: UserMessage = {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: userQuestion, timestamp}
     activeTurn.current = { oldMessages, userMessage }
-    callChatCompletion(oldMessages, userMessage, workflow)
+    callChatCompletion(oldMessages, userMessage)
     setUploadedFiles([])
     setWorkspaceFiles({})
   }
@@ -401,7 +397,7 @@ function ChatPage() {
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
+            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
             {(loading || latestAssistantMessage !== undefined) && !stopping && (
               <AssistantMessageComponent
                 text={latestAssistantMessage ?? ""}

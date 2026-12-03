@@ -1,5 +1,5 @@
-from features.rag.knowledge_retrieval.filters import build_start_query
-from features.rag.knowledge_retrieval.retriever import CustomRetriever
+from src.features.rag.knowledge.retrieval.filters import build_start_query
+from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 
 
 def test_start_query_binds_every_filter_as_a_parameter():
@@ -50,10 +50,11 @@ def test_retriever_uses_model_manager_for_default_embedder(monkeypatch):
 
     class FakeModelManager:
         def get_model_from_config(self, _config):
+            """Return the stub embedder configured by this test."""
             return embed_model
 
     monkeypatch.setattr(
-        "features.rag.knowledge_retrieval.retriever.ModelManager",
+        "src.features.rag.knowledge.retrieval.retriever.ModelManager",
         lambda: FakeModelManager(),
     )
 

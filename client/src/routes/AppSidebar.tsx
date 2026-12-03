@@ -63,10 +63,8 @@ function AppSidebar() {
     }
   }, [location.pathname, revalidator.state])
 
-  // Phase 59.G — Apps sidebar: fetch vertical-app manifests visible
-  // to the caller. The /apps endpoint is gated by visibility_groups
-  // + app_specific, so this only renders tiles the user can actually
-  // open. Empty list = no Apps section.
+  // The /apps endpoint is gated by visibility_groups + app_specific.
+  // Empty list = no Apps section.
   const [apps, setApps] = useState<AppSummary[]>([])
   useEffect(() => {
     let cancelled = false
@@ -135,9 +133,7 @@ function AppSidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
-        {/* Phase 59.G — Apps sidebar group. Each tile opens a chat
-            session bound to the app's workflow via a search param;
-            AskPage reads it on mount + sets the workflow state. */}
+        {/* Apps tiles open a standard chat session. */}
         {apps.length > 0 && (
           <SidebarGroup key="apps">
             <SidebarGroupLabel>
@@ -148,7 +144,7 @@ function AppSidebar() {
                 {apps.map((app) => (
                   <SidebarMenuItem key={"app-" + app.id}>
                     <SidebarMenuButton
-                      onClick={() => navigate(`/ask?app=${encodeURIComponent(app.workflow)}`)}
+                      onClick={() => navigate("/ask")}
                       title={app.description}
                     >
                       <LayoutGrid className="size-4" />

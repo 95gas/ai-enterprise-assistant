@@ -13,7 +13,9 @@ from src.features.authentication.jwt_manager import jwt_manager
 from src.shared.microservices.base import Microservice
 from src.shared.models.manager import ModelManager
 from src.shared.logging.logger import DebugLogger
-from features.rag.knowledge_retrieval.vector_retrieval import VectorKnowledgeRetrieval
+from src.features.rag.knowledge.retrieval.vector_retrieval import (
+    VectorKnowledgeRetrieval,
+)
 from src.shared.realtime import emit_document_progress
 from config.settings import SettingsManager
 

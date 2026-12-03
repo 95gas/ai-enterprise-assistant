@@ -5,16 +5,7 @@ from contextlib import contextmanager
 from functools import wraps
 
 _telemetry_state = None
-_WORKFLOW_LABELS = {
-    "ExampleQuestions",
-    "FocusMode",
-    "UserSupport",
-    "QA",
-    "Report",
-    "AllForOne",
-    "General",
-    "DeepResearch",
-}
+GENERAL_CHAT_ORCHESTRATOR = "General"
 _PROVIDER_LABELS = {"azure", "openai", "openrouter", "google", "huggingface"}
 
 
@@ -271,16 +262,11 @@ def trace_chat_turn(function):
         telemetry = current_app.extensions.get("telemetry")
         if telemetry is None:
             return await function(chat_id, current_user, request_data, *args, **kwargs)
-        requested_workflow = (
-            request_data.get("workflow") if isinstance(request_data, dict) else None
-        )
         requested_provider = (
             request_data.get("provider") if isinstance(request_data, dict) else None
         )
         with telemetry.chat_turn(
-            workflow=requested_workflow
-            if requested_workflow in _WORKFLOW_LABELS
-            else "unknown",
+            workflow=GENERAL_CHAT_ORCHESTRATOR,
             provider=requested_provider
             if requested_provider in _PROVIDER_LABELS
             else "unknown",

@@ -425,11 +425,6 @@ msgstr "Message is over the maximum allowed length"
 #~ msgid "Message is over the maximum allowed length ({maxWords} words)"
 #~ msgstr "Message is over the maximum allowed length ({maxWords} words)"
 
-#. placeholder {0}: userMessage.mode
-#: src/components/sections/MessageInfoDialog.tsx:21
-msgid "Mode: {0, select, chat {Chat} search {Search} focus {Focus} other {Unknown}}"
-msgstr "Mode: {0, select, chat {Chat} search {Search} focus {Focus} other {Unknown}}"
-
 #: src/components/sections/TokenUsageDialog.tsx:28
 #: src/components/sections/ChatTextbox.tsx:147
 msgid "Model"
@@ -468,10 +463,6 @@ msgstr "Next reset"
 #: src/components/ui/custom/data-table.tsx:77
 msgid "No results."
 msgstr "No results."
-
-#: src/components/sections/DocumentSelectorDialog.tsx:268
-msgid "No selected documents, focus mode requires at least one selected document"
-msgstr "No selected documents, focus mode requires at least one selected document"
 
 #: src/components/sections/DocumentSelectorDialog.tsx:270
 msgid "No selected documents, the search will consider all documents available"

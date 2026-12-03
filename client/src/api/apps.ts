@@ -1,15 +1,13 @@
 /**
  * Phase 59.D — apps endpoint client.
  *
- * `GET /api/general/v0/apps` returns the union of app-specific
- * manifests visible to the caller (visibility-groups ∩ user.groups).
- * The Phase 59.G Apps sidebar renders one tile per entry.
+ * `GET /api/general/v0/apps` returns app manifests visible to the caller
+ * (visibility-groups ∩ user.groups).
  */
 
 export type AppSummary = {
   id: string
   name: string
-  workflow: string
   description: string
   visibility_groups: string[]
 }

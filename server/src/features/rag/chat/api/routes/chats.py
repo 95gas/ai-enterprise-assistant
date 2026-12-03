@@ -1,0 +1,310 @@
+from datetime import date, datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
+
+from src.features.authentication.client import require_user
+from src.features.authentication.opa import default_opa_enforcer
+from src.features.rag.chat.api.common import DATE_FORMAT, logger, settings
+from src.features.rag.chat.api.dependencies import (
+    get_chat_agent,
+    get_nemo_guardrails,
+    get_pii_redactor,
+)
+from src.features.rag.chat.api.schemas import (
+    ChatCreateRequest,
+    ChatInvokeRequest,
+    ChatSaveRequest,
+    MessageFeedbackRequest,
+)
+from src.features.rag.chat.core.service import ChatService
+from src.features.rag.chat.schemas.schemas import AgentProgress
+from src.features.rag.chat.shared.hitl import HITLApprovalRequired, HITLRejectedError
+from src.shared.connectors.postgres.chat import ChatRepo
+from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
+from src.shared.connectors.postgres.token import TokenRepo
+from src.shared.connectors.postgres.user import UserRepo
+from src.shared.models.manager import ModelManager
+from src.shared.privacy.nemo_guardrails import GuardrailViolation
+
+router = APIRouter()
+
+
+@router.get("/general/v0/user_token")
+async def get_user_tokens(
+    user=Depends(require_user), main_agent=Depends(get_chat_agent)
+):
+    """Return user tokens."""
+    try:
+        db_manager = main_agent.get_postgres_connection()
+        token_manager = TokenRepo(db_manager=db_manager)
+        return token_manager.get_chat_model_status(user.email)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get token info: {e}")
+
+
+@router.get("/general/v0/chats")
+async def list_chats(user=Depends(require_user), main_agent=Depends(get_chat_agent)):
+    """Return the current user chat list."""
+    try:
+        db_manager = main_agent.get_postgres_connection()
+        chat_repo = ChatRepo(db_manager=db_manager)
+        conversations = chat_repo.get_all(user_email=user.email)
+        return [
+            {"name": c["_source"]["chat_name"], "id": c["_id"]} for c in conversations
+        ]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/general/v0/chats")
+async def create_chat(
+    body: ChatCreateRequest,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+):
+    """Create chat."""
+    try:
+        db_manager = main_agent.get_postgres_connection()
+        chat_repo = ChatRepo(db_manager=db_manager)
+        payload = {
+            "user": user.email,
+            "chat_name": body.chat_name,
+            "conversation": [],
+            "last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT),
+            "creation_date": datetime.now(timezone.utc).strftime(DATE_FORMAT),
+        }
+        resp = chat_repo.add(payload)
+        if resp.get("result") == "created":
+            return {"id": resp["_id"], "name": body.chat_name}
+        raise HTTPException(status_code=500, detail="Failed to create chat.")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/general/v0/chats/{chat_id}")
+async def get_chat(
+    chat_id: str, user=Depends(require_user), main_agent=Depends(get_chat_agent)
+):
+    """Return chat."""
+    try:
+        db_manager = main_agent.get_postgres_connection()
+        chat_repo = ChatRepo(db_manager=db_manager)
+        return chat_repo.get(user_email=user.email, chat_id=chat_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.patch("/general/v0/chats/{chat_id}")
+async def save_chat(
+    chat_id: str,
+    body: ChatSaveRequest,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+):
+    """Save chat."""
+    try:
+        if body.conversation is None and body.chat_name is None:
+            raise HTTPException(
+                status_code=400, detail="Provide a conversation or chat_name to update."
+            )
+        if body.chat_name is not None and not body.chat_name.strip():
+            raise HTTPException(status_code=400, detail="Chat name cannot be empty.")
+
+        db_manager = main_agent.get_postgres_connection()
+        chat_repo = ChatRepo(db_manager=db_manager)
+        payload = {"last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT)}
+        if body.conversation is not None:
+            payload["conversation"] = body.conversation
+        if body.chat_name is not None:
+            payload["chat_name"] = body.chat_name.strip()
+        return chat_repo.save(user.email, chat_id, payload)
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail="Chat not found.") from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/general/v0/chats/{chat_id}")
+async def delete_chat(
+    chat_id: str, user=Depends(require_user), main_agent=Depends(get_chat_agent)
+):
+    """Delete chat."""
+    try:
+        db_manager = main_agent.get_postgres_connection()
+        chat_repo = ChatRepo(db_manager=db_manager)
+        resp = chat_repo.delete(user.email, chat_id)
+        if resp.get("deleted") != 1:
+            raise HTTPException(status_code=404, detail="Chat not found.")
+        return resp
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/general/v0/chats/{chat_id}/message-feedback")
+async def save_message_feedback(
+    chat_id: str,
+    body: MessageFeedbackRequest,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+):
+    """Store anonymous feedback for one assistant message."""
+    db_manager = main_agent.get_postgres_connection()
+    chat_repo = ChatRepo(db_manager=db_manager)
+    message_feedback_repo = MessageFeedbackRepo(db_manager=db_manager)
+    try:
+        messages = chat_repo.get(user.email, chat_id)["messages"]
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+
+    message_index = body.message_index
+    if (
+        message_index >= len(messages)
+        or messages[message_index].get("role") != "assistant"
+        or messages[message_index - 1].get("role") != "user"
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Feedback must reference an assistant message and its preceding user message.",
+        )
+
+    return message_feedback_repo.save_message_feedback(
+        user_message=messages[message_index - 1].get("content", ""),
+        assistant_message=messages[message_index].get("content", ""),
+        rating=body.rating,
+    )
+
+
+@router.post("/general/v0/chats/{chat_id}/invoke")
+async def invoke_chat(
+    chat_id: str,
+    body: ChatInvokeRequest,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+    pii_redactor=Depends(get_pii_redactor),
+    nemo_guardrails=Depends(get_nemo_guardrails),
+):
+    """Invoke the LLM agent pipeline and return the final response."""
+    try:
+        if not body.user_question:
+            raise HTTPException(status_code=400, detail="'user_question' is required.")
+
+        main_agent.user = user.email
+        db_manager = main_agent.get_postgres_connection()
+        user_repo = UserRepo(db_manager=db_manager)
+        token_manager = TokenRepo(db_manager=db_manager)
+
+        model_config = settings.llm_synthesis
+        provider = model_config.provider
+        if not provider:
+            raise ValueError("The configured chat model must specify a provider.")
+        _validate_user_access(user, user_repo, token_manager)
+
+        doc_search_allowed = (
+            await default_opa_enforcer.check_permission(user, "tool:doc_search")
+        ).allowed
+        web_search_allowed = (
+            await default_opa_enforcer.check_permission(user, "tool:web_search")
+        ).allowed
+
+        model_manager = ModelManager()
+        model_manager.config_log(user.email)
+        llm = model_manager.get_model_from_config(model_config)
+        vision_llm = model_manager.get_agent_vision_model()
+
+        chat_service = ChatService(main_agent, pii_redactor, nemo_guardrails)
+        response_generator = chat_service.invoke(
+            chat_id=chat_id,
+            user=user,
+            request=body,
+            llm=llm,
+            vision_llm=vision_llm,
+            provider=provider,
+            doc_search_allowed=doc_search_allowed,
+            web_search_allowed=web_search_allowed,
+        )
+        final_response = None
+        action_frames = []
+
+        async for response in response_generator:
+            if isinstance(response, str):
+                continue
+            final_resp, _ = response
+            if isinstance(final_resp, AgentProgress):
+                frame = {
+                    "phase": final_resp.phase,
+                    "id": final_resp.id,
+                    "tool_name": final_resp.tool_name,
+                    "label": final_resp.label,
+                    "message": final_resp.message,
+                    "detail": final_resp.detail,
+                    "language": final_resp.language,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "duration_ms": final_resp.duration_ms,
+                }
+                action_frames.append(frame)
+                continue
+
+            if hasattr(final_resp, "model_dump"):
+                final_resp = final_resp.model_dump()
+            if isinstance(final_resp, dict) and action_frames:
+                metadata = final_resp.get("metadata") or {}
+                metadata["actions"] = action_frames
+                final_resp["metadata"] = metadata
+            final_response = final_resp
+
+        if final_response is None:
+            raise HTTPException(
+                status_code=500, detail="Stream ended without a final response."
+            )
+
+        return final_response
+
+    except GuardrailViolation:
+        raise HTTPException(status_code=403, detail="Blocked by content safety policy.")
+    except HITLApprovalRequired as e:
+        return JSONResponse(
+            status_code=202,
+            content={
+                "status": "approval_required",
+                "approval_id": e.approval_id,
+                "tool_name": e.request.tool_name,
+                "arguments": e.request.arguments,
+                "message": str(e),
+            },
+        )
+    except HITLRejectedError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Chat invocation error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error.")
+
+
+def _validate_user_access(current_user, user_repo: UserRepo, token_manager: TokenRepo):
+    """Check trial status and token limits."""
+    user_info = user_repo.get(current_user.id)
+
+    expiration_date = datetime.strptime(
+        user_info.expiring_date_trial, DATE_FORMAT
+    ).date()
+    if expiration_date < date.today():
+        raise PermissionError("Your trial period has expired!")
+
+    model_status = token_manager.get_chat_model_status(current_user.email)
+    if model_status["total_tokens_timeframe"] >= user_info.tot_token_limit:
+        raise PermissionError("Overall tokens limit reached!")
+    chat_model = model_status["chat_model"]
+    if chat_model["tot_tokens_timeframe"] >= chat_model["tokens_limit"]:
+        raise PermissionError(f"Tokens limit reached for model {chat_model['model']}!")

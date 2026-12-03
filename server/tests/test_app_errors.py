@@ -4,7 +4,6 @@ import app as app_module
 def test_unknown_route_returns_json_not_missing_template(monkeypatch):
     """Test that unknown route returns json not missing template."""
     monkeypatch.setattr(app_module, "configure_telemetry", lambda app: None)
-    monkeypatch.setattr(app_module, "temporal_enabled", lambda: False)
     app = app_module.create_app(
         main_agent_instance=object(),
         nemo_guardrails=object(),
@@ -22,8 +21,6 @@ def test_gateway_uses_configured_flask_session_key(monkeypatch):
     """Gateway replicas use the same configured session-signing key."""
     monkeypatch.setenv("FLASK_SECRET_KEY", "shared-test-secret")
     monkeypatch.setattr(app_module, "configure_telemetry", lambda app: None)
-    monkeypatch.setattr(app_module, "temporal_enabled", lambda: False)
-
     app = app_module.create_app(
         main_agent_instance=object(),
         nemo_guardrails=object(),

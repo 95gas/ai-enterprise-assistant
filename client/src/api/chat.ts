@@ -10,10 +10,6 @@ async function chatCompletion(
   chatId: string,
   action: "regenerate" | "expand" | "chat",
   userMessage: UserMessage,
-  // Phase 51.B — `DeepResearch` is the canonical name (was `AllForOne`).
-  // The alias stays in the union for one phase of soft-deprecation.
-  // Phase 59.C — `General` is the new default (user-scoped orchestrator).
-  workflow: "ExampleQuestions" | "FocusMode" | "UserSupport" | "QA" | "Report" | "DeepResearch" | "AllForOne" | "AdminAssistant" | "General",
   internal_knowledge: boolean,
   checkpoint: number | null,
   assistantAnswer: AssistantMessage | null,
@@ -45,7 +41,6 @@ async function chatCompletion(
     body: JSON.stringify({
       invoke: action,
       selected_language: locale,
-      workflow: workflow,
       user_question: userMessage.content,
       internal_knowledge: internal_knowledge,
       checkpoint: checkpoint,
@@ -105,7 +100,6 @@ async function chatCompletion(
       chatId,
       action,
       userMessage,
-      workflow,
       internal_knowledge,
       checkpoint,
       assistantAnswer,

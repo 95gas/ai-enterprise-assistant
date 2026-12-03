@@ -8,11 +8,11 @@ import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Toggle } from "@/components/ui/toggle"
 import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket"
-import { createStoppedAssistantMessage, DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message"
+import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { defer, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom"
+import { defer, useLoaderData, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -38,24 +38,6 @@ function AskPage() {
 
   const [message, setMessage] = useState("")
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
-  const [workflow, setWorkflow] = useState<Workflow>(DEFAULT_WORKFLOW)
-
-  // Phase 59.G — Apps sidebar tiles navigate here with `?app={workflow}`;
-  // pick it up + set the workflow state once on mount. Cleared from the
-  // URL after read so a refresh doesn't re-pin the workflow on the next
-  // mount.
-  const [searchParams, setSearchParams] = useSearchParams()
-  useEffect(() => {
-    const appWorkflow = searchParams.get("app")
-    if (appWorkflow) {
-      setWorkflow(appWorkflow as Workflow)
-      setSearchParams((sp) => {
-        sp.delete("app")
-        return sp
-      }, { replace: true })
-    }
-  }, [searchParams, setSearchParams])
-  const mode = workflowToMode(workflow)
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
 
@@ -128,7 +110,6 @@ function AskPage() {
   const callChatCompletion = async (
     oldMessages: Message[],
     userMessage: UserMessage,
-    workflow: Workflow,
   ) => {
     let tmpChat = chat
     stoppingRef.current = false
@@ -196,7 +177,6 @@ function AskPage() {
           chatForRequest.id,
           "chat",
           userMessage,
-          workflow,
           true,
           oldMessages.length,
           null,
@@ -328,11 +308,11 @@ function AskPage() {
     setMessage("")
 
     const oldMessages = messages
-    const userMessage: UserMessage = {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}
+    const userMessage: UserMessage = {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: userQuestion, timestamp}
     activeTurn.current = { oldMessages, userMessage }
     setUploadedFiles([])
     setWorkspaceFiles({})
-    await callChatCompletion(oldMessages, userMessage, workflow)
+    await callChatCompletion(oldMessages, userMessage)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -359,7 +339,7 @@ function AskPage() {
               <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
+                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
                 {(loading || latestAssistantMessage !== undefined) && !stopping && (
                   <AssistantMessageComponent
                     text={latestAssistantMessage ?? ""}

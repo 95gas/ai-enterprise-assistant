@@ -2,7 +2,7 @@ import os
 import uuid
 from typing import Any, Dict, Optional
 
-from features.rag.chat import temporal_enabled
+from src.features.temporal.config import temporal_enabled
 from src.features.temporal.workflows import (
     DocumentIngestionWorkflow,
     DocumentBatchDeleteWorkflow,

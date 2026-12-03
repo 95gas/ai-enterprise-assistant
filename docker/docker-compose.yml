@@ -236,7 +236,7 @@ services:
         container_name: rag-service
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.features.rag.knowledge_retrieval.app"]
+        command: ["python", "-m", "src.features.rag.knowledge.api.app"]
         environment:
             <<: *backend-common-env
             RAG_SERVICE_PORT: 8000

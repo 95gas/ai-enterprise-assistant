@@ -36,4 +36,4 @@ RUN apt install -y libtesseract-dev
 ENV RAG_SERVICE_PORT=8000
 EXPOSE 8000
 
-CMD ["python", "-m", "src.services.rag_service"]
+CMD ["python", "-m", "src.features.rag.knowledge.api.app"]

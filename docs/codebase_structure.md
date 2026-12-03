@@ -173,51 +173,52 @@ applications; the shared parent does not combine their lifecycles or deployment.
 
 Directory: `features/rag/chat/`
 
-- `app.py`: standalone FastAPI chat API, lifespan initialization, chat CRUD,
-  invocation, feedback, and human-in-the-loop endpoints.
-- `chat_manager.py`: creates and coordinates chat state, history, and agent
-  execution.
-- `temporal.py`: optional/bounded Temporal agent-loop client and workflow
-  feature flag.
-- `agents/`: specialist agent implementations.
+- `app.py`: configures the FastAPI application and lifespan, then registers the
+  API routers.
+- `api/routes/`: authentication, chat CRUD/invocation/feedback, HITL, and
+  health/service-information endpoints.
+- `api/schemas.py`, `api/common.py`, and `api/dependencies.py`: request models,
+  shared API settings/logging, and access to app-scoped resources.
+- `core/service.py`: validates requests and files, runs the orchestrator,
+  applies output guardrails, and persists generated files.
+- `core/chat_history.py`: bounded chat context/history management.
+- `agents/`: injected orchestration and focused chat specialists.
   - `orchestrator.py`: plans intent, invokes specialists, and synthesizes results.
-  - `planning.py`: turns a user request into sub-tasks/intents.
-  - `tool_execution.py`: web, retrieval, file, and tool execution.
-  - `answer_generation.py`: final answer synthesis.
-  - `progress.py`: normalized progress-event generation.
-- `workflows/`: chat workflow and runtime abstractions.
-  - `base.py` / `chat_workflow.py`: workflow entry logic and shared retrieval/model
-    behavior.
-  - `qa_manager.py`: coordinates RAG and chat answer turns.
-  - `runtime.py`: lightweight workflow/step/event runtime.
-  - `events.py`: streaming and final-answer event models.
-- `components/`: request support utilities.
-  - `attachments.py`: decode and extract uploaded files.
-  - `chat_history.py`: bounded chat context/history management.
-  - `code_sandbox.py`: workspace validation and approved code execution.
-  - `hitl.py`: human approval request and result handling.
+  - `planner.py`, `specialists.py`, and `synthesizer.py`: task planning,
+    specialized work, and final-answer generation.
+- `tools/`: chat attachment parsing, sandbox execution, document search, and web
+  search.
+- `shared/agent_runtime/`: execution context, streaming events, and the LLM
+  factory with centralized token usage recording.
+- `shared/hitl/`: human approval gate with pluggable persistence.
 - `schemas/schemas.py`: chat sources, response metadata, progress, and Pydantic
   response models.
 
-Typical flow: `app.invoke_chat` -> authentication/authorization -> chat
-repositories -> `ChatManager`/`QAManager` -> `OrchestratorAgent` ->
-planning/tool specialists/retrieval -> answer generation -> stream event models
-back to the client.
+Typical flow: `api/routes/chats.py` -> `ChatService` -> `OrchestratorAgent` ->
+planner -> specialists and chat tools -> synthesizer -> stream events back to
+the client.
 
 ##### Knowledge Retrieval
 
-Directory: `features/rag/knowledge_retrieval/`
+Directory: `features/rag/knowledge/`
 
-- `app.py`: FastAPI document, retrieval, upload/process, deletion, and bucket
-  endpoints.
-- `base.py`: `KnowledgeRetrievalBase`, the abstract base for retrieval implementations.
-- `vector_retrieval.py`: `VectorKnowledgeRetrieval`, the Neo4j-backed vector knowledge implementation.
-- `retriever.py`: builds and executes retrieval calls with document and RBAC
-  constraints.
-- `filters.py`: maps metadata/RBAC conditions into Neo4j query predicates.
-- `reranker.py`: reranks retrieved passages.
-- `orchestrator.py`: initializes the retrieval agent and exposes
-  `get_main_agent()`.
+- `api/app.py`: FastAPI setup, lifespan, health routes, and route registration.
+  `app.py` at the package root remains a compatibility entry point.
+- `api/routes/`: separate document, retrieval, and ingestion endpoint groups.
+- `api/common.py` and `api/dependencies.py`: shared API helpers and app-scoped
+  access to initialized knowledge dependencies.
+- `dependencies.py`: constructs and provides the shared database, storage,
+  model, and vector-retrieval components through `get_main_agent()`.
+- `retrieval/`: retrieval implementation and supporting components.
+  - `retriever.py`: executes vector and full-text searches, applies filters, maps
+    records into domain nodes, and runs configured postprocessors.
+  - `ports.py`: retrieval protocol used by chat tools to avoid depending on the
+    concrete Neo4j retriever.
+  - `filters.py`: builds parameterized Neo4j filters for visibility groups,
+    selected documents, pages, chunks, and exclusions.
+  - `vector_retrieval.py` and `base.py`: initialize the Neo4j-backed vector
+    manager and its retrieval base.
+  - `reranker.py`: reranks retrieved passages using configured providers.
 
 Typical retrieval flow: chat or API request -> OPA/filter constraints ->
 `CustomRetriever` -> `VectorKnowledgeRetrieval`/Neo4j -> `Reranker` -> sources passed to
@@ -267,6 +268,7 @@ Directory: `features/temporal/`
   deletion, and evaluation.
 - `client.py`: Temporal workflow client used by REST services.
 - `worker.py`: starts the worker and registers document activities/workflows.
+- `config.py`: shared Temporal enablement flag.
 
 Typical flow: knowledge-retrieval API -> `TemporalMicroserviceClient` ->
 workflow -> activity -> MD Maker or MD Ingestor HTTP task -> Redis status polling
@@ -318,7 +320,7 @@ should not contain feature-specific business flows.
 ### `server/tests/`
 
 Pytest unit and integration coverage for import structure, authentication,
-guardrails, PII redaction, chat workflows and cancellation, retriever filters,
+guardrails, PII redaction, chat orchestration and cancellation, retriever filters,
 PostgreSQL repositories, Temporal configuration, microservices, document
 parsing, telemetry, and evaluation. Tests should import modules by their current
 `src.features`, `src.shared`, `src.domain`, or `src.api` package path.
@@ -368,12 +370,12 @@ React route/component
   -> client/src/api/chat.ts
   -> Flask gateway src/api/conversation.py or FastAPI chat app.py
   -> authentication dependency
-  -> ChatRepo / TokenRepo / ChatManager / QAManager
+  -> ChatRepo / TokenRepo / ChatService
   -> OrchestratorAgent
-  -> PlanningMixin -> ToolExecutionMixin
+  -> IntentPlanner -> specialist agents and chat tools
   -> KnowledgeRetriever / web/file/code specialists
-  -> AnswerGenerationMixin
-  -> ChatMessage/StreamingEvent
+  -> AnswerSynthesizer
+  -> answer/progress events
   -> HTTP JSON or Flask-SocketIO stream
   -> React chat/agent trace components
 ```
@@ -386,7 +388,7 @@ service also provides HTTP endpoints for distributed deployments.
 ```text
 DocumentPage / UploadDocumentsCard
   -> client/src/api/document.ts
-  -> Gateway ingest.py or rag/knowledge_retrieval/app.py
+  -> Gateway ingest.py or rag/knowledge/api/app.py
   -> validate/store uploaded file
   -> TemporalMicroserviceClient
   -> DocumentIngestionWorkflow
@@ -405,7 +407,7 @@ DocumentPage / UploadDocumentsCard
 
 ```text
 Chat request
-  -> QAManager / ToolExecutionMixin
+  -> ChatService / DocSearchTool
   -> OPA document permissions
   -> KnowledgeRetrieval filters/retriever
   -> Neo4j vector/full-text search

@@ -15,8 +15,7 @@ from src.shared.privacy.pii_redactor import get_default_redactor
 from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
 from src.shared.telemetry import configure_telemetry
 from src.shared.realtime import _redis_url
-from features.rag.chat import TemporalAgentLoopClient, temporal_enabled
-from features.rag.knowledge_retrieval.orchestrator import get_main_agent
+from src.features.rag.knowledge.dependencies import get_main_agent
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
@@ -84,10 +83,6 @@ def create_app(main_agent_instance=None, pii_redactor=None, nemo_guardrails=None
     app.secret_key = os.getenv("FLASK_SECRET_KEY") or os.urandom(24)
     app.extensions["pii_redactor"] = pii_redactor or get_default_redactor()
     app.extensions["nemo_guardrails"] = nemo_guardrails or NemoGuardrailsService()
-    app.extensions["temporal_agent_loop"] = (
-        TemporalAgentLoopClient() if temporal_enabled() else None
-    )
-
     # ATTACH THE AGENT TO THE APP CONTEXT
     app.main_agent = main_agent
 

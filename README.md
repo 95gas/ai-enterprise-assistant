@@ -150,7 +150,7 @@ sequenceDiagram
 | **API Gateway** (`server/app.py`) | External entry point, CORS, API routing, JWT verification, Socket.IO streaming, and Prometheus/OpenTelemetry integration. |
 | **Authentication** (`server/src/features/authentication/`) | Local database login, password verification, signed JWT issuance and validation, authorization lookup, and OPA/RBAC policy enforcement. |
 | **Chat** (`server/src/features/rag/chat/`) | Standalone chat app: chat CRUD, conversation history, token/feedback tracking, PII redaction, NeMo guardrails, specialist-agent routing, answer streaming, and human-in-the-loop approvals. |
-| **Knowledge Retrieval** (`server/src/features/rag/knowledge_retrieval/`) | Standalone retrieval app: document listing/retrieval/deletion, dense vector plus full-text retrieval, metadata/RBAC filtering, reranking, Markdown page access, and Temporal ingestion submission. |
+| **Knowledge Retrieval** (`server/src/features/rag/knowledge/`) | Standalone retrieval app: document listing/retrieval/deletion, dense vector plus full-text retrieval, metadata/RBAC filtering, reranking, Markdown page access, and Temporal ingestion submission. |
 | **MD Maker** (`server/src/features/md_maker/`) | Converts PDF, Office, text, HTML, and image inputs into structured Markdown. It handles layout partitioning, OCR, language detection, and table/image/slide descriptions. |
 | **MD Ingestor** (`server/src/features/md_ingestor/`) | Splits Markdown into semantic chunks, generates embeddings, writes chunks and vectors to Neo4j, stores Markdown/artifacts in S3, and performs batch deletion. |
 | **Temporal Worker** (`server/src/features/temporal/`) | Executes registered document extraction, ingestion, and deletion activities. Activities poll microservice task endpoints and send Temporal heartbeats. The evaluation workflow is defined but its activity is not registered by this worker. |
@@ -167,7 +167,7 @@ The legacy Flask server remains as a backward-compatible entry point. The Docker
 | **SeaweedFS / S3** | Original uploaded files, normalized Markdown, extracted images/tables/slides, and document artifacts. | Durable object storage for content that is too large or unsuitable for relational/graph records. |
 | **Redis** | Short-lived `task:{task_id}` records for microservice execution, plus the shared Socket.IO message queue used to deliver `docs-progress` events across processes. | Fast, shared runtime state. Task records have a TTL. Redis is not the durable workflow queue: in-process `FastAPI.BackgroundTasks` can still be lost by a restart. |
 | **Temporal** | Workflow definitions, workflow inputs/results, activity state, event history, retries, heartbeats, and workflow identities. | Durable execution engine for long-running work. Compose uses a development server with a local SQLite database file; production should use a persistent production Temporal cluster. |
-| **SearXNG** | Search configuration and, when enabled, its local search cache. | Web-search connector used by chat workflows; it is not an application database. |
+| **SearXNG** | Search configuration and, when enabled, its local search cache. | Web-search connector used by the chat orchestrator; it is not an application database. |
 | **Evaluation storage** | Benchmark reports and run summaries, typically JSON files in the evaluation volume or the configured backend. | Evaluation artifacts and regression results. |
 
 PostgreSQL, Neo4j, S3, Redis, and Temporal are all independently replaceable backing services. The local Docker Compose volumes preserve their data across container restarts, but production deployments should use managed or externally managed persistent services.
@@ -306,8 +306,8 @@ ai-enterprise-assistant/
 │   │   ├── domain/             # Knowledge/provenance and core user/domain schemas
 │   │   ├── features/           # Authentication, chat, evaluation, retrieval, ingestion, and Temporal applications
 │   │   │   ├── rag/            # RAG-related apps; chat and retrieval remain independently runnable
-│   │   │   │   ├── chat/       # Standalone chat app, agents, workflows, components, and schemas
-│   │   │   │   └── knowledge_retrieval/ # Standalone retrieval app, reranking, and vector logic
+│   │   │   │   ├── chat/       # Chat app, agents, components, and schemas
+│   │   │   │   └── knowledge/           # API routes, dependency composition, and retrieval implementation
 │   │   │   ├── md_maker/       # Core parsers, partitioning, memory, and language utilities
 │   │   │   └── md_ingestor/    # Core chunking, embedding, and ingestion logic
 │   │   └── shared/             # DB/S3/Neo4j connectors, LLMs/models, privacy, and telemetry
@@ -566,7 +566,7 @@ For rapid iteration on backend services or the React UI:
      ENV_FLAG=prod uv run --locked python app.py                                                                # Gateway (port 8080)
      ENV_FLAG=prod AUTH_SERVICE_PORT=8003 uv run --locked python -m src.features.authentication.app             # Auth service (port 8003)
      ENV_FLAG=prod uv run --locked python -m src.features.rag.chat.app                                        # Chat service (port 8001)
-     ENV_FLAG=prod uv run --locked python -m src.features.rag.knowledge_retrieval.app                         # Retrieval service (port 8002)
+     ENV_FLAG=prod uv run --locked python -m src.features.rag.knowledge.api.app                              # Retrieval service (port 8002)
      ENV_FLAG=prod uv run --locked uvicorn src.features.md_maker.app:app --host 0.0.0.0 --port 8005             # MD Maker (port 8005)
      ENV_FLAG=prod uv run --locked uvicorn src.features.md_ingestor.app:app --host 0.0.0.0 --port 8006          # MD Ingestor (port 8006)
      ENV_FLAG=prod TEMPORAL_ENABLED=true uv run --locked python -m src.features.temporal.worker                 # Temporal worker

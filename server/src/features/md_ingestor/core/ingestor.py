@@ -364,6 +364,7 @@ class DocIngestor:
         )
 
         def emit_progress(stage: str, **details: Any) -> None:
+            """Forward page-scoped ingestion progress to the optional callback."""
             if progress_callback:
                 progress_callback(
                     stage,

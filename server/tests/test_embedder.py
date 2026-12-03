@@ -93,6 +93,7 @@ def test_run_embedder_propagates_document_cancellation(monkeypatch):
     embedder = make_embedder(FakeEmbeddingEngine(result=[0.1, 0.2]))
 
     def cancel(_source_id):
+        """Simulate cancellation at an embedding checkpoint."""
         raise DocumentProcessingCancelled()
 
     monkeypatch.setattr(

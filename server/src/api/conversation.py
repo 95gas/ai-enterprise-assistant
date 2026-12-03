@@ -1,38 +1,37 @@
+import asyncio
+import re
+import traceback
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from functools import wraps
 from json import JSONEncoder
-import asyncio, traceback, jsonpickle
-import re
-from dataclasses import dataclass, field
-from datetime import datetime, date, timezone
 from threading import Event, Lock
-from typing import List, Dict, Any, Optional, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 import flask_login
+import jsonpickle
+from flask import Blueprint, current_app, g, jsonify, request, send_from_directory
 from flask_socketio import emit
-from flask import Blueprint, request, jsonify, current_app, g, send_from_directory
 
-from src.shared.models.messages import ChatMessage
-
-from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
-from src.shared.connectors.postgres.token import TokenRepo
-from src.shared.connectors.postgres.chat import ChatRepo
-from src.shared.connectors.postgres.user import UserRepo
-from src.shared.models.manager import ModelManager
+from config.settings import SettingsManager
 from features.rag.chat.schemas.schemas import AgentProgress
-from src.shared.logging.logger import DebugLogger
-from src.shared.privacy.pii_redactor import redact_document_sources
-from src.shared.privacy.nemo_guardrails import GuardrailViolation
-from features.rag.chat import (
+from features.rag.chat.core.service import ChatService
+from features.rag.chat.shared.hitl import (
     HITLApprovalRequired,
     HITLRejectedError,
     default_hitl_gate,
 )
-from features.rag.chat import validate_workspace_files
-from features.rag.chat import decode_chat_attachments
-from src.features.authentication.opa import default_opa_enforcer
-from src.shared.telemetry import trace_chat_turn
 from src.domain.schema.user import User
-from config.settings import SettingsManager
+from src.features.authentication.opa import default_opa_enforcer
+from src.shared.connectors.postgres.chat import ChatRepo
+from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
+from src.shared.connectors.postgres.token import TokenRepo
+from src.shared.connectors.postgres.user import UserRepo
+from src.shared.logging.logger import DebugLogger
+from src.shared.models.manager import ModelManager
+from src.shared.privacy.nemo_guardrails import GuardrailViolation
+from src.shared.privacy.pii_redactor import redact_document_sources
+from src.shared.telemetry import GENERAL_CHAT_ORCHESTRATOR, trace_chat_turn
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -51,17 +50,6 @@ class ChatInteractionRequest:
 
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"]
-    workflow: Literal[
-        "ExampleQuestions",
-        "FocusMode",
-        "UserSupport",
-        "QA",
-        "Report",
-        "AllForOne",
-        "General",
-        "DeepResearch",
-        "AdminAssistant",
-    ]
     user_question: str
     internal_knowledge: bool
     # Accepted for compatibility with older clients; backend configuration wins.
@@ -197,9 +185,9 @@ async def handle_streaming_response(
     socket_id,
     redactor,
     guardrails,
-    workflow: str,
     user_input: str,
     cancel_event: Optional[Event] = None,
+    check_final_output: bool = True,
 ):
     """Guard the completed response before emitting any generated text."""
     action_frames = []
@@ -257,7 +245,7 @@ async def handle_streaming_response(
             if hasattr(final_resp, "model_dump"):
                 final_resp = final_resp.model_dump()
             final_resp = redact_document_sources(final_resp, redactor)
-            if isinstance(final_resp, dict) and isinstance(
+            if check_final_output and isinstance(final_resp, dict) and isinstance(
                 final_resp.get("answer"), str
             ):
                 answer = await guardrails.check_output(
@@ -281,7 +269,7 @@ async def handle_streaming_response(
                 telemetry.record_tokens(
                     input_tokens=int(metadata.get("input_tokens", 0)),
                     output_tokens=int(metadata.get("output_tokens", 0)),
-                    workflow=workflow,
+                    workflow=GENERAL_CHAT_ORCHESTRATOR,
                 )
             answer = final_resp.get("answer") if isinstance(final_resp, dict) else None
             if socket_id and isinstance(answer, str):
@@ -516,23 +504,6 @@ def _validate_user_access(current_user: User) -> None:
         raise PermissionError(f"Tokens limit reached for model {chat_model['model']}!")
 
 
-def _prepare_chat_history(
-    chat_manager,
-    conversation,
-    user_message: ChatMessage,
-    interaction_type: str,
-    checkpoint: int,
-) -> List:
-    """Initializes and returns the correct chat history based on the interaction type."""
-    messages = conversation.get("messages", [])
-    messages = messages[:checkpoint]
-    chat_manager.initialize_chat(chat_history=messages)
-    chat_history = chat_manager.get_chat_history()
-    chat_history.append(user_message)
-    chat_manager.chat_history_manager.set_history(chat_history)
-    return chat_history
-
-
 @chat_router.route("/general/v0/chats/<chat_id>/invoke", methods=["POST"])
 @setup_route
 def get_answer(current_user, chat_id):
@@ -653,23 +624,8 @@ async def _handle_chat_interaction(
 
         if not req.user_question:
             return create_error_response("'user_question' is required.", 400)
-        validate_workspace_files(req.workspace_files)
-        decode_chat_attachments(req.uploaded_files)
-        if req.workflow not in {
-            "ExampleQuestions",
-            "FocusMode",
-            "UserSupport",
-            "QA",
-            "Report",
-            "AllForOne",
-            "General",
-            "DeepResearch",
-        }:
-            return create_error_response("Unsupported chat workflow.", 400)
-
         redactor = current_app.extensions["pii_redactor"]
         guardrails = current_app.extensions["nemo_guardrails"]
-        req.user_question = await guardrails.check_input(req.user_question)
 
         # Get main_agent from the request global `g`
         main_agent = g.main_agent
@@ -696,65 +652,27 @@ async def _handle_chat_interaction(
         vision_llm = model_manager.get_agent_vision_model()
 
         # Prepare Chat Context
-        chat_manager = main_agent.get_new_chat_manager()
-        user_message = chat_manager.chat_history_manager._create_user_message(
-            user_query=req.user_question
-        )
-        conversation = g.chat_manager.get(
-            user_email=str(current_user.email), chat_id=chat_id
-        )
-        conversation = redact_document_sources(conversation, redactor)
-
-        chat_history = _prepare_chat_history(
-            chat_manager=chat_manager,
-            user_message=user_message,
-            interaction_type=req.invoke,
-            checkpoint=req.checkpoint,
-            conversation=conversation,
-        )
-
         logger.info(f"Received {req.invoke} request for chat '{chat_id}'.")
-
-        workflow = req.workflow
-
-        req_info = {
-            "chat_id": chat_id,
-            "workflow": workflow,  # req.workflow,
-            "chat_history": chat_history,
-            "provider": provider,
-            "user_roles": current_user.groups,
-            "doc_search": doc_search_allowed,
-            "web_search": web_search_allowed,
-            "internal_knowledge": req.internal_knowledge,
-            "selected_language": req.selected_language,
-            "prev_answer": ChatMessage(
-                role="assistant",
-                content=req.assistant_answer["content"],
-                additional_kwargs={"sources": req.assistant_answer["sources"]},
-            )
-            if req.assistant_answer
-            else None,
-            "generate_chat_name": not req.chat_name
-            or req.chat_name.strip().casefold()
-            == "conversation title generation request",
-            "provided_sources": [],  # provided_sources,
-            "approval_id": req.approval_id,
-            "workspace_files": req.workspace_files or {},
-            "uploaded_files": req.uploaded_files,
-            "vision_llm": vision_llm,
-        }
-
-        # Generate Answer
-        response_generator = chat_manager.get_answer(llm=llm, req_info=req_info)
+        chat_service = ChatService(main_agent, redactor, guardrails)
+        response_generator = chat_service.invoke(
+            chat_id=chat_id,
+            user=current_user,
+            request=req,
+            llm=llm,
+            vision_llm=vision_llm,
+            provider=provider,
+            doc_search_allowed=doc_search_allowed,
+            web_search_allowed=web_search_allowed,
+        )
         return await handle_streaming_response(
             response_generator,
             chat_id,
             req.socket_id,
             redactor,
             guardrails,
-            req.workflow,
             req.user_question,
             cancel_event,
+            check_final_output=False,
         )
 
     except HITLApprovalRequired as e:

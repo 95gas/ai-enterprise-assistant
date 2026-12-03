@@ -86,6 +86,7 @@ class MdMaker(Microservice[InputData, OutputData]):
     def _cancelled_document(
         self, input_data: InputData, doc: DocumentToProcess
     ) -> None:
+        """Emit a cancellation event for the document being processed."""
         emit_document_progress(
             input_data.socket_id,
             stage="cancelled",

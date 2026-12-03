@@ -104,6 +104,7 @@ class Embedder:
         ]
 
         async def cancel_pending_tasks() -> None:
+            """Cancel unfinished embedding tasks and await their cleanup."""
             for task in tasks:
                 if not task.done():
                     task.cancel()
