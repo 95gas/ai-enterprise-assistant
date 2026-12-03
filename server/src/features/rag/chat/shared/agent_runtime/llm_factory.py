@@ -82,8 +82,14 @@ class AgentFactory:
 
     async def _record(self, usage: Any, agent: Agent, label: str) -> None:
         """Accumulate token counts and invoke the configured usage recorder."""
-        input_tokens = int(getattr(usage, "input_tokens", 0))
-        output_tokens = int(getattr(usage, "output_tokens", 0))
+        input_tokens = getattr(usage, "input_tokens", None)
+        if input_tokens is None:
+            input_tokens = getattr(usage, "request_tokens", 0)
+        output_tokens = getattr(usage, "output_tokens", None)
+        if output_tokens is None:
+            output_tokens = getattr(usage, "response_tokens", 0)
+        input_tokens = int(input_tokens or 0)
+        output_tokens = int(output_tokens or 0)
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
         if self.token_recorder is None:

@@ -26,9 +26,15 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
     if (!open) return
 
     let active = true
+    let refreshVersion = 0
     const refreshUsage = () => {
+      const currentVersion = ++refreshVersion
       getChatModelStatus().then(status => {
-        if (active) setUsage(status.models)
+        if (active && currentVersion === refreshVersion) {
+          setUsage(status.models)
+        }
+      }).catch(error => {
+        console.error("Failed to refresh token usage", error)
       })
     }
 

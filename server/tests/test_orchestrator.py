@@ -160,6 +160,43 @@ def test_agent_factory_records_every_non_stream_and_stream_call():
     assert (factory.input_tokens, factory.output_tokens) == (14, 6)
 
 
+def test_agent_factory_supports_legacy_usage_field_names():
+    """Record token counts exposed by older PydanticAI usage objects."""
+    settings = SettingsManager.get_instance().get_settings()
+    recorded = []
+
+    class Usage:
+        request_tokens = 11
+        response_tokens = 5
+
+    class Result:
+        data = "answer"
+
+        def usage(self):
+            return Usage()
+
+    class FakeAgent:
+        def __init__(self, **kwargs):
+            self.model = kwargs["model"]
+
+        async def run(self, *_args, **_kwargs):
+            return Result()
+
+    factory = AgentFactory(
+        llm=object(),
+        provider="openai",
+        token_recorder=lambda *args: recorded.append(args),
+        agent_class=FakeAgent,
+        model_builder=lambda *_args, **_kwargs: "configured-model",
+    )
+    agent = factory.build(settings.llm_synthesis, name="Test")
+
+    asyncio.run(factory.run_agent(agent, "prompt", label="Planner"))
+
+    assert recorded[0][0:2] == (11, 5)
+    assert (factory.input_tokens, factory.output_tokens) == (11, 5)
+
+
 async def _collect(iterator):
     """Collect all yielded chunks from an asynchronous iterator."""
     return [chunk async for chunk in iterator]
