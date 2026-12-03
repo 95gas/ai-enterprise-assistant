@@ -59,7 +59,12 @@ function ConfirmDialog({
       if (!req.ok) {
         setError({code: req.status, message: req.statusText})
       } else {
-        setSuccess(true)
+        if (action === "logout") {
+          setInternalOpen(false)
+          onOpenChange?.(false)
+        } else {
+          setSuccess(true)
+        }
       }
     } catch (submitError) {
       setError({
