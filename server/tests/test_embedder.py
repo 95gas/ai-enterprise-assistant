@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.shared.errors import FileProcessingError
+from src.shared.document_cancellation import DocumentProcessingCancelled
 from src.features.md_ingestor.core.embedder import Embedder
 
 
@@ -85,3 +86,24 @@ def test_run_embedder_rejects_documents_with_only_empty_chunks():
 
     with pytest.raises(FileProcessingError, match="No non-empty chunks"):
         asyncio.run(embedder.run_embedder([{"text": ""}], "document.md"))
+
+
+def test_run_embedder_propagates_document_cancellation(monkeypatch):
+    """Cancellation stops embedding without being converted to a processing error."""
+    embedder = make_embedder(FakeEmbeddingEngine(result=[0.1, 0.2]))
+
+    def cancel(_source_id):
+        raise DocumentProcessingCancelled()
+
+    monkeypatch.setattr(
+        "src.features.md_ingestor.core.embedder.raise_if_document_cancelled", cancel
+    )
+
+    with pytest.raises(DocumentProcessingCancelled):
+        asyncio.run(
+            embedder.run_embedder(
+                [{"text": "document text"}],
+                "document.md",
+                knowledge_source_id="source-123",
+            )
+        )

@@ -13,7 +13,7 @@ from src.features.authentication.jwt_manager import jwt_manager
 from src.shared.microservices.base import Microservice
 from src.shared.models.manager import ModelManager
 from src.shared.logging.logger import DebugLogger
-from src.features.knowledge_retrieval.vector_rag import VectorRAG
+from features.rag.knowledge_retrieval.vector_retrieval import VectorKnowledgeRetrieval
 from src.shared.realtime import emit_document_progress
 from config.settings import SettingsManager
 
@@ -43,8 +43,10 @@ class MdIngestor(Microservice[InputData, OutputData]):
 
             # Initialize RAG systems if not provided
             self.logger.info("Initializing Knowledge...")
-            self.vector_rag = VectorRAG(db_manager=self.db_manager_neo4j)
-            self.vector_manager = self.vector_rag.knowledge_manager
+            self.vector_retrieval = VectorKnowledgeRetrieval(
+                db_manager=self.db_manager_neo4j
+            )
+            self.vector_manager = self.vector_retrieval.knowledge_manager
             self.vector_manager.load_index()
             self.logger.success("Knowledge ready.")
 
@@ -208,6 +210,7 @@ class MdIngestor(Microservice[InputData, OutputData]):
         docs_to_ingest = input_data.docs_to_ingest
         docs_success_list = []
         docs_failed_list = []
+        docs_cancelled_list = []
 
         if not docs_to_ingest:
             self.logger.error("No documents to ingest.")
@@ -227,6 +230,8 @@ class MdIngestor(Microservice[InputData, OutputData]):
                 response_obj = result.get("response")
                 if response_obj.status_code == 200:
                     docs_success_list.append(file)
+                elif response_obj.status_code == 409 and result.get("cancelled"):
+                    docs_cancelled_list.append(file)
                 else:
                     docs_failed_list.append(file)
 
@@ -246,6 +251,7 @@ class MdIngestor(Microservice[InputData, OutputData]):
         return OutputData(
             docs_succeeded=[f.og_filename for f in docs_success_list],
             docs_failed=[f.og_filename for f in docs_failed_list],
+            docs_cancelled=[f.og_filename for f in docs_cancelled_list],
             processing_time=(datetime.now() - start_time).total_seconds(),
             timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT),
         )

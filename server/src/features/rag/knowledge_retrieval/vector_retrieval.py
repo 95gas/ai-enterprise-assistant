@@ -2,24 +2,22 @@ from typing import Optional
 
 from src.domain.knowledge.vector.manager import VectorManager
 from src.shared.connectors.neo4j.manager import Neo4jDBManager
-from src.features.knowledge_retrieval.base import RAG
+from features.rag.knowledge_retrieval.base import KnowledgeRetrievalBase
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
 
 
-class VectorRAG(RAG):
+class VectorKnowledgeRetrieval(KnowledgeRetrievalBase):
     """
-    A specialized implementation of the Retrieval-Augmented Generation (RAG) pipeline
-    that focuses on vector-based document retrieval.
+    Knowledge retrieval implementation backed by a vector store.
 
-    This class integrates vector-based storage and retrieval functionality, supporting
-    efficient query execution and management of vector embeddings.
+    It initializes vector storage and exposes its knowledge manager to callers.
     """
 
     def __init__(self, db_manager: Optional[Neo4jDBManager] = None) -> None:
         """
-        Initializes the VectorRAG pipeline by setting up components for vector-based retrieval.
+        Initialize vector-based knowledge retrieval.
         """
         self.embedding_dimensions = settings.embedder.embedding_dimensions
         super().__init__(db_manager=db_manager)

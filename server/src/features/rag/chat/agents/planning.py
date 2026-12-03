@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 
 from config.settings import LLMConfig, SettingsManager
-from src.features.chat.components.attachments import ChatAttachment
-from src.features.chat.workflows.runtime import Context, StartEvent
+from features.rag.chat.components.attachments import ChatAttachment
+from features.rag.chat.workflows.runtime import Context, StartEvent
 from src.shared.models.messages import ChatMessage
 from src.shared.models.pydantic_ai_adapter import (
     build_pydantic_ai_model,

@@ -1,5 +1,5 @@
-from src.features.knowledge_retrieval.filters import build_start_query
-from src.features.knowledge_retrieval.retriever import CustomRetriever
+from features.rag.knowledge_retrieval.filters import build_start_query
+from features.rag.knowledge_retrieval.retriever import CustomRetriever
 
 
 def test_start_query_binds_every_filter_as_a_parameter():
@@ -53,7 +53,7 @@ def test_retriever_uses_model_manager_for_default_embedder(monkeypatch):
             return embed_model
 
     monkeypatch.setattr(
-        "src.features.knowledge_retrieval.retriever.ModelManager",
+        "features.rag.knowledge_retrieval.retriever.ModelManager",
         lambda: FakeModelManager(),
     )
 

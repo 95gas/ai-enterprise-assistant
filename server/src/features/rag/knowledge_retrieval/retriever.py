@@ -1,4 +1,4 @@
-from typing import List, Optional, Any, Union, Dict
+from typing import List, Optional, Any, Dict
 from src.domain.knowledge.nodes import (
     BaseNode,
     ImageNode,
@@ -11,7 +11,7 @@ from src.shared.connectors.neo4j.manager import Neo4jDBManager
 from src.shared.logging.logger import DebugLogger
 from src.shared.models.manager import ModelManager
 import re, json
-from src.features.knowledge_retrieval.filters import build_start_query
+from features.rag.knowledge_retrieval.filters import build_start_query
 
 
 class CustomRetriever:

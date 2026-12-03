@@ -10,8 +10,8 @@ Handles:
   • WebSocket (SocketIO) support for real-time streaming
 
 This service is a thin HTTP layer on top of the existing core modules:
-  src.features.chat  – ChatManager, QAManager, agents, workflows
-  src.features.knowledge_retrieval           – VectorRAG, CustomRetriever
+  src.features.rag.chat                      – ChatManager, QAManager, agents, workflows
+  src.features.rag.knowledge_retrieval       – VectorKnowledgeRetrieval, CustomRetriever
   src.features.authentication     – AuthService, JWT
 """
 
@@ -38,18 +38,18 @@ from src.shared.privacy.nemo_guardrails import NemoGuardrailsService, GuardrailV
 from src.shared.telemetry import configure_fastapi_metrics
 from src.shared.models.manager import ModelManager
 from src.shared.connectors.postgres.chat import ChatRepo
-from src.shared.connectors.postgres.feedback import FeedbackRepo
+from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.connectors.postgres.user import UserRepo
-from src.features.knowledge_retrieval.orchestrator import get_main_agent
-from src.features.chat.components.hitl import (
+from features.rag.knowledge_retrieval.orchestrator import get_main_agent
+from features.rag.chat.components.hitl import (
     HITLApprovalRequired,
     HITLRejectedError,
     default_hitl_gate,
 )
-from src.features.chat.components.code_sandbox import validate_workspace_files
-from src.features.chat.components.attachments import decode_chat_attachments
-from src.features.chat.schemas.schemas import AgentProgress
+from features.rag.chat.components.code_sandbox import validate_workspace_files
+from features.rag.chat.components.attachments import decode_chat_attachments
+from features.rag.chat.schemas.schemas import AgentProgress
 from src.features.authentication.client import require_user
 from src.features.authentication.opa import default_opa_enforcer
 from src.shared.models.messages import ChatMessage
@@ -91,8 +91,9 @@ class ChatSaveRequest(BaseModel):
     chat_name: Optional[str] = None
 
 
-class FeedbackRequest(BaseModel):
-    feedback: Dict[str, Any]
+class MessageFeedbackRequest(BaseModel):
+    message_index: int = Field(ge=1)
+    rating: Literal[-1, 1]
 
 
 class ChatInvokeRequest(BaseModel):
@@ -323,23 +324,37 @@ async def delete_chat(chat_id: str, user=Depends(require_user)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ---------------------------------------------------------------------------
-# Feedback
-# ---------------------------------------------------------------------------
-@app.post("/general/v0/chats/{chat_id}/feedback")
-async def submit_feedback(
-    chat_id: str, body: FeedbackRequest, user=Depends(require_user)
+@app.post("/general/v0/chats/{chat_id}/message-feedback")
+async def save_message_feedback(
+    chat_id: str,
+    body: MessageFeedbackRequest,
+    user=Depends(require_user),
 ):
-    """Save feedback for a chat."""
+    """Store anonymous feedback for one assistant message."""
+    db_manager = main_agent.get_postgres_connection()
+    chat_repo = ChatRepo(db_manager=db_manager)
+    message_feedback_repo = MessageFeedbackRepo(db_manager=db_manager)
     try:
-        db_manager = main_agent.get_postgres_connection()
-        feedback_repo = FeedbackRepo(db_manager=db_manager)
-        feedback = body.feedback
-        feedback["user_email"] = user.email
-        feedback["timestamp"] = datetime.now(timezone.utc).strftime(DATE_FORMAT)
-        return feedback_repo.save(chat_id, feedback)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        messages = chat_repo.get(user.email, chat_id)["messages"]
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+
+    message_index = body.message_index
+    if (
+        message_index >= len(messages)
+        or messages[message_index].get("role") != "assistant"
+        or messages[message_index - 1].get("role") != "user"
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Feedback must reference an assistant message and its preceding user message.",
+        )
+
+    return message_feedback_repo.save_message_feedback(
+        user_message=messages[message_index - 1].get("content", ""),
+        assistant_message=messages[message_index].get("content", ""),
+        rating=body.rating,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -581,7 +596,7 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(
-        "src.features.chat.app:app",
+        "src.features.rag.chat.app:app",
         host="0.0.0.0",
         port=PORT,
         reload=False,

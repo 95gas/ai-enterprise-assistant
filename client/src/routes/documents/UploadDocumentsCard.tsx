@@ -1,4 +1,4 @@
-import { processDocuments } from "@/api/document"
+import { cancelDocumentProcessing, processDocuments } from "@/api/document"
 import { Button } from "@/components/ui/button"
 import ErrorAlert, { BasicError } from "@/components/ui/custom/error-alert"
 import LoadingButton from "@/components/ui/custom/loading-button"
@@ -12,8 +12,8 @@ import useAuth from "@/lib/hooks/useAuth"
 import useSocket from "@/lib/hooks/useSocket"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Trans } from "@lingui/react/macro"
-import { LoaderCircle, Plus } from "lucide-react"
-import { useEffect, useState } from "react"
+import { LoaderCircle, Plus, Square } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { useRevalidator } from "react-router-dom"
 import { z } from "zod"
@@ -64,10 +64,12 @@ const FALLBACK_VISIBILITY_GROUPS = [
 
 
 type ProgressEvent = {
-  stage: "queued" | "extracting" | "converting" | "analyzing_tables" | "describing_tables" | "chunking" | "embedding" | "stored" | "indexing" | "ready" | "failed"
+  stage: "queued" | "extracting" | "converting" | "analyzing_tables" | "describing_tables" | "chunking" | "embedding" | "stored" | "indexing" | "ready" | "failed" | "cancelled"
   source_id?: string
   filename?: string
   chunks_count?: number | null
+  page_index?: number | null
+  page_count?: number | null
   error?: string
 }
 
@@ -83,6 +85,7 @@ const STAGE_PROGRESS: Record<ProgressEvent["stage"], number> = {
   indexing: 92,
   ready: 100,
   failed: 100,
+  cancelled: 100,
 }
 
 function UploadDocumentsCard() {
@@ -93,6 +96,8 @@ function UploadDocumentsCard() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [error, setError] = useState<BasicError>()
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [stoppingSourceIds, setStoppingSourceIds] = useState<Set<string>>(new Set())
+  const cancelledFilenames = useRef(new Set<string>())
   // Latest stage event per file, streamed while the upload request waits
   // for extraction, enrichment, chunking, embedding, and indexing.
   const [progressByFile, setProgressByFile] = useState<Record<string, ProgressEvent>>({})
@@ -100,6 +105,17 @@ function UploadDocumentsCard() {
   useEffect(() => {
     const onProgress = (data: ProgressEvent) => {
       const key = data.source_id ?? data.filename ?? "unknown"
+      if (data.stage === "cancelled") {
+        if (data.filename) cancelledFilenames.current.add(data.filename)
+        const sourceId = data.source_id
+        if (sourceId) {
+          setStoppingSourceIds((previous) => {
+            const next = new Set(previous)
+            next.delete(sourceId)
+            return next
+          })
+        }
+      }
       setProgressByFile((prev) => ({
         ...prev,
         [key]: data,
@@ -136,7 +152,33 @@ function UploadDocumentsCard() {
     form.reset()
     setError(undefined)
     setProgressByFile({})
+    setStoppingSourceIds(new Set())
+    cancelledFilenames.current.clear()
     setUploadSuccess(false)
+  }
+
+  async function stopDocument(sourceId: string) {
+    setStoppingSourceIds((previous) => new Set(previous).add(sourceId))
+    try {
+      const accepted = await cancelDocumentProcessing(sourceId)
+      if (!accepted) {
+        setStoppingSourceIds((previous) => {
+          const next = new Set(previous)
+          next.delete(sourceId)
+          return next
+        })
+      }
+    } catch (requestError) {
+      setStoppingSourceIds((previous) => {
+        const next = new Set(previous)
+        next.delete(sourceId)
+        return next
+      })
+      setError({
+        code: undefined,
+        message: requestError instanceof Error ? requestError.message : t`Unable to stop document processing`,
+      })
+    }
   }
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
@@ -144,6 +186,8 @@ function UploadDocumentsCard() {
     setError(undefined)
     setUploadSuccess(false)
     setProgressByFile({})
+    setStoppingSourceIds(new Set())
+    cancelledFilenames.current.clear()
 
     try {
       const req = await processDocuments(values.documents, socket.id)
@@ -166,23 +210,45 @@ function UploadDocumentsCard() {
       const failedDocuments: string[] = Array.isArray(body?.data?.docs_failed)
         ? body.data.docs_failed
         : []
+      const reportedFailures = [
+        ...(Array.isArray(body?.data?.failed?.processment) ? body.data.failed.processment : []),
+        ...(Array.isArray(body?.data?.failed?.ingestion) ? body.data.failed.ingestion : []),
+      ]
+      if (Array.isArray(body?.data?.cancelled)) {
+        body.data.cancelled.forEach((name: unknown) => {
+          if (typeof name === "string") cancelledFilenames.current.add(name)
+        })
+      }
+      const cancelledNames = cancelledFilenames.current
+      const unhandledFailures = [...new Set([...failedDocuments, ...reportedFailures])]
+        .filter((name) => !cancelledNames.has(name))
       const skippedDocuments = body?.data?.skipped && typeof body.data.skipped === "object"
         ? Object.keys(body.data.skipped)
         : []
 
-      if (failedDocuments.length > 0 || skippedDocuments.length > 0) {
-        const failedNames = [...new Set([...failedDocuments, ...skippedDocuments])]
+      if (unhandledFailures.length > 0 || skippedDocuments.length > 0) {
+        const failedNames = [...new Set([...unhandledFailures, ...skippedDocuments])]
         setError({
           code: undefined,
           message: t`Processing failed for: ${failedNames.join(", ")}`,
         })
+        if (cancelledNames.size > 0) {
+          form.setValue(
+            "documents",
+            form.getValues("documents").filter((document) => !cancelledNames.has(document.file.name)),
+          )
+        }
         revalidator.revalidate()
         return
       }
 
       revalidator.revalidate()
-      setUploadSuccess(true)
-      form.reset()
+      if (cancelledNames.size > 0) {
+        form.reset()
+      } else {
+        setUploadSuccess(true)
+        form.reset()
+      }
     } catch (requestError) {
       setError({
         code: undefined,
@@ -206,6 +272,7 @@ function UploadDocumentsCard() {
       case "indexing": return t`Indexing document…`
       case "ready": return t`Ready`
       case "failed": return t`Failed`
+      case "cancelled": return t`Stopped`
     }
   }
 
@@ -214,8 +281,16 @@ function UploadDocumentsCard() {
   const documentProgress = values.documents.map((document) =>
     Object.values(progressByFile).find((progress) => progress.filename === document.file.name)
   )
+  const progressPercent = (progress?: ProgressEvent) => {
+    if (!progress) return 0
+    if (progress.page_index != null && progress.page_count != null && progress.page_count > 0) {
+      const pageProgress = (progress.page_index + STAGE_PROGRESS[progress.stage] / 100) / progress.page_count
+      return Math.round(30 + pageProgress * 62)
+    }
+    return STAGE_PROGRESS[progress.stage]
+  }
   const totalProgress = values.documents.length > 0
-    ? Math.round(documentProgress.reduce((total, progress) => total + (progress ? STAGE_PROGRESS[progress.stage] : 0), 0) / values.documents.length)
+    ? Math.round(documentProgress.reduce((total, progress) => total + progressPercent(progress), 0) / values.documents.length)
     : 0
   const queuedCount = documentProgress.filter(Boolean).length
 
@@ -280,23 +355,34 @@ function UploadDocumentsCard() {
                         value={field.value.map(v => v.file)}
                         disabled={loading}
                         showDropzone={!loading}
-                        onDrop={(files) => field.onChange(files.map(file => ({
-                          file,
-                          visibility_groups: form.getValues("documents").find(document => document.file.name === file.name)?.visibility_groups ?? [],
-                          s3_bucket: "",
-                          s3_path: "",
-                          method: [
-                            "application/pdf",
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                            "application/msword",
-                            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                            "application/vnd.ms-powerpoint",
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/vnd.ms-excel",
-                          ].includes(file.type) ? "fast" : "full",
-                          tables: true,
-                          images: true,
-                        })))}
+                        onDrop={(files) => {
+                          const currentDocuments = form.getValues("documents")
+                          const existingNames = new Set(currentDocuments.map(document => document.file.name))
+                          const newDocuments = files
+                            .filter(file => {
+                              if (existingNames.has(file.name)) return false
+                              existingNames.add(file.name)
+                              return true
+                            })
+                            .map(file => ({
+                              file,
+                              visibility_groups: [],
+                              s3_bucket: "",
+                              s3_path: "",
+                              method: [
+                                "application/pdf",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "application/msword",
+                                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                "application/vnd.ms-powerpoint",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.ms-excel",
+                              ].includes(file.type) ? "fast" : "full",
+                              tables: true,
+                              images: true,
+                            }))
+                          field.onChange([...currentDocuments, ...newDocuments])
+                        }}
                         accept={{
                         // pdf
                         "application/pdf": [],
@@ -326,6 +412,8 @@ function UploadDocumentsCard() {
                       }}
                       renderFile={(file, index) => {
                         const progress = documentProgress[index]
+                        const sourceId = progress?.source_id
+                        const percentage = progressPercent(progress)
                         return (
                         <div className={values.documents[index].s3_bucket === "shared"
                           ? "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]"
@@ -410,23 +498,41 @@ function UploadDocumentsCard() {
                           {loading && (
                             <div className="w-full space-y-1">
                               <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400" role="status">
-                                {progress?.stage !== "ready" && progress?.stage !== "failed" && (
+                                {progress?.stage !== "ready" && progress?.stage !== "failed" && progress?.stage !== "cancelled" && (
                                   <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                                 )}
-                                <span>{progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}</span>
+                                <span>
+                                  {progress?.source_id && stoppingSourceIds.has(progress.source_id)
+                                    ? <Trans>Stopping…</Trans>
+                                    : progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}
+                                </span>
+                                {progress && sourceId &&
+                                  !["ready", "failed", "cancelled"].includes(progress.stage) && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 px-2"
+                                    disabled={stoppingSourceIds.has(sourceId)}
+                                    onClick={() => stopDocument(sourceId)}
+                                  >
+                                    <Square className="mr-1 h-3 w-3" aria-hidden="true" />
+                                    <Trans>Stop</Trans>
+                                  </Button>
+                                )}
                               </div>
-                              {progress && (
+                              {progress && progress.stage !== "cancelled" && (
                                 <div
                                   className="h-1 overflow-hidden rounded-full bg-muted"
                                   role="progressbar"
                                   aria-label={progress.filename ?? file.name}
                                   aria-valuemin={0}
                                   aria-valuemax={100}
-                                  aria-valuenow={STAGE_PROGRESS[progress.stage]}
+                                  aria-valuenow={percentage}
                                 >
                                   <div
                                     className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-primary"}`}
-                                    style={{ width: `${STAGE_PROGRESS[progress.stage]}%` }}
+                                    style={{ width: `${percentage}%` }}
                                   />
                                 </div>
                               )}

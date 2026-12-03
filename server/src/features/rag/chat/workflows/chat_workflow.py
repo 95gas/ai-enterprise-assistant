@@ -1,4 +1,4 @@
-from typing import Any, Optional, Union, List, Dict, AsyncGenerator, Literal
+from typing import Any, Optional, Union, List, Dict, AsyncGenerator
 from openai import APITimeoutError, RateLimitError
 import asyncio
 import json
@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from src.shared.models.messages import ChatMessage
 from src.shared.prompt_template import PromptTemplate
-from src.features.chat.workflows.runtime import Event, Workflow
+from features.rag.chat.workflows.runtime import Workflow
 from src.domain.knowledge.nodes import NodeWithScore
 
 from src.shared.connectors.postgres.base import PostgresManager
@@ -26,9 +26,9 @@ from src.domain.knowledge.provenance import (
     generate_uuid7,
     is_valid_uuid7,
 )
-from src.features.knowledge_retrieval.retriever import CustomRetriever
+from features.rag.knowledge_retrieval.retriever import CustomRetriever
 from src.shared.logging.logger import DebugLogger
-from src.features.chat.schemas.schemas import Source
+from features.rag.chat.schemas.schemas import Source
 from src.shared.telemetry import trace_rag_retrieval
 from pydantic_ai import Agent
 from config.settings import LLMConfig, SettingsManager
@@ -81,32 +81,6 @@ def _normalize_chat_name(candidate: Optional[str], user_query: str) -> str:
     if not title or len(title.split()) > 8:
         return _fallback_chat_name(user_query)
     return title.rstrip(" .,:;!?-") or _fallback_chat_name(user_query)
-
-
-class Summary(BaseModel):
-    summary: str
-    assessment: Literal["STOP", "CONTINUE"]
-
-
-class StreamingEvent(Event):
-    """
-    :param msg: Directly streamed
-    """
-
-    msg: Union[str, None] = None
-    progress_id: Union[str, None] = None
-    progress_phase: Union[str, None] = None
-    progress_agent: Union[str, None] = None
-    progress_tool_name: Union[str, None] = None
-    progress_label: Union[str, None] = None
-    progress_message: Union[str, None] = None
-    progress_detail: Union[str, None] = None
-    duration_ms: Union[int, None] = None
-    is_answer: bool = False
-
-
-class FinalAnswerEvent(Event):
-    pass
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1020,25 +994,3 @@ class BaseWorkflow(Workflow):
             async for partial in generator:
                 final_result = partial
             return final_result
-
-from src.features.chat.workflows.chat_workflow import (
-    STORAGE_CHATS,
-    BaseWorkflow,
-    _fallback_chat_name,
-    _normalize_chat_name,
-)
-from src.features.chat.workflows.events import (
-    FinalAnswerEvent,
-    StreamingEvent,
-    Summary,
-)
-
-__all__ = [
-    "BaseWorkflow",
-    "FinalAnswerEvent",
-    "STORAGE_CHATS",
-    "StreamingEvent",
-    "Summary",
-    "_fallback_chat_name",
-    "_normalize_chat_name",
-]

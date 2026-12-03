@@ -34,6 +34,8 @@ def emit_document_progress(
     filename: str,
     source_id: str | None = None,
     chunks_count: int | None = None,
+    page_index: int | None = None,
+    page_count: int | None = None,
     error: str | None = None,
 ) -> None:
     """Publish a document-stage update to the uploading browser socket only."""
@@ -49,6 +51,8 @@ def emit_document_progress(
         "filename": filename,
         "source_id": source_id,
         "chunks_count": chunks_count,
+        "page_index": page_index,
+        "page_count": page_count,
         "error": error,
     }
     _socketio_emitter.emit("docs-progress", payload, namespace="/", to=socket_id)

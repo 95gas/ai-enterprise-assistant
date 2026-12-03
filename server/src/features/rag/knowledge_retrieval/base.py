@@ -5,9 +5,9 @@ from src.shared.connectors.neo4j.manager import Neo4jDBManager
 from src.shared.logging.logger import DebugLogger
 
 
-class RAG(ABC):
+class KnowledgeRetrievalBase(ABC):
     """
-    A retrieval pipeline backed by the configured vector store.
+    Base class for knowledge-retrieval implementations backed by the configured store.
     """
 
     def __init__(
@@ -16,7 +16,7 @@ class RAG(ABC):
         db_manager: Optional[Neo4jDBManager] = None,
     ) -> None:
         """
-        Initializes the RAG pipeline and its knowledge manager.
+        Initializes the retrieval implementation and its knowledge manager.
 
         :param db_manager: Instance of Neo4jDBManager for database interaction (optional).
         """
@@ -37,7 +37,7 @@ class RAG(ABC):
     @abstractmethod
     def _initialize_managers(self) -> None:
         """
-        Initializes necessary managers (e.g., RAG Manager).
+        Initializes the managers required by the retrieval implementation.
         Placeholder for future initialization logic.
         """
         pass

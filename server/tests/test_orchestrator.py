@@ -16,12 +16,15 @@ from src.shared.models.pydantic_ai_adapter import (
     to_pydantic_ai_messages,
 )
 from src.shared.models.manager import ModelManager
-from src.features.chat.components import code_sandbox
-from src.features.chat.agents.orchestrator import OrchestratorAgent
-import src.features.chat.agents.orchestrator as orchestrator
-import src.features.chat.components.attachments as attachments
-from src.features.chat.components.hitl import HITLApprovalRequired, HITLGate
-from src.features.chat.schemas.schemas import Source
+from features.rag.chat.agents import planning as planning_module
+from features.rag.chat.agents import tool_execution as tool_execution_module
+from features.rag.chat.components import code_sandbox
+from features.rag.chat.agents.orchestrator import OrchestratorAgent
+import features.rag.chat.agents.orchestrator as orchestrator
+import features.rag.chat.components.attachments as attachments
+from features.rag.chat.components.hitl import HITLApprovalRequired, HITLGate
+from features.rag.chat.agents.planning import IntentPlan
+from features.rag.chat.schemas.schemas import Source
 
 
 class DummyDBManager:
@@ -31,7 +34,7 @@ class DummyDBManager:
 def create_agent(tmp_path, monkeypatch):
     """Create agent for the test."""
     monkeypatch.setattr(
-        "src.features.chat.workflows.chat_workflow.STORAGE_CHATS",
+        "features.rag.chat.workflows.chat_workflow.STORAGE_CHATS",
         tmp_path,
     )
     return OrchestratorAgent(
@@ -180,9 +183,9 @@ def test_subagents_use_the_configured_intent_model_and_settings(tmp_path, monkey
             """Initialize this test helper."""
             captured.update(kwargs)
 
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(planning_module, "Agent", FakeAgent)
     monkeypatch.setattr(
-        orchestrator,
+        planning_module,
         "build_pydantic_ai_model",
         lambda llm, provider, model_name: (llm, provider, model_name),
     )
@@ -289,7 +292,7 @@ def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch)
     """Test that code specialist requires approval before sandbox."""
     workflow = create_agent(tmp_path, monkeypatch)
     gate = HITLGate(auto_approve=False)
-    monkeypatch.setattr(orchestrator, "default_hitl_gate", gate)
+    monkeypatch.setattr(tool_execution_module, "default_hitl_gate", gate)
     calls = []
 
     class FakeAgent:
@@ -306,9 +309,9 @@ def test_code_specialist_requires_approval_before_sandbox(tmp_path, monkeypatch)
         calls.append(kwargs)
         return "Sandbox run passed."
 
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
-    monkeypatch.setattr(orchestrator, "build_pydantic_ai_model", lambda *a, **k: None)
-    monkeypatch.setattr(orchestrator, "run_code", fake_run_code)
+    monkeypatch.setattr(planning_module, "Agent", FakeAgent)
+    monkeypatch.setattr(planning_module, "build_pydantic_ai_model", lambda *a, **k: None)
+    monkeypatch.setattr(tool_execution_module, "run_code", fake_run_code)
     ctx = SimpleNamespace(write_event_to_stream=lambda _event: None)
 
     async def invoke():
@@ -383,9 +386,9 @@ def test_synthesizer_streams_the_final_cumulative_answer(tmp_path, monkeypatch):
             """Return a fake streaming result."""
             return FakeStreamResult()
 
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(planning_module, "Agent", FakeAgent)
     monkeypatch.setattr(
-        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+        planning_module, "build_pydantic_ai_model", lambda *args, **kwargs: None
     )
     events = []
     ctx = SimpleNamespace(write_event_to_stream=events.append)
@@ -422,15 +425,15 @@ def test_orchestrator_returns_synthesized_answer_for_a_direct_request(
 
         async def run(self, *_args, **_kwargs):
             """Run the fake workflow."""
-            return SimpleNamespace(data=orchestrator.IntentPlan())
+            return SimpleNamespace(data=IntentPlan())
 
         def run_stream(self, *_args, **_kwargs):
             """Return a fake streaming result."""
             return FakeStreamResult()
 
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(planning_module, "Agent", FakeAgent)
     monkeypatch.setattr(
-        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+        planning_module, "build_pydantic_ai_model", lambda *args, **kwargs: None
     )
     monkeypatch.setattr(workflow.tokenizer, "count", lambda _text: 1)
     monkeypatch.setattr(workflow, "save_tokens", lambda *_args, **_kwargs: None)
@@ -475,9 +478,9 @@ def test_synthesizer_has_a_user_facing_fallback_when_model_is_blank(
             """Return a fake streaming result."""
             return FakeStreamResult()
 
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(planning_module, "Agent", FakeAgent)
     monkeypatch.setattr(
-        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+        planning_module, "build_pydantic_ai_model", lambda *args, **kwargs: None
     )
     answer = asyncio.run(
         workflow._synthesize(
@@ -506,14 +509,14 @@ def test_router_selects_requested_specialists_and_respects_policy(
         async def run(self, *_args, **_kwargs):
             """Run the fake workflow."""
             return SimpleNamespace(
-                data=orchestrator.IntentPlan(
+                data=IntentPlan(
                     actions=["write_markdown", "code", "document_search", "web_search"]
                 )
             )
 
-    monkeypatch.setattr(orchestrator, "Agent", FakeAgent)
+    monkeypatch.setattr(planning_module, "Agent", FakeAgent)
     monkeypatch.setattr(
-        orchestrator, "build_pydantic_ai_model", lambda *args, **kwargs: None
+        planning_module, "build_pydantic_ai_model", lambda *args, **kwargs: None
     )
     events = []
     ctx = SimpleNamespace(write_event_to_stream=events.append)
@@ -545,7 +548,7 @@ def test_independent_specialists_run_concurrently(tmp_path, monkeypatch):
 
     async def fake_plan(*_args):
         """Return the planned specialist tasks."""
-        return orchestrator.IntentPlan(
+        return IntentPlan(
             actions=["web_search", "document_search"],
             search_query="shared query",
         )
@@ -608,7 +611,7 @@ def test_code_uses_uploaded_file_findings_before_generation(tmp_path, monkeypatc
 
     async def fake_plan(*_args):
         """Return the planned specialist tasks."""
-        return orchestrator.IntentPlan(actions=["read_files", "code"])
+        return IntentPlan(actions=["read_files", "code"])
 
     async def fake_read_files(*_args):
         """Return the uploaded files used by the test."""

@@ -6,7 +6,7 @@ from src.shared.schema.documents import (
     MarkdownPage,
 )
 from src.domain.knowledge.provenance import ProvenanceTracker, generate_uuid7, is_valid_uuid7
-from src.features.chat.schemas.schemas import Source
+from features.rag.chat.schemas.schemas import Source
 
 
 def test_uuid7_generation_and_validation():

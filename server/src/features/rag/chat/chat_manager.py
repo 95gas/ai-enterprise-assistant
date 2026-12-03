@@ -7,10 +7,10 @@ from src.shared.connectors.postgres.base import PostgresManager
 from src.shared.logging.logger import DebugLogger
 from src.shared.models.messages import ChatMessage
 from src.domain.knowledge.nodes import SimilarityPostprocessor
-from src.features.chat.components.chat_history import ChatHistoryManager
-from src.features.chat.workflows.qa_manager import QAManager
-from src.features.chat.schemas.schemas import AgentProgress, Response, Source
-from src.features.knowledge_retrieval.vector_rag import VectorRAG
+from features.rag.chat.components.chat_history import ChatHistoryManager
+from features.rag.chat.workflows.qa_manager import QAManager
+from features.rag.chat.schemas.schemas import AgentProgress, Response, Source
+from features.rag.knowledge_retrieval.vector_retrieval import VectorKnowledgeRetrieval
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -21,7 +21,7 @@ CHAT_HISTORY_BUFFER_SIZE = settings.CHAT_HISTORY_BUFFER_SIZE
 class ChatManager:
     """Manage chat history and answer generation for one chat session."""
 
-    vector_rag: VectorRAG
+    vector_retrieval: VectorKnowledgeRetrieval
     db_manager_neo4j: Neo4jDBManager
     db_manager: PostgresManager
     similarity_postprocessor: SimilarityPostprocessor = field(

@@ -37,7 +37,7 @@ Authenticates a user against the local PostgreSQL user store and creates a Flask
 
 ## 2. Conversation & Multi-Agent API (`server/src/api/conversation.py`)
 
-Manages chat sessions, message turns, document scoping, user feedback, and token usage analytics.
+Manages chat sessions, message turns, document scoping, per-message ratings, and token usage analytics.
 
 The checked-in routes use `/general/v0/chats` as the conversation namespace:
 
@@ -48,12 +48,14 @@ The checked-in routes use `/general/v0/chats` as the conversation namespace:
 - `DELETE /general/v0/chats/{chat_id}` — deletes a chat owned by the authenticated user.
 - `POST /general/v0/chats/{chat_id}/invoke` — runs chat orchestration for the submitted prompt and streams progress over Socket.IO.
 - `POST /general/v0/chats/{chat_id}/cancel` — cancels an active response for that chat.
-- `POST /general/v0/chats/{chat_id}/feedback` — stores feedback for a chat.
+- `POST /general/v0/chats/{chat_id}/message-feedback` — stores an anonymous thumbs-up (`rating: 1`) or thumbs-down (`rating: -1`) rating for an assistant message and its preceding user message, with a timestamp.
 - `POST /general/v0/chats/{chat_id}/approvals/{approval_id}` — approves or rejects the exact code-execution request identified by the approval ID.
 - `GET /general/v0/chats/{chat_id}/files/{filename}` — downloads a generated Markdown file owned by that chat.
 - `GET /general/v0/user_token` — returns the authenticated user's model/token status.
 
 The invoke route runs input through PII and guardrail handling, applies OPA authorization to tool actions, executes specialists through `pydantic_ai`, and streams moderated answer prefixes plus `AgentAction` progress frames over Socket.IO.
+
+Feedback submission requires authentication and checks that the chat belongs to the caller. The referenced assistant message must have a preceding user message. Submit `{"message_index": 1, "rating": 1}` (or `-1` for thumbs down); the response contains the rating and UTC timestamp. PostgreSQL appends the two message texts, rating, and timestamp to `anonymous_message_feedback`; it stores no account, chat, message index, or row identifier. Ratings cannot be looked up or updated later, and retained message text may itself contain identifying information. Existing rows in the legacy `message_feedback` table are not migrated or deleted.
 
 ---
 
@@ -64,7 +66,10 @@ Handles file uploads, SharePoint sync triggers, ingestion job status tracking, a
 ### `POST /general/v0/docs/process`
 Accepts indexed `multipart/form-data` fields (`file_0`, `visibility_groups_0`, `s3_bucket_0`, and processing options). The request waits for the Temporal extraction and ingestion workflow and then returns its result. The request may include the current Socket.IO `socket_id`; the response is not a background-job submission.
 
-While the request is running, the service emits `docs-progress` to that socket only. Stages are `queued`, `extracting`, `converting`, `analyzing_tables`, `describing_tables`, `chunking`, `embedding`, `stored`, `indexing`, `ready`, and `failed`. The payload is `{ stage, filename, source_id, chunks_count?, error? }`. The shared Redis Socket.IO message queue is what allows Temporal and document-worker processes to publish to the gateway's connected browser.
+While the request is running, the service emits `docs-progress` to that socket only. Stages are `queued`, `extracting`, `converting`, `analyzing_tables`, `describing_tables`, `chunking`, `embedding`, `stored`, `indexing`, `ready`, `failed`, and `cancelled`. The payload is `{ stage, filename, source_id, chunks_count?, page_index?, page_count?, error? }`; `page_index` is zero-based and `page_count` is the total page count. The shared Redis Socket.IO message queue is what allows Temporal and document-worker processes to publish to the gateway's connected browser. The response includes completed, failed, and cancelled document names under `data`.
+
+### `POST /general/v0/docs/process/{source_id}/cancel`
+Requests cancellation of one queued or active document without stopping the rest of the upload. The authenticated user must have upload permission and own the processing request. Returns `202 Accepted` when cancellation is requested (including an already-requested cancellation), `404 Not Found` when the request is unknown or belongs to another user, and `409 Conflict` when processing has already finished. Cancellation is cooperative: an in-flight extraction or embedding operation may finish before it is observed. The workflow avoids partial vector indexing by staging all pages before the document-level write; if cancellation races with that write, it removes the document's S3 Markdown and vector-store data. Cleanup errors are surfaced as failures.
 
 ### `POST /ingest/sharepoint`
 Triggers an incremental or full synchronization of configured SharePoint document libraries (`server/src/shared/connectors/sharepoint/manager.py`).
@@ -83,7 +88,7 @@ The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains a 
 
 | Event Type | Payload Schema | UI Consumer |
 | :--- | :--- | :--- |
-| `docs-progress` | `{ "stage": "embedding", "filename": "manual.pdf", "source_id": "…" }` | `UploadDocumentsCard.tsx` |
+| `docs-progress` | `{ "stage": "embedding", "filename": "manual.pdf", "source_id": "…", "page_index": 0, "page_count": 3 }` | `UploadDocumentsCard.tsx` |
 | `chat-{chat_id}` string | Full moderated answer prefix as it grows | `ChatPage.tsx`, `AskPage.tsx` |
 | `chat-{chat_id}` object | `{ "type": "agent-action", "phase": "start", "tool_name": "agent_step", "message": "…" }` | `AgentActionRow.tsx`, `PersistentTraceBlock.tsx` |
 

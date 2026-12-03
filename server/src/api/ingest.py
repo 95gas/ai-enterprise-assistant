@@ -1,21 +1,25 @@
 from pathlib import Path
 from functools import wraps
-from typing import Optional, List, Any, Literal, Dict, Tuple, Union
+from typing import List, Literal
 from flask_cors import cross_origin
 from pydantic import BaseModel, ValidationError, field_validator
 from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
-from pathvalidate import sanitize_filepath
-import os, re, json, asyncio, flask_login
-from typing import Dict, Any, Tuple, Union
+import os, re, asyncio, flask_login
+from typing import Dict, Any, Tuple
 from botocore.exceptions import ClientError
 from flask import Blueprint, request, jsonify, Response, current_app, g
 
 from src.shared.schema.documents import DocumentToProcess, ProcessingConfig
 from src.domain.knowledge.provenance import default_provenance_tracker, generate_uuid7
 from src.shared.realtime import emit_document_progress
+from src.shared.document_cancellation import (
+    clear_document_processing,
+    register_document_processing,
+    request_document_cancellation,
+)
 from src.features.temporal.client import TemporalMicroserviceClient
-from src.features.chat.temporal import temporal_enabled
+from features.rag.chat import temporal_enabled
 from src.shared.utils.validator import FileManager
 from src.shared.logging.logger import DebugLogger
 from config.settings import SettingsManager
@@ -274,6 +278,7 @@ def process_file():
         return jsonify({"message": "No files provided in request."}), 400
 
     # 2. Execution
+    tracked_source_ids = []
     try:
         with TemporaryDirectory() as tmp_dir:
             docs_to_process, docs_not_processed = validate_and_store_docs(
@@ -290,6 +295,10 @@ def process_file():
                 ), 500
             socket_id = request.form.get("socket_id")
             for doc in docs_to_process:
+                register_document_processing(
+                    doc.knowledge_source_id, doc.uploaded_by
+                )
+                tracked_source_ids.append(doc.knowledge_source_id)
                 emit_document_progress(
                     socket_id,
                     stage="queued",
@@ -300,6 +309,11 @@ def process_file():
                 docs_to_process=docs_to_process,
                 socket_id=socket_id,
             )
+            results["cancelled"] = sorted(set(results.get("cancelled", [])))
+            cancelled_names = set(results["cancelled"])
+            for doc in docs_to_process:
+                if doc.og_filename in cancelled_names:
+                    default_provenance_tracker.remove(doc.knowledge_source_id)
             return jsonify(
                 {"message": "Files processed successfully.", "data": results}
             ), 200
@@ -307,6 +321,34 @@ def process_file():
     except Exception as e:
         logger.error("Internal processing error")
         return jsonify({"error": str(e)}), 500
+    finally:
+        for source_id in tracked_source_ids:
+            try:
+                clear_document_processing(source_id)
+            except Exception as cleanup_error:
+                logger.error(
+                    f"Could not clear processing state for document {source_id}: {cleanup_error}"
+                )
+
+
+@ingest_router.route(
+    "/general/v0/docs/process/<source_id>/cancel", methods=["POST"]
+)
+@flask_login.login_required
+@setup_request_context
+@upload_permission_required
+def cancel_document_processing(source_id: str):
+    """Request cancellation of one document in an active upload."""
+    result = request_document_cancellation(
+        source_id, flask_login.current_user.email
+    )
+    if result is None:
+        return jsonify({"message": "Document processing was not found."}), 404
+
+    if not result:
+        return jsonify({"message": "Document processing has already finished."}), 409
+
+    return jsonify({"status": "cancellation_requested"}), 202
 
 
 def convert_paths(obj):
@@ -356,6 +398,7 @@ def _execute_processing_and_ingestion(
     )
     return {
         "ingested": result.get("docs_succeeded", []),
+        "cancelled": result.get("docs_cancelled", []),
         "failed": {
             "processment": [
                 doc.get("og_filename", doc.get("filename", "unknown"))

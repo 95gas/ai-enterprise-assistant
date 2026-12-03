@@ -6,8 +6,9 @@ def test_features_and_shared_code_follow_current_layout():
     src_dir = Path(__file__).parents[1] / "src"
     features_dir = src_dir / "features"
     shared_dir = src_dir / "shared"
-    assert (features_dir / "chat" / "app.py").is_file()
-    assert (features_dir / "knowledge_retrieval" / "app.py").is_file()
+    rag_dir = features_dir / "rag"
+    assert (rag_dir / "chat" / "app.py").is_file()
+    assert (rag_dir / "knowledge_retrieval" / "app.py").is_file()
     assert (features_dir / "authentication" / "app.py").is_file()
     assert (features_dir / "md_maker" / "app.py").is_file()
     assert (features_dir / "md_ingestor" / "app.py").is_file()

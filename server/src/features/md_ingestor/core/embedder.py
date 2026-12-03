@@ -8,6 +8,10 @@ from src.shared.connectors.postgres.base import PostgresManager
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.logging.logger import DebugLogger
 from config.settings import SettingsManager
+from src.shared.document_cancellation import (
+    DocumentProcessingCancelled,
+    raise_if_document_cancelled,
+)
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -54,7 +58,11 @@ class Embedder:
 
     @DebugLogger.profile
     async def run_embedder(
-        self, elements: List[Dict[str, Any]], filename: str, max_workers: int = 10
+        self,
+        elements: List[Dict[str, Any]],
+        filename: str,
+        max_workers: int = 10,
+        knowledge_source_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Executes the embedding pipeline for the given elements in parallel.
@@ -78,20 +86,41 @@ class Embedder:
         self.logger.info(
             f"Embedding {len(elements)} chunks with concurrency limit: {max_workers}"
         )
+        if max_workers < 1:
+            raise ValueError("max_workers must be positive")
 
         semaphore = asyncio.Semaphore(max_workers)
 
-        async def sem_task(element):
+        async def sem_task(index: int, element: Dict[str, Any]):
             """Embed a batch of documents while holding the semaphore."""
             async with semaphore:
+                if index % max_workers == 0:
+                    raise_if_document_cancelled(knowledge_source_id)
                 return await self._embed_element(element)
 
+        tasks = [
+            asyncio.create_task(sem_task(index, element))
+            for index, element in enumerate(elements)
+        ]
+
+        async def cancel_pending_tasks() -> None:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
         try:
-            tasks = [sem_task(element) for element in elements]
             await asyncio.gather(*tasks)
             self.logger.success(f"Embedding pipeline finished for file: {filename}")
             return elements
+        except DocumentProcessingCancelled:
+            await cancel_pending_tasks()
+            raise
+        except asyncio.CancelledError:
+            await cancel_pending_tasks()
+            raise
         except Exception as e:
+            await cancel_pending_tasks()
             raise FileProcessingError(str(e), filename, "EmbeddingError") from e
 
     async def _embed_element(

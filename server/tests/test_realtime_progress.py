@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from src.shared import realtime
-from src.features.chat.agents.orchestrator import OrchestratorAgent
+from features.rag.chat.agents.orchestrator import OrchestratorAgent
 
 
 def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
@@ -21,6 +21,8 @@ def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
         filename="manual.pdf",
         source_id="source-123",
         chunks_count=4,
+        page_index=1,
+        page_count=3,
     )
 
     assert emitted == [
@@ -31,6 +33,8 @@ def test_document_progress_is_sent_to_the_requesting_socket(monkeypatch):
                 "filename": "manual.pdf",
                 "source_id": "source-123",
                 "chunks_count": 4,
+                "page_index": 1,
+                "page_count": 3,
                 "error": None,
             },
             {"namespace": "/", "to": "socket-123"},

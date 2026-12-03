@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
-from typing import List, Any, Dict, Optional, Callable
+from typing import Any, Optional
 
-from src.features.chat.chat_manager import ChatManager
+from features.rag.chat.chat_manager import ChatManager
 from src.domain.knowledge.vector.manager import VectorManager
-from src.features.knowledge_retrieval.vector_rag import VectorRAG
+from features.rag.knowledge_retrieval.vector_retrieval import VectorKnowledgeRetrieval
 from src.shared.connectors.postgres.base import PostgresManager
 from src.shared.connectors.neo4j.manager import Neo4jDBManager
 from src.shared.connectors.s3.manager import S3DBManager
@@ -28,7 +28,7 @@ class MainAgent:
     db_manager: Optional[PostgresManager] = None
     db_manager_neo4j: Optional[Neo4jDBManager] = None
     db_manager_s3: Optional[S3DBManager] = None
-    vector_rag: Optional[VectorRAG] = None
+    vector_retrieval: Optional[VectorKnowledgeRetrieval] = None
     vector_manager: Optional[VectorManager] = None
     model_manager: Optional[ModelManager] = None
     user: str = None
@@ -53,9 +53,9 @@ class MainAgent:
             self.db_manager_s3 = self.db_manager_s3 or S3DBManager()
             self.logger.success("Databases ready.")
 
-            # Initialize RAG systems if not provided
+            # Initialize vector retrieval if not provided
             self.logger.info("Initializing Knowledge...")
-            self.vector_rag = self.vector_rag or VectorRAG(
+            self.vector_retrieval = self.vector_retrieval or VectorKnowledgeRetrieval(
                 db_manager=self.db_manager_neo4j
             )
             self.logger.success("Knowledge ready.")
@@ -92,7 +92,7 @@ class MainAgent:
         """
         chat_manager = ChatRepo(self.db_manager)
         chat_manager = ChatManager(
-            vector_rag=self.vector_rag,
+            vector_retrieval=self.vector_retrieval,
             db_manager_neo4j=self.db_manager_neo4j,
             db_manager=chat_manager,
             user=self.user,

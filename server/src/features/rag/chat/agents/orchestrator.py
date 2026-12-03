@@ -3,44 +3,33 @@ import logging
 import uuid
 from typing import List, Optional
 
-from pydantic_ai import Agent
-from src.shared.models.pydantic_ai_adapter import build_pydantic_ai_model
-
-from src.domain.knowledge.provenance import default_provenance_tracker
-from src.features.chat.agents.answer_generation import (
+from features.rag.chat.agents.answer_generation import (
     AnswerGenerationMixin,
-    MarkdownDocument,
 )
-from src.features.chat.agents.planning import (
-    Action,
-    IntentPlan,
+from features.rag.chat.agents.planning import (
     PlanningMixin,
     SubTask,
 )
-from src.features.chat.agents.progress import ProgressMixin
-from src.features.chat.agents.tool_execution import ToolExecutionMixin
-from src.features.chat.components.attachments import (
+from features.rag.chat.agents.progress import ProgressMixin
+from features.rag.chat.agents.tool_execution import ToolExecutionMixin
+from features.rag.chat.components.attachments import (
     code_workspace_from_attachments,
     decode_chat_attachments,
 )
-from src.features.chat.components.code_sandbox import (
-    run_code,
-    validate_workspace,
+from features.rag.chat.components.code_sandbox import (
     validate_workspace_files,
 )
-from src.features.chat.components.hitl import default_hitl_gate
-from src.features.chat.schemas.schemas import Source
-from src.features.chat.workflows.chat_workflow import BaseWorkflow
-from src.features.chat.workflows.events import StreamingEvent
-from src.features.chat.workflows.runtime import (
+from features.rag.chat.schemas.schemas import Source
+from features.rag.chat.workflows.chat_workflow import BaseWorkflow
+from features.rag.chat.workflows.runtime import (
     Context,
     StartEvent,
     StopEvent,
     step,
 )
 from src.shared.models.messages import ChatMessage
-from src.features.chat.agents import planning as planning_module
-from src.features.chat.agents import tool_execution as tool_execution_module
+from features.rag.chat.agents import planning as planning_module
+from features.rag.chat.agents import tool_execution as tool_execution_module
 
 settings = planning_module.settings
 httpx = tool_execution_module.httpx
@@ -69,22 +58,6 @@ class OrchestratorAgent(
     def __init__(self, vision_llm=None, **kwargs):
         super().__init__(**kwargs)
         self.vision_llm = vision_llm or self._llm
-
-    @property
-    def default_hitl_gate(self):
-        return globals()["default_hitl_gate"]
-
-    @property
-    def Agent(self):
-        return globals()["Agent"]
-
-    @property
-    def build_pydantic_ai_model(self):
-        return globals()["build_pydantic_ai_model"]
-
-    @property
-    def run_code(self):
-        return globals()["run_code"]
 
     @step
     async def run_agent(self, ctx: Context, ev: StartEvent) -> OrchestratorResponse:

@@ -164,9 +164,14 @@ Directory: `features/authentication/`
 Typical flow: route dependency `require_user` -> auth client/JWT -> user repository
 or local auth service -> OPA action check where authorization is required.
 
-#### Chat
+#### RAG applications
 
-Directory: `features/chat/`
+The `features/rag/` package groups two independently runnable FastAPI
+applications; the shared parent does not combine their lifecycles or deployment.
+
+##### Chat
+
+Directory: `features/rag/chat/`
 
 - `app.py`: standalone FastAPI chat API, lifespan initialization, chat CRUD,
   invocation, feedback, and human-in-the-loop endpoints.
@@ -199,23 +204,23 @@ repositories -> `ChatManager`/`QAManager` -> `OrchestratorAgent` ->
 planning/tool specialists/retrieval -> answer generation -> stream event models
 back to the client.
 
-#### Knowledge Retrieval
+##### Knowledge Retrieval
 
-Directory: `features/knowledge_retrieval/`
+Directory: `features/rag/knowledge_retrieval/`
 
 - `app.py`: FastAPI document, retrieval, upload/process, deletion, and bucket
   endpoints.
-- `base.py`: abstract RAG interface.
-- `vector_rag.py`: Neo4j vector/full-text knowledge implementation.
+- `base.py`: `KnowledgeRetrievalBase`, the abstract base for retrieval implementations.
+- `vector_retrieval.py`: `VectorKnowledgeRetrieval`, the Neo4j-backed vector knowledge implementation.
 - `retriever.py`: builds and executes retrieval calls with document and RBAC
   constraints.
 - `filters.py`: maps metadata/RBAC conditions into Neo4j query predicates.
 - `reranker.py`: reranks retrieved passages.
-- `orchestrator.py`: initializes the combined RAG/chat agent and exposes
+- `orchestrator.py`: initializes the retrieval agent and exposes
   `get_main_agent()`.
 
 Typical retrieval flow: chat or API request -> OPA/filter constraints ->
-`CustomRetriever` -> `VectorRAG`/Neo4j -> `Reranker` -> sources passed to
+`CustomRetriever` -> `VectorKnowledgeRetrieval`/Neo4j -> `Reranker` -> sources passed to
 answer synthesis.
 
 #### Markdown Maker
@@ -285,7 +290,7 @@ Cross-feature infrastructure. Features may depend on `shared`, but `shared`
 should not contain feature-specific business flows.
 
 - `connectors/postgres/`: SQLAlchemy models and repositories for users, chats,
-  feedback, and token usage.
+  per-message ratings, and token usage.
 - `connectors/neo4j/manager.py`: Neo4j session/query and graph operations.
 - `connectors/s3/manager.py`: SeaweedFS/S3 bucket and object operations.
 - `llm/manager.py`: provider-independent LLM call orchestration.
@@ -381,7 +386,7 @@ service also provides HTTP endpoints for distributed deployments.
 ```text
 DocumentPage / UploadDocumentsCard
   -> client/src/api/document.ts
-  -> Gateway ingest.py or knowledge_retrieval/app.py
+  -> Gateway ingest.py or rag/knowledge_retrieval/app.py
   -> validate/store uploaded file
   -> TemporalMicroserviceClient
   -> DocumentIngestionWorkflow

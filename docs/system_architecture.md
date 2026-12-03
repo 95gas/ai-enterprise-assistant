@@ -29,7 +29,7 @@ flowchart TB
     end
 
     subgraph DataLayer["Polyglot Persistence & External Connectors"]
-        PG[("PostgreSQL<br/>Users, Chats, Messages,<br/>Tokens, Feedback")]
+        PG[("PostgreSQL<br/>Users, Chats, Messages,<br/>Tokens, Message Feedback")]
         Neo4j[("Neo4j<br/>Vector + Full-Text Index")]
         S3[("S3 Storage<br/>Raw & Markdown Docs")]
         Redis[("Redis<br/>Task Status + Socket.IO Queue")]
@@ -91,7 +91,7 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
   - `jwt_manager.py`: Issuance, verification, and expiration handling of stateless JSON Web Tokens (JWT).
   - `client.py`: Typed internal HTTP client used by the Gateway and sibling services to validate tokens.
 
-### 3. Chat & Multi-Agent Service (`server/src/features/chat/`)
+### 3. Chat & Multi-Agent Service (`server/src/features/rag/chat/`)
 - **Role**: Conversational state management, intent routing to focused specialists, scoped search, file reading, Markdown/code generation, and final-answer streaming.
 - **Key Modules**:
   - `chat_manager.py` & `chat_history.py`: Conversation lifecycle, message persistence, and context window trimming.
@@ -100,11 +100,11 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
   - `workflows/base.py`: Shared retrieval, model, and streaming primitives used by the orchestrator.
   - `temporal.py`: Defines a bounded agent-loop workflow and client scaffold. The current chat request path does not invoke it, and Compose does not start its corresponding agent-loop worker.
 
-### 4. Knowledge-Retrieval Service (`server/src/features/knowledge_retrieval/`)
+### 4. Knowledge-Retrieval Service (`server/src/features/rag/knowledge_retrieval/`)
 - **Role**: Knowledge retrieval combining semantic vector search and full-text search over the Neo4j-backed vector index.
 - **Key Modules**:
   - `orchestrator.py`: Initializes the vector RAG and chat orchestration components.
-  - `vector_rag.py`: Initializes the vector index manager.
+  - `vector_retrieval.py`: Initializes the vector index manager through `VectorKnowledgeRetrieval`.
   - `retriever.py`: Executes vector and full-text searches with metadata and access-control filters.
   - `filters.py`: Metadata, tenant, and document-level access control filtering.
   - `reranker.py`: Cross-encoder / LLM-based relevance scoring to reorder retrieved passages before synthesis.
@@ -139,7 +139,7 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
 Shared packages in `server/src/shared/` provide reusable connectors and utilities. Individual services import the components they need:
 
 - **Connectors (`connectors/`)**:
-  - `postgres/`: SQLAlchemy/asyncpg repositories for `chat`, `user`, `token`, and `feedback` (`models.py`, `base.py`).
+  - `postgres/`: SQLAlchemy/asyncpg repositories for `chat`, `user`, `token`, and per-message feedback (`models.py`, `base.py`).
   - `neo4j/manager.py`: Connection pooling and Cypher query execution.
   - `s3/manager.py`: Bucket operations for raw uploads and parsed Markdown files.
   - `sharepoint/manager.py`: Microsoft Graph / SharePoint document library synchronization.

@@ -27,7 +27,7 @@ flowchart TB
         MsgList["ChatMessages + StyledMarkdown"]
         Trace["PersistentTraceBlock & AgentActionRow"]
         Textbox["ChatTextbox + file attachments"]
-        Dialogs["MessageInfoDialog | TokenUsageDialog | ChatFeedbackDialog"]
+        Dialogs["MessageInfoDialog | TokenUsageDialog"]
     end
 
     Chats --> ChatUI
@@ -51,11 +51,11 @@ flowchart TB
 - **`ChatTextbox.tsx`**: Supports file attachments for the file-reading specialist.
 - **`document-viewer.tsx` & `pdf-viewer.tsx`**: Built-in document and PDF previewer powered by `pdf.worker.min`, allowing users to inspect cited pages directly inside the app.
 - **`TokenUsageDialog.tsx` & `lib/tokens/forecast.ts`**: Visualizes per-message and historical token consumption alongside predictive usage forecasting.
-- **`ChatFeedbackDialog.tsx` & `MessageInfoDialog.tsx`**: Captures user quality ratings and exposes detailed message telemetry (model name, latency, token breakdown, trace ID).
+- **`MessageInfoDialog.tsx`**: Exposes detailed message telemetry (model name, latency, token breakdown, trace ID). `ChatMessages.tsx` provides per-assistant-message thumbs-up/down ratings.
 
 ### 3. Typed API Layer (`client/src/api/`)
 - `apps.ts`: Tenant/application configuration metadata.
-- `chat.ts`: Conversation CRUD, message submission, and feedback endpoints.
+- `chat.ts`: Conversation CRUD, message submission, and per-message rating endpoints.
 - `document.ts`: Document upload (`styled-dropzone.tsx`), listing (`DocumentsTableCard.tsx`), and deletion.
 - `featureFlags.ts`: Dynamic feature toggles (`useFeatureFlags.ts`) controlling experimental agents or SharePoint sync UI.
 - `model.ts`: Available LLM/agent profile discovery.

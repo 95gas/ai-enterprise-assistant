@@ -140,6 +140,10 @@ class ProvenanceTracker:
         """Return the requested value."""
         return self._records.get(knowledge_source_id)
 
+    def remove(self, knowledge_source_id: str) -> Optional[KnowledgeSourceRecord]:
+        """Remove a source record after its upload is cancelled."""
+        return self._records.pop(knowledge_source_id, None)
+
     def all_records(self) -> List[KnowledgeSourceRecord]:
         """Return all provenance records."""
         return list(self._records.values())

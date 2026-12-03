@@ -2,7 +2,7 @@ from typing import Literal, Union
 
 from pydantic import BaseModel
 
-from src.features.chat.workflows.runtime import Event
+from features.rag.chat.workflows.runtime import Event
 
 
 class Summary(BaseModel):

@@ -65,7 +65,7 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
   - Search-tool entitlements come from policy groups (`web-search-enabled`, `document-search-enabled`, or `demo-full-access`); chat requests cannot grant themselves tool access. Document-level visibility filtering remains an additional resource-level check.
   - Supports remote OPA server evaluation (`OPA_URL`) with fail-closed behavior (`OPA_FAIL_CLOSED=true`) and deterministic local policy fallback when no external OPA server is configured. `config/opa/rbac.rego` provides the equivalent policy for a separately deployed OPA server.
   - Exposes `POST /authorize` on the Authentication Service and `require_opa_permission(...)` FastAPI / Flask guards.
-- **Metadata-Driven Access Control (`server/src/features/knowledge_retrieval/filters.py`)**:
+- **Metadata-Driven Access Control (`server/src/features/rag/knowledge_retrieval/filters.py`)**:
   - Every ingested document chunk in the Neo4j-backed vector index carries visibility metadata.
   - At query time, the retriever applies mandatory access predicates to vector and full-text searches, preventing retrieval of unauthorized chunks.
 - **Scoped document retrieval**:

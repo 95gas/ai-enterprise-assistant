@@ -4,7 +4,7 @@ from src.shared.models.messages import ChatMessage, MessageRole
 
 from src.shared.models.tokenizer import TokenCounter
 from src.shared.logging.logger import DebugLogger
-from src.features.chat.schemas.schemas import Source
+from features.rag.chat.schemas.schemas import Source
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()

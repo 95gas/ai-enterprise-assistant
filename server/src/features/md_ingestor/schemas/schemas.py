@@ -26,5 +26,6 @@ class OutputData(BaseModel):
     docs_failed: List[str] = Field(
         description="The list of 'og_filename' of failed documents."
     )
+    docs_cancelled: List[str] = Field(default_factory=list)
     processing_time: float
     timestamp: str

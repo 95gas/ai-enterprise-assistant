@@ -1,7 +1,7 @@
 import asyncio
 
 from config.settings import SettingsManager
-from src.features.chat.workflows.chat_workflow import BaseWorkflow, _normalize_chat_name
+from features.rag.chat.workflows.chat_workflow import BaseWorkflow, _normalize_chat_name
 
 
 def test_normalize_chat_name_rejects_prompt_labels():

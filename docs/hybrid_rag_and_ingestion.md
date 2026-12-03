@@ -6,7 +6,13 @@ Every document, image, web page, and external-KB chunk carries a stable `Knowled
 
 ### Live document processing status
 
-The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed states. The gateway and worker services share the configured Redis Socket.IO message queue so updates are delivered across process boundaries. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
+The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed/cancelled states. Events emitted during page processing include that page's zero-based index and the document's page count, allowing the UI to show document-level progress without restarting at each page. The gateway and worker services share the configured Redis Socket.IO message queue so updates are delivered across process boundaries. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
+
+### Per-document cancellation and indexing
+
+The upload UI can stop an individual queued or active document through `POST /general/v0/docs/process/{source_id}/cancel`; other documents in the same upload continue. Cancellation is owner-scoped and recorded in Redis so the gateway and Temporal workers observe the same request. Extraction and embedding check for cancellation between processing operations; an already-running extraction or embedding request may finish before the stop takes effect.
+
+`md_ingestor` stages all pages' chunks and embeddings in memory and writes them to the vector store once per document, rather than indexing page-by-page. If cancellation races with the final write, the ingestor removes that document's S3 Markdown and vector-store data. Temporary Markdown and upload provenance are also cleaned up. A cleanup failure is reported as a processing failure rather than a successful stop. Staging a whole document before indexing increases memory use for large documents.
 
 ---
 
@@ -38,7 +44,7 @@ flowchart LR
         Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/knowledge_retrieval/)"]
+    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/rag/knowledge_retrieval/)"]
         Filter["Metadata & RBAC Filters<br/>(filters.py)"]
         Retriever["Vector + Full-Text Retriever<br/>(retriever.py)"]
         Rerank["Cross-Encoder / LLM Reranker<br/>(reranker.py)"]
@@ -85,12 +91,12 @@ The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (
    - Respects Markdown heading hierarchies (`#`, `##`, `###`), code fences, and table boundaries so tables and semantic sections are not arbitrarily severed mid-row.
    - Attaches rich provenance metadata to every chunk: `document_id`, `filename`, `page_number`, `section_title`, `language`, `source_type` (S3/SharePoint/Upload), and access-control tags.
 2. **Dense Vector Embedding (`core/embedder.py`)**:
-   - Computes dense vector representations using the configured embedding model in `models.yaml` and `server/src/shared/models/manager.py`.
+   - Computes dense vector representations using the configured embedding model in `models.yaml` and `server/src/shared/models/manager.py`; cancellation checks stop further embedding work.
 3. **Vector Indexing (`core/ingestor.py` & `src/domain/knowledge/vector/`)**:
-   - Converts embedded chunks and their metadata into vector-store records.
+   - Stages all pages for a document before converting its embedded chunks and metadata into vector-store records.
    - Upserts chunk text, embeddings, and metadata into Neo4j via `server/src/domain/knowledge/vector/manager.py`.
 
-## Stage 3: Knowledge-Retrieval (`server/src/features/knowledge_retrieval/`)
+## Stage 3: Knowledge-Retrieval (`server/src/features/rag/knowledge_retrieval/`)
 
 When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 

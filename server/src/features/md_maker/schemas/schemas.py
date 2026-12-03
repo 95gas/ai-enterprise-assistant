@@ -32,6 +32,7 @@ class OutputData(BaseModel):
     docs_to_delete: List[DocumentToDelete | None] = Field(
         description="The list of 'source_path' of documents that failed to be processed."
     )
+    docs_cancelled: List[str] = Field(default_factory=list)
     processing_time: float
     timestamp: str
 

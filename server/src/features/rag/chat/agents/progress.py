@@ -1,8 +1,7 @@
-import uuid
 from typing import Optional
 
-from src.features.chat.workflows.events import StreamingEvent
-from src.features.chat.workflows.runtime import Context
+from features.rag.chat.workflows.events import StreamingEvent
+from features.rag.chat.workflows.runtime import Context
 
 
 class ProgressMixin:

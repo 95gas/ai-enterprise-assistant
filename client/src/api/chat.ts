@@ -271,24 +271,29 @@ async function renameChat(chatId: string, chatName: string) {
   })
 }
 
-async function chatFeedback(chatId: string, feedBack: {
-  useful_answers: boolean,
-  understandable_answers: boolean,
-  relevant_sources: boolean,
-  other_comments: string,
-  message_index: number,
-  conversation: Message[]
-}) {
-  const payload = {"feedback":feedBack}
-  const response = fetch(`/api/general/v0/chats/${chatId}/feedback`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    body: JSON.stringify(payload),
-    headers: {
-      'Content-Type': "application/json; charset=UTF-8",
+type MessageFeedback = {
+  rating: 1 | -1
+  timestamp: string
+}
+
+async function saveMessageFeedback(
+  chatId: string,
+  messageIndex: number,
+  rating: 1 | -1,
+): Promise<MessageFeedback> {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/message-feedback`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: JSON.stringify({ message_index: messageIndex, rating }),
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
     },
-  })
-  return response
+  )
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+  return response.json() as Promise<MessageFeedback>
 }
 
 /**
@@ -348,7 +353,7 @@ export {
   saveChatWithMessages,
   deleteChat,
   renameChat,
-  chatFeedback,
+  saveMessageFeedback,
   resolveApproval,
   cancelChatAnswer,
 }

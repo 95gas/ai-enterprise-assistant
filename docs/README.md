@@ -15,6 +15,7 @@ The root [README](../README.md) provides the system overview. The documents belo
 | **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Specialist responsibilities and dependencies, per-agent configuration, progress reporting, citations, approval gates, and code-runner isolation. |
 | **[Vector RAG & Document Ingestion Pipeline](hybrid_rag_and_ingestion.md)** | Step-by-step parsing, enrichment, chunking, provenance, Neo4j indexing, access filtering, retrieval, and real-time ingestion status. |
 | **[API Reference & Real-Time Streaming](api_and_realtime_spec.md)** | Detailed gateway routes and payloads, cookie/JWT authentication, Socket.IO events, document progress stages, and internal service contracts. |
+| **[Database Storage & Schema](database_storage_and_schema.md)** | PostgreSQL tables, Neo4j chunk/index structure, S3 object keys, Redis coordination state, and evaluation-run storage. |
 | **[Security, Privacy & Guardrails](security_privacy_guardrails.md)** | Redaction scope and boundaries, input/output rails, OPA actions and fail-closed behavior, document-level filters, and credential handling. |
 | **[Frontend & White-Label Architecture](frontend_and_whitelabel.md)** | Provider and component responsibilities, route/API module map, localized content, tenant assets, and tenant-specific build steps. |
 | **[Deployment, Observability & Testing](deployment_observability_testing.md)** | Compose deployment and operations, Temporal worker setup, observability dashboards, test suite, evaluation configuration/API, and backend requirements. |
@@ -65,8 +66,9 @@ ai-enterprise-assistant/
     │   ├── api/                # Flask Gateway blueprints (conversation, ingest, login)
     │   ├── domain/             # Knowledge graphs/provenance and core user/domain schemas
     │   ├── features/           # Authentication, chat, evaluation, retrieval, ingestion, and Temporal applications
-    │   │   ├── chat/           # Chat API, agents, workflows, components, and chat schemas
-    │   │   ├── knowledge_retrieval/ # RAG orchestration, retrieval, reranking, and vector logic
+    │   │   ├── rag/            # Independently runnable chat and knowledge-retrieval apps
+    │   │   │   ├── chat/       # Chat API, agents, workflows, components, and chat schemas
+    │   │   │   └── knowledge_retrieval/ # Retrieval API, reranking, and vector logic
     │   │   ├── md_maker/       # Markdown conversion with core parsers, partitioning, memory, and utilities
     │   │   ├── md_ingestor/    # Chunking, embedding, and ingestion core
     │   │   └── temporal/       # Temporal activities, workflows, client, and worker

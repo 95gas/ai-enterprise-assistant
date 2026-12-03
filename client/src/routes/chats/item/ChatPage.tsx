@@ -20,6 +20,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescript
 import useAuth from "@/lib/hooks/useAuth";
 import { Trans } from "@lingui/react/macro";
 import { notifyTokenUsageUpdated } from "@/api/usage";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { ChevronDown, ChevronUp, Search } from "lucide-react";
 
 function ChatPage() {
   const { user } = useAuth()
@@ -62,6 +65,8 @@ function ChatPage() {
   const data = useLoaderData() as unknown as {id: string, chatWithMessages: Promise<ChatWithMessages>, chatModelStatus: Promise<ChatModelStatus>}
   const pageChanged = useRef(false)
   const [messages, setMessages] = useState<Message[]>([])
+  const [messageSearch, setMessageSearch] = useState("")
+  const [activeSearchIndex, setActiveSearchIndex] = useState<number | null>(null)
   const [chatName, setChatName] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string>("")
   const [loading, setLoading] = useState<boolean>(false)
@@ -69,6 +74,37 @@ function ChatPage() {
   const activeRequest = useRef<AbortController | null>(null)
   const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
+
+  const matchingMessageIndexes = useMemo(() => {
+    const query = messageSearch.trim().toLocaleLowerCase()
+    if (!query) return []
+
+    return messages.flatMap((item, index) =>
+      item.content.toLocaleLowerCase().includes(query) ? [index] : [],
+    )
+  }, [messageSearch, messages])
+
+  useEffect(() => {
+    setActiveSearchIndex(matchingMessageIndexes[0] ?? null)
+  }, [matchingMessageIndexes])
+
+  useEffect(() => {
+    if (activeSearchIndex === null) return
+    document.getElementById(`chat-message-${activeSearchIndex}`)?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    })
+  }, [activeSearchIndex])
+
+  const moveSearchResult = (direction: 1 | -1) => {
+    if (matchingMessageIndexes.length === 0) return
+
+    const currentPosition = matchingMessageIndexes.indexOf(activeSearchIndex ?? -1)
+    const nextPosition = currentPosition === -1
+      ? direction === 1 ? 0 : matchingMessageIndexes.length - 1
+      : (currentPosition + direction + matchingMessageIndexes.length) % matchingMessageIndexes.length
+    setActiveSearchIndex(matchingMessageIndexes[nextPosition])
+  }
 
   useEffect(() => {
     const hasSources = hasDocumentSources(messages)
@@ -89,6 +125,8 @@ function ChatPage() {
 
     data.chatWithMessages.then(c => {
       setMessages(c.messages)
+      setMessageSearch("")
+      setActiveSearchIndex(null)
       setChatName(c.name)
       setChatId(c.id)
     })
@@ -295,6 +333,55 @@ function ChatPage() {
         <div className="flex justify-center pt-4">
           <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
             <ChatHeader />
+            {chatId && messages.length > 0 && (
+              <div className="flex items-center gap-2" role="search">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <Input
+                    type="search"
+                    className="pl-9"
+                    placeholder={t`Search this conversation`}
+                    aria-label={t`Search this conversation`}
+                    value={messageSearch}
+                    onChange={(event) => {
+                      setMessageSearch(event.target.value)
+                      setActiveSearchIndex(null)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault()
+                        moveSearchResult(event.shiftKey ? -1 : 1)
+                      }
+                    }}
+                  />
+                </div>
+                <span className="min-w-12 text-center text-sm text-muted-foreground" aria-live="polite">
+                  {matchingMessageIndexes.indexOf(activeSearchIndex ?? -1) + 1 || 0} / {matchingMessageIndexes.length}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={t`Previous search result`}
+                  title={t`Previous search result`}
+                  disabled={matchingMessageIndexes.length === 0}
+                  onClick={() => moveSearchResult(-1)}
+                >
+                  <ChevronUp className="size-4" aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={t`Next search result`}
+                  title={t`Next search result`}
+                  disabled={matchingMessageIndexes.length === 0}
+                  onClick={() => moveSearchResult(1)}
+                >
+                  <ChevronDown className="size-4" aria-hidden />
+                </Button>
+              </div>
+            )}
             <Suspense
               fallback={(
                 <Repeat times={2}>
@@ -310,7 +397,7 @@ function ChatPage() {
               )}
             >
               <Await resolve={data.chatWithMessages}>
-                {() => <ChatMessages messages={messages} chatId={chatId} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
+                {() => <ChatMessages messages={messages} chatId={chatId} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick} searchQuery={messageSearch} activeSearchIndex={activeSearchIndex}/>}
               </Await>
             </Suspense>
             

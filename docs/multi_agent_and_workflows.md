@@ -1,6 +1,6 @@
 # Chat Agent and Tools
 
-Each chat turn runs through an orchestrator in `server/src/features/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
+Each chat turn runs through an orchestrator in `server/src/features/rag/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
 
 ## Orchestrator and specialists
 

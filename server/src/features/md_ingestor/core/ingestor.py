@@ -24,6 +24,11 @@ from src.shared.connectors.s3.manager import S3DBManager
 from src.shared.utils.validator import FileManager
 from src.shared.models.manager import ModelManager
 from src.shared.errors import FileProcessingError
+from src.shared.document_cancellation import (
+    DocumentProcessingCancelled,
+    complete_document_processing,
+    raise_if_document_cancelled,
+)
 from src.shared.logging.logger import DebugLogger
 from config.settings import SettingsManager
 
@@ -189,7 +194,10 @@ class DocIngestor:
         responses = []
         for file in docs_to_ingest:
             # Initialize curr_file so it exists if an exception occurs before the page loop
+            cleanup_required = False
             try:
+                raise_if_document_cancelled(file.knowledge_source_id)
+                cleanup_required = True
                 self._upload_markdown_to_s3(file)
                 if progress_callback:
                     progress_callback("stored", file)
@@ -203,6 +211,8 @@ class DocIngestor:
                     progress_callback=progress_callback,
                     progress_filename=progress_filename,
                 )
+                if not complete_document_processing(file.knowledge_source_id):
+                    raise DocumentProcessingCancelled()
                 default_provenance_tracker.advance_stage(
                     file.knowledge_source_id,
                     "indexed_neo4j",
@@ -210,6 +220,54 @@ class DocIngestor:
                 if progress_callback:
                     progress_callback("ready", file)
                 responses.append({"file": file, "response": Response(status=200)})
+            except DocumentProcessingCancelled:
+                self.logger.info(
+                    f"Processing stopped for document '{file.og_filename}'."
+                )
+                deletion = DocumentToDelete(
+                    filename=file.filename,
+                    s3_bucket=file.s3_bucket,
+                    s3_path=file.s3_path,
+                    og_filename=file.og_filename,
+                    source_filepath=file.source_filepath,
+                )
+                cleanup_failed = False
+                if cleanup_required:
+                    try:
+                        cleanup_result = await self.delete_documents_from_kb([deletion])
+                        cleanup_failed = file.filename in cleanup_result["failed"]
+                    except Exception as cleanup_error:
+                        self.logger.error(
+                            "Cancellation cleanup failed for "
+                            f"'{file.og_filename}': {cleanup_error}"
+                        )
+                        cleanup_failed = True
+                for page in file.markdown_pages:
+                    try:
+                        Path(page.filepath).unlink(missing_ok=True)
+                    except OSError as cleanup_error:
+                        self.logger.error(
+                            "Could not remove temporary Markdown page "
+                            f"'{page.filepath}': {cleanup_error}"
+                        )
+                        cleanup_failed = True
+                if progress_callback:
+                    progress_callback(
+                        "failed" if cleanup_failed else "cancelled",
+                        file,
+                        error=(
+                            "Document cancellation cleanup failed."
+                            if cleanup_failed
+                            else None
+                        ),
+                    )
+                responses.append(
+                    {
+                        "file": deletion,
+                        "response": Response(status=500 if cleanup_failed else 409),
+                        "cancelled": not cleanup_failed,
+                    }
+                )
             except Exception as e:
                 self.logger.error(f"Error processing file '{file.og_filename}': {e}")
                 if progress_callback:
@@ -233,23 +291,47 @@ class DocIngestor:
         file: DocumentToIngest,
         progress_callback: Optional[Callable[..., None]] = None,
         progress_filename: Optional[Callable[[str], None]] = None,
-    ) -> None | Exception:
+    ) -> None:
         """Process and ingest one document."""
         self.logger.info(f"Processing file {file.og_filename}...")
         upload_datetime = datetime.now().strftime(DATE_FORMAT)
         try:
-            for page in file.markdown_pages:
+            all_elements: List[Dict[str, Any]] = []
+            page_count = len(file.markdown_pages)
+            for page_index, page in enumerate(file.markdown_pages):
+                raise_if_document_cancelled(file.knowledge_source_id)
                 if not Path(page.filepath).exists():
                     raise FileNotFoundError(f"File not found: {page.filepath}")
 
-                await self._run_ingest(
+                elements = await self._run_ingest(
                     file=file,
                     page_path=Path(page.filepath),
                     s3_page=page.s3_page,
                     upload_datetime=upload_datetime,
                     progress_callback=progress_callback,
-                    progress_filename=progress_filename,
+                    page_index=page_index,
+                    page_count=page_count,
                 )
+                all_elements.extend(elements)
+
+            raise_if_document_cancelled(file.knowledge_source_id)
+            if self.vector_manager:
+                if progress_callback:
+                    progress_callback(
+                        "indexing",
+                        file,
+                        page_index=max(page_count - 1, 0),
+                        page_count=max(page_count, 1),
+                    )
+                self._handle_vector_storage(
+                    elements=all_elements, filename=file.filename
+                )
+            else:
+                self._handle_json_output(elements=all_elements, filename=file.filename)
+
+            raise_if_document_cancelled(file.knowledge_source_id)
+            if progress_filename:
+                progress_filename(file.filename)
             return
         except Exception as e:
             self.logger.error(f"Error processing file '{file.filename}': {e}")
@@ -262,22 +344,35 @@ class DocIngestor:
         page_path: Path,
         upload_datetime: str,
         s3_page: str,
+        page_index: int,
+        page_count: int,
         progress_callback: Optional[Callable[..., None]] = None,
-        progress_filename: Optional[Callable[[str], None]] = None,
-    ) -> None | Exception:
+    ) -> List[Dict[str, Any]]:
         """
         Run the ingestion pipeline for a file.
-        :param file_path: Path to the file to process.
-        :param filename: Name of the file to process.
-        :param groups: Policies to associate with the file.
-        :param content_type: Content type of the file to process.
+        :param file: Document and metadata being ingested.
+        :param page_path: Path to the Markdown page to process.
+        :param upload_datetime: Upload timestamp applied to created nodes.
+        :param s3_page: S3 reference for this page.
+        :param page_index: Zero-based position of this page in the document.
+        :param page_count: Total number of pages in the document.
         :param progress_callback: Optional callback to report progress updates.
-        :param progress_filename: Optional callback to report current file processing.
-        :return: Flask Response indicating success or failure.
+        :return: The processed elements for this page.
         """
         self.logger.info(
             f"Starting ingestion pipeline for page: {os.path.basename(page_path)}"
         )
+
+        def emit_progress(stage: str, **details: Any) -> None:
+            if progress_callback:
+                progress_callback(
+                    stage,
+                    file,
+                    page_index=page_index,
+                    page_count=page_count,
+                    **details,
+                )
+
         try:
             elements = await self._process_file(
                 page_path=page_path,
@@ -295,26 +390,11 @@ class DocIngestor:
                 processing=file.processing,
                 knowledge_source_id=file.knowledge_source_id,
                 source_kind=file.source_kind,
-                progress_callback=(
-                    lambda stage, **details: (
-                        progress_callback(stage, file, **details)
-                        if progress_callback
-                        else None
-                    )
-                ),
+                progress_callback=emit_progress,
             )
 
-            if not self.vector_manager:
-                self._handle_json_output(elements=elements, filename=file.filename)
-            else:
-                # Insert nodes into vector storage
-                if progress_callback:
-                    progress_callback("indexing", file)
-                self._handle_vector_storage(elements=elements, filename=file.filename)
-                if progress_filename:
-                    progress_filename(f"{file.filename}")
-
-            return
+            raise_if_document_cancelled(file.knowledge_source_id)
+            return elements
         except Exception as e:
             self.logger.error(f"Error processing file: {file.filename}: {e}")
             raise
@@ -490,19 +570,22 @@ class DocIngestor:
                 process_tables=processing.tables,
                 progress_callback=progress_callback,
             )
+            raise_if_document_cancelled(knowledge_source_id)
             if knowledge_source_id:
                 default_provenance_tracker.advance_stage(knowledge_source_id, "chunked")
             if progress_callback:
                 progress_callback("embedding")
             elements = await self.embedder.run_embedder(
-                elements, filename=og_filename, max_workers=NUM_WORKERS
+                elements,
+                filename=og_filename,
+                max_workers=NUM_WORKERS,
+                knowledge_source_id=knowledge_source_id,
             )
+            raise_if_document_cancelled(knowledge_source_id)
             if knowledge_source_id:
                 default_provenance_tracker.advance_stage(
                     knowledge_source_id, "embedded"
                 )
-            if progress_callback:
-                progress_callback("indexing")
             self.logger.info("Cleaning up temporary files...")
 
             return elements

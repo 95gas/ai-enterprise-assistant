@@ -51,7 +51,7 @@ services:
     replicas: 1
     port: 8000
     portEnv: CHAT_SERVICE_PORT
-    command: ["python", "-m", "src.features.chat.app"]
+    command: ["python", "-m", "src.features.rag.chat.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   rag-service:
@@ -59,7 +59,7 @@ services:
     replicas: 1
     port: 8000
     portEnv: RAG_SERVICE_PORT
-    command: ["python", "-m", "src.features.knowledge_retrieval.app"]
+    command: ["python", "-m", "src.features.rag.knowledge_retrieval.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   md-maker:

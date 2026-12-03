@@ -7,9 +7,9 @@ from typing import Optional
 from pydantic import BaseModel
 
 from config.settings import LLMConfig, SettingsManager
-from src.features.chat.schemas.schemas import Source
-from src.features.chat.workflows.events import StreamingEvent
-from src.features.chat.workflows.runtime import Context
+from features.rag.chat.schemas.schemas import Source
+from features.rag.chat.workflows.events import StreamingEvent
+from features.rag.chat.workflows.runtime import Context
 from src.shared.models.messages import ChatMessage
 from src.shared.models.pydantic_ai_adapter import to_pydantic_ai_messages
 

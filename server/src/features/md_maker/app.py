@@ -15,9 +15,15 @@ from fastapi import Request, BackgroundTasks, HTTPException
 from src.shared.logging.logger import DebugLogger
 from src.shared.microservices.base import Microservice
 from src.shared.microservices.schemas import TaskSubmission, TaskStatusResponse
-from src.shared.schema.documents import DocumentToIngest, MarkdownPage, DocumentToDelete
+from src.shared.schema.documents import (
+    DocumentToDelete,
+    DocumentToIngest,
+    DocumentToProcess,
+    MarkdownPage,
+)
 from src.domain.knowledge.provenance import default_provenance_tracker
 from src.shared.realtime import emit_document_progress
+from src.shared.document_cancellation import is_document_cancellation_requested
 from src.shared.models.manager import ModelManager
 from src.shared.connectors.postgres.base import PostgresManager
 from src.features.md_maker.core.partitioner import FilePartitioner
@@ -76,6 +82,16 @@ class MdMaker(Microservice[InputData, OutputData]):
             llm_doc_service=llm_doc_service,
         )
         self.logger.success("Dependencies initialized.")
+
+    def _cancelled_document(
+        self, input_data: InputData, doc: DocumentToProcess
+    ) -> None:
+        emit_document_progress(
+            input_data.socket_id,
+            stage="cancelled",
+            filename=doc.og_filename,
+            source_id=doc.knowledge_source_id,
+        )
 
     def _register_routes(self):
         """
@@ -228,12 +244,18 @@ class MdMaker(Microservice[InputData, OutputData]):
 
         docs_success_list = []
         docs_failed_list = []
+        docs_cancelled_list = []
 
         if not docs_to_process:
             self.logger.error("No documents to process.")
 
         for doc in docs_to_process:
             try:
+                if is_document_cancellation_requested(doc.knowledge_source_id):
+                    self._cancelled_document(input_data, doc)
+                    docs_cancelled_list.append(doc.og_filename)
+                    continue
+
                 tmp_file = doc.source_filepath
                 emit_document_progress(
                     input_data.socket_id,
@@ -243,6 +265,10 @@ class MdMaker(Microservice[InputData, OutputData]):
                 )
 
                 md_pages = await self._process_file_fast(tmp_file, doc.filename)
+                if is_document_cancellation_requested(doc.knowledge_source_id):
+                    self._cancelled_document(input_data, doc)
+                    docs_cancelled_list.append(doc.og_filename)
+                    continue
 
                 output_path = md_folder_output / sanitize_filepath(
                     doc.filename.split(".")[0]
@@ -252,6 +278,13 @@ class MdMaker(Microservice[InputData, OutputData]):
                 pages_filepath = self._save_markdown_files(
                     output_path, md_list, doc.filename
                 )
+                if is_document_cancellation_requested(doc.knowledge_source_id):
+                    for filepath in pages_filepath:
+                        Path(filepath).unlink(missing_ok=True)
+                    self._cancelled_document(input_data, doc)
+                    docs_cancelled_list.append(doc.og_filename)
+                    continue
+
                 self.logger.success(f"Markdown created for file '{doc.filename}'.")
 
                 default_provenance_tracker.advance_stage(
@@ -296,6 +329,7 @@ class MdMaker(Microservice[InputData, OutputData]):
         return OutputData(
             docs_to_ingest=docs_success_list,
             docs_to_delete=docs_failed_list,
+            docs_cancelled=docs_cancelled_list,
             processing_time=(datetime.now() - start_time).total_seconds(),
             timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT),
         )
@@ -502,12 +536,18 @@ class MdMaker(Microservice[InputData, OutputData]):
 
         docs_success_list = []
         docs_failed_list = []
+        docs_cancelled_list = []
 
         if not docs_to_process:
             self.logger.error("No documents to process.")
 
         for doc in docs_to_process:
             try:
+                if is_document_cancellation_requested(doc.knowledge_source_id):
+                    self._cancelled_document(input_data, doc)
+                    docs_cancelled_list.append(doc.og_filename)
+                    continue
+
                 tmp_file = doc.source_filepath
                 emit_document_progress(
                     input_data.socket_id,
@@ -523,6 +563,10 @@ class MdMaker(Microservice[InputData, OutputData]):
                     doc.processing.tables,
                     doc.content_type,
                 )  # PDF -> {'page_content': str, 'metadata': {'filename': str, 'page_number': int}}
+                if is_document_cancellation_requested(doc.knowledge_source_id):
+                    self._cancelled_document(input_data, doc)
+                    docs_cancelled_list.append(doc.og_filename)
+                    continue
 
                 output_path = md_folder_output / sanitize_filepath(
                     doc.filename.split(".")[0]
@@ -532,6 +576,12 @@ class MdMaker(Microservice[InputData, OutputData]):
                 pages_filepath = self._save_markdown_files(
                     output_path, md_list, doc.filename
                 )
+                if is_document_cancellation_requested(doc.knowledge_source_id):
+                    for filepath in pages_filepath:
+                        Path(filepath).unlink(missing_ok=True)
+                    self._cancelled_document(input_data, doc)
+                    docs_cancelled_list.append(doc.og_filename)
+                    continue
 
                 self.logger.success(f"Markdown created for file '{doc.filename}'.")
 
@@ -577,6 +627,7 @@ class MdMaker(Microservice[InputData, OutputData]):
         return OutputData(
             docs_to_ingest=docs_success_list,
             docs_to_delete=docs_failed_list,
+            docs_cancelled=docs_cancelled_list,
             processing_time=(datetime.now() - start_time).total_seconds(),
             timestamp=datetime.now(timezone.utc).strftime(DATE_FORMAT),
         )

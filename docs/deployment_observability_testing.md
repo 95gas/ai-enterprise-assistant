@@ -12,8 +12,8 @@ The `docker/docker-compose.yml` file orchestrates the local and single-host deve
 | :--- | :--- |
 | `docker/client/Dockerfile` | Multi-stage Node/Vite build served by Nginx (`client/nginx.conf`). |
 | `docker/server/Dockerfile` | Flask/Socket.IO API Gateway (`server/app.py`) when built as a separate image. |
-| `docker/chat/Dockerfile` | Chat & Multi-Agent Orchestration microservice (`server/src/features/chat/`). |
-| `docker/rag/Dockerfile` | Knowledge-retrieval microservice (`server/src/features/knowledge_retrieval/`). |
+| `docker/chat/Dockerfile` | Chat & Multi-Agent Orchestration microservice (`server/src/features/rag/chat/`). |
+| `docker/rag/Dockerfile` | Knowledge-retrieval microservice (`server/src/features/rag/knowledge_retrieval/`). |
 | `docker/services/Dockerfile` | Ingestion (`md_maker`, `md_ingestor`), Authentication, and Temporal workers. |
 | **Infrastructure Services** | PostgreSQL, Neo4j, S3-compatible Object Storage, Redis, Temporal Server, SearXNG web search, and the optional Observability Stack. |
 
@@ -55,7 +55,7 @@ docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml
 Temporal currently orchestrates the document-processing workflows independently of the synchronous service implementation:
 - **Worker Process (`src/features/temporal/worker.py`)**: Polls the microservices task queue and registers document extraction, ingestion, and deletion activities. It also registers the workflow definitions in `workflows.py`.
 - **Client Integration (`src/features/temporal/client.py`)**: Used by the document-ingestion API paths to start ingestion, extraction, and deletion workflows and wait for their results.
-- **Chat workflow scaffold (`src/features/chat/temporal.py`)**: Defines a bounded agent-loop workflow/client, but the chat request path does not call it and Compose does not start its separate agent-loop worker.
+- **Chat workflow scaffold (`src/features/rag/chat/temporal.py`)**: Defines a bounded agent-loop workflow/client, but the chat request path does not call it and Compose does not start its separate agent-loop worker.
 - **Evaluation caveat**: `EvaluationWorkflow` is among the registered workflow definitions, but `run_evaluation_activity` is not in this worker's activity list. The workflow therefore cannot currently complete on this worker. The evaluation REST service instead uses its own FastAPI background tasks for asynchronous requests.
 - **Configuration Validation**: Verified by `server/tests/test_temporal_config.py`.
 
@@ -117,7 +117,7 @@ The backend includes a comprehensive **Pytest** suite validating core infrastruc
 | `test_retriever_filters.py` | Verifies metadata and RBAC filter compilation for Vector and Graph RAG. |
 | `test_orchestrator.py` | Tests intent routing, specialists, upload extraction, final-answer streaming, and approval-gated code execution. |
 | `test_huggingface_tokenizer.py` | Validates local/HuggingFace tokenizer loading and token counting accuracy. |
-| `test_postgres_repositories.py` | Integration tests for PostgreSQL chat, user, token, and feedback repositories. |
+| `test_postgres_repositories.py` | Integration tests for PostgreSQL chat, user, token, and per-message feedback repositories. |
 | `test_temporal_config.py` | Validates Temporal client, task queue, and worker configuration. |
 | `test_telemetry.py` & `test_fastapi_metrics.py` | Verifies OpenTelemetry span emission and Prometheus `/metrics` endpoints. |
 | `test_evaluation_pipeline.py` | Tests the full LLM evaluation pipeline: Ragas metrics, NeMo Evaluator client, benchmark runner, regression detection, storage, and FastAPI evaluation endpoints. |

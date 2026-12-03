@@ -1,6 +1,16 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -36,14 +46,14 @@ class ChatRecord(Base):
     __table_args__ = (Index("ix_chats_user_last_edit", "user_email", "last_edit"),)
 
 
-class FeedbackRecord(Base):
-    __tablename__ = "feedback"
-
-    id: Mapped[str] = mapped_column(String(255), primary_key=True)
-    chat_id: Mapped[str] = mapped_column(String(255), index=True)
-    user_email: Mapped[str] = mapped_column(String(320), default="", index=True)
-    timestamp: Mapped[str] = mapped_column(Text, default="")
-    data: Mapped[dict] = mapped_column(JSON, default=dict)
+AnonymousMessageFeedbackRecord = Table(
+    "anonymous_message_feedback",
+    Base.metadata,
+    Column("user_message", Text, nullable=False),
+    Column("assistant_message", Text, nullable=False),
+    Column("rating", Integer, nullable=False),
+    Column("timestamp", DateTime(timezone=True), nullable=False),
+)
 
 
 class TokenUsageRecord(Base):

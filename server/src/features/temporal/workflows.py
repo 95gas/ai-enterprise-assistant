@@ -40,6 +40,7 @@ class DocumentIngestionWorkflow:
             "extraction_failed": [],
             "docs_succeeded": [],
             "docs_failed": [],
+            "docs_cancelled": [],
             "docs_deleted": [],
         }
 
@@ -83,6 +84,11 @@ class DocumentIngestionWorkflow:
             for result in extraction_results
             for doc in result.get("docs_to_delete", [])
         ]
+        results["docs_cancelled"].extend(
+            name
+            for result in extraction_results
+            for name in result.get("docs_cancelled", [])
+        )
         results["extracted"] = docs_to_ingest
         results["extraction_failed"] = docs_to_delete
 
@@ -113,6 +119,7 @@ class DocumentIngestionWorkflow:
             )
             results["docs_succeeded"].extend(ingest_result.get("docs_succeeded", []))
             results["docs_failed"].extend(ingest_result.get("docs_failed", []))
+            results["docs_cancelled"].extend(ingest_result.get("docs_cancelled", []))
 
         return results
 

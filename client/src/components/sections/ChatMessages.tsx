@@ -5,7 +5,7 @@ import { MutableRefObject, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Clock3, Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
+import { Brain, Clock3, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { t } from "@lingui/core/macro";
 import copy from "copy-to-clipboard";
 import { Source } from "@/lib/types/Chat";
-import { getChatFile, getChatFileDownloadUrl } from "@/api/chat";
+import { getChatFile, getChatFileDownloadUrl, saveMessageFeedback } from "@/api/chat";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -147,7 +147,10 @@ function AssistantMessageComponent(props: {
   chatId: string,
   fullChat: Message[],
   loading: boolean,
-  onSourceClick: (source: Source, referenceId?: number) => void
+  onSourceClick: (source: Source, referenceId?: number) => void,
+  messageRating?: 1 | -1,
+  feedbackPending?: boolean,
+  onFeedback?: (rating: 1 | -1) => void,
 } | {
   text: string,
   loading: boolean,
@@ -276,6 +279,37 @@ function AssistantMessageComponent(props: {
                     tokensOut={msg.metadata?.output_tokens ?? 0}
                   />
                 )}
+                {props.messageIndex > 0 &&
+                  props.fullChat[props.messageIndex - 1]?.role === "user" && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`h-8 w-8 ${props.messageRating === 1 ? "bg-accent text-primary" : ""}`}
+                        aria-label={t`Good response`}
+                        title={t`Good response`}
+                        aria-pressed={props.messageRating === 1}
+                        disabled={props.feedbackPending}
+                        onClick={() => props.onFeedback?.(1)}
+                      >
+                        <ThumbsUp className="size-4" aria-hidden />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`h-8 w-8 ${props.messageRating === -1 ? "bg-accent text-primary" : ""}`}
+                        aria-label={t`Poor response`}
+                        title={t`Poor response`}
+                        aria-pressed={props.messageRating === -1}
+                        disabled={props.feedbackPending}
+                        onClick={() => props.onFeedback?.(-1)}
+                      >
+                        <ThumbsDown className="size-4" aria-hidden />
+                      </Button>
+                    </>
+                  )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -301,22 +335,55 @@ function AssistantMessageComponent(props: {
   )
 }
 
-function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
+function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick, searchQuery, activeSearchIndex}: {
   messages: Message[],
   chatId: string,
   bottomRef: MutableRefObject<HTMLDivElement | null>,
   loading: boolean
-  onSourceClick: (source: Source, referenceId?: number) => void
+  onSourceClick: (source: Source, referenceId?: number) => void,
+  searchQuery?: string,
+  activeSearchIndex?: number | null
 }) {
+  const [messageRatings, setMessageRatings] = useState<Record<number, 1 | -1>>({})
+  const [pendingRatings, setPendingRatings] = useState<Record<number, boolean>>({})
+
   useEffect(() => {
+    setMessageRatings({})
+    setPendingRatings({})
+  }, [chatId])
+
+  const submitRating = async (messageIndex: number, rating: 1 | -1) => {
+    setPendingRatings(current => ({ ...current, [messageIndex]: true }))
+    try {
+      const saved = await saveMessageFeedback(chatId, messageIndex, rating)
+      setMessageRatings(current => ({ ...current, [messageIndex]: saved.rating }))
+    } catch {
+      toast.error(t`Unable to save feedback. Please try again.`)
+    } finally {
+      setPendingRatings(current => ({ ...current, [messageIndex]: false }))
+    }
+  }
+
+  const query = searchQuery?.trim().toLocaleLowerCase() ?? ""
+
+  useEffect(() => {
+    if (query && activeSearchIndex !== null && activeSearchIndex !== undefined) return
     bottomRef.current?.scrollIntoView({behavior: 'smooth', block: 'end', inline: 'center'})
   })
 
   return (
     <>
       {messages?.map((message, index) => {
-        if (message.role === "assistant") return <AssistantMessageComponent key={"message " + index} chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick}/>
-        if (message.role === "user") return <UserMessageComponent key={"message " + index} message={message} />
+        const isSearchMatch = query.length > 0 &&
+          message.content.toLocaleLowerCase().includes(query)
+        const className = isSearchMatch
+          ? index === activeSearchIndex
+            ? "rounded-lg ring-2 ring-primary"
+            : "rounded-lg ring-1 ring-border"
+          : undefined
+
+        if (message.role === "assistant") return <div id={`chat-message-${index}`} key={"message " + index} className={className}><AssistantMessageComponent chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick} messageRating={messageRatings[index]} feedbackPending={pendingRatings[index]} onFeedback={(rating) => submitRating(index, rating)}/></div>
+        if (message.role === "user") return <div id={`chat-message-${index}`} key={"message " + index} className={className}><UserMessageComponent message={message} /></div>
         return <></>
       })}
     </>

@@ -11,7 +11,7 @@ Handles:
   • Integration with Temporal for orchestrated pipelines
 
 This service wraps the existing core modules:
-  src.features.knowledge_retrieval            – VectorRAG, orchestrator
+  src.features.rag.knowledge_retrieval        – VectorKnowledgeRetrieval, orchestrator
   src.domain.knowledge.vector        – VectorManager
   src.features.temporal   – Temporal document workflows
   src.shared.connectors   – Neo4j, S3, Postgres
@@ -24,9 +24,9 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, Depends
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -40,9 +40,9 @@ from src.shared.utils.validator import FileManager
 from src.shared.schema.documents import DocumentToProcess, ProcessingConfig
 from src.shared.realtime import emit_document_progress
 from src.features.authentication.client import require_user
-from src.features.knowledge_retrieval.orchestrator import get_main_agent
-from src.features.knowledge_retrieval.retriever import CustomRetriever
-from src.features.chat.temporal import temporal_enabled
+from features.rag.knowledge_retrieval.orchestrator import get_main_agent
+from features.rag.knowledge_retrieval.retriever import CustomRetriever
+from features.rag.chat.temporal import temporal_enabled
 from src.features.temporal.client import TemporalMicroserviceClient
 from src.shared.telemetry import configure_fastapi_metrics
 from config.settings import SettingsManager
@@ -522,7 +522,7 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(
-        "src.features.knowledge_retrieval.app:app",
+        "src.features.rag.knowledge_retrieval.app:app",
         host="0.0.0.0",
         port=PORT,
         reload=False,

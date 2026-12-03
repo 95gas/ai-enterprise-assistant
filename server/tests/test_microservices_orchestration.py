@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("temporalio")
 
-from src.features.chat.temporal import temporal_enabled
+from features.rag.chat import temporal_enabled
 from src.features.temporal.workflows import (
     DocumentIngestionWorkflow,
     DocumentBatchDeleteWorkflow,

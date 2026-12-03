@@ -7,11 +7,11 @@ from typing import Dict, List, Optional
 
 from config.settings import SettingsManager
 from src.domain.knowledge.provenance import default_provenance_tracker, generate_uuid7
-from src.features.chat.components.attachments import ChatAttachment, extract_chat_attachment
-from src.features.chat.components.code_sandbox import run_code, validate_workspace
-from src.features.chat.components.hitl import default_hitl_gate
-from src.features.chat.schemas.schemas import Source
-from src.features.chat.workflows.runtime import Context
+from features.rag.chat.components.attachments import ChatAttachment, extract_chat_attachment
+from features.rag.chat.components.code_sandbox import run_code, validate_workspace
+from features.rag.chat.components.hitl import default_hitl_gate
+from features.rag.chat.schemas.schemas import Source
+from features.rag.chat.workflows.runtime import Context
 from src.shared.document_processing.services.llm_service import LLMService
 from src.shared.models.messages import ChatMessage
 

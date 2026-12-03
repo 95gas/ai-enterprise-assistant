@@ -87,7 +87,7 @@ if ($Worker) {
             }
             "chat-service" {
                 $env:CHAT_SERVICE_PORT = if ($env:CHAT_SERVICE_PORT) { $env:CHAT_SERVICE_PORT } else { "8001" }
-                uv run --project $serverPath --locked python -m src.features.chat.app
+                uv run --project $serverPath --locked python -m src.features.rag.chat.app
             }
             "auth-service" {
                 $env:AUTH_SERVICE_PORT = if ($env:AUTH_SERVICE_PORT) { $env:AUTH_SERVICE_PORT } else { "8003" }
@@ -95,7 +95,7 @@ if ($Worker) {
             }
             "rag-service" {
                 $env:RAG_SERVICE_PORT = if ($env:RAG_SERVICE_PORT) { $env:RAG_SERVICE_PORT } else { "8002" }
-                uv run --project $serverPath --locked python -m src.features.knowledge_retrieval.app
+                uv run --project $serverPath --locked python -m src.features.rag.knowledge_retrieval.app
             }
             "md-maker" {
                 $mdMakerPort = if ($env:MD_MAKER_PORT) { $env:MD_MAKER_PORT } else { "8005" }

@@ -13,14 +13,21 @@
 | `[DONE]` | **Add Identity to the LLM** | Establish and configure a clear system identity/persona for the LLM. |
 | `[DONE]` | **Add Descriptions to All Functions** | Added clear docstrings/descriptions to all production functions to support PydanticAI tool schemas and maintainability. |
 | `[DONE]` | **Rewrite Using PEP** | Refactor and format the codebase to strictly follow Python Enhancement Proposals (e.g., PEP 8 style, PEP 484 type hints). |
-| `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
-| `[ ]` | **Fix STOP** |  |
+| `[DONE]` | **Fix bug processing docs** |  |
+| `[DONE]` | **add stop button per single doc processing** |  |
+| `[DONE]` | **Fix STOP** |  |
 | `[DONE]` | **understand how to scale it up** |  |
 | `[DONE]` | **understand how to set up an evaluation pipeline** |  |
+| `[DONE]` | **fix feedback. Now we stored them in postgres but they are not enabled in the ui** |  |
+| `[DONE]` | **add search per chat** |  |
+| `[]` | **make the upload async. The user should be able to switch btw chat and docs while docs are being uploaded** |  |
+| `[ ]` | **Test doc visibility** |  |
+| `[ ]` | **Study better the code (conversation) and improve it. I think the retry is already built it Agent** |  |
 | `[ ]` | **Apply the new ui** |  |
+| `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
+| `[ ]` | **add generation images (if enabled) and add to the obserbabiliy. Make enable/disable in a file for cost management** |  |
+| `[ ]` | **add the chance to allow the use of internet or the docs** |  |
 | `[ ]` | **add graphrag** |  |
-| `[ ]` | **update marker** |  |
-| `[ ]` | **fix feedback. Now we stored them in postgres but they are not enabled in the ui** |  |
 | `[ ]` | **add an automatic way to create tools on the fly and store them** |  |
 | `[ ]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
 

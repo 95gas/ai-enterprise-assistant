@@ -15,8 +15,8 @@ from src.shared.privacy.pii_redactor import get_default_redactor
 from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
 from src.shared.telemetry import configure_telemetry
 from src.shared.realtime import _redis_url
-from src.features.chat.temporal import TemporalAgentLoopClient, temporal_enabled
-from src.features.knowledge_retrieval.orchestrator import get_main_agent
+from features.rag.chat import TemporalAgentLoopClient, temporal_enabled
+from features.rag.knowledge_retrieval.orchestrator import get_main_agent
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()

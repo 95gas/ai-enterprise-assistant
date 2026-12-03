@@ -13,22 +13,22 @@ from flask import Blueprint, request, jsonify, current_app, g, send_from_directo
 
 from src.shared.models.messages import ChatMessage
 
-from src.shared.connectors.postgres.feedback import FeedbackRepo
+from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.connectors.postgres.chat import ChatRepo
 from src.shared.connectors.postgres.user import UserRepo
 from src.shared.models.manager import ModelManager
-from src.features.chat.schemas.schemas import AgentProgress
+from features.rag.chat.schemas.schemas import AgentProgress
 from src.shared.logging.logger import DebugLogger
 from src.shared.privacy.pii_redactor import redact_document_sources
 from src.shared.privacy.nemo_guardrails import GuardrailViolation
-from src.features.chat.components.hitl import (
+from features.rag.chat import (
     HITLApprovalRequired,
     HITLRejectedError,
     default_hitl_gate,
 )
-from src.features.chat.components.code_sandbox import validate_workspace_files
-from src.features.chat.components.attachments import decode_chat_attachments
+from features.rag.chat import validate_workspace_files
+from features.rag.chat import decode_chat_attachments
 from src.features.authentication.opa import default_opa_enforcer
 from src.shared.telemetry import trace_chat_turn
 from src.domain.schema.user import User
@@ -150,7 +150,7 @@ def load_services():
         g.db_manager = g.main_agent.get_postgres_connection()
         g.user_repo = UserRepo(db_manager=g.db_manager)
         g.chat_manager = ChatRepo(db_manager=g.db_manager)
-        g.feedback_manager = FeedbackRepo(db_manager=g.db_manager)
+        g.message_feedback_manager = MessageFeedbackRepo(db_manager=g.db_manager)
         g.token_manager = TokenRepo(db_manager=g.db_manager)
 
 
@@ -170,7 +170,7 @@ def setup_route(func):
         user_email = flask_login.current_user.email
         g.chat_manager.logger.set_user(user_email)
         g.user_repo.logger.set_user(user_email)
-        g.feedback_manager.logger.set_user(user_email)
+        g.message_feedback_manager.logger.set_user(user_email)
         g.token_manager.logger.set_user(user_email)
         logger.set_user(user_email)  # This is the safe global logger
         logger.set_class_name("conversation")
@@ -449,22 +449,50 @@ def delete_chat(current_user, chat_id):
         return create_error_response(f"Failed to delete chat {chat_id}: {e}")
 
 
-@chat_router.route("/general/v0/chats/<chat_id>/feedback", methods=["POST"])
+@chat_router.route(
+    "/general/v0/chats/<chat_id>/message-feedback", methods=["POST"]
+)
 @setup_route
-def run_ingest_feedback(current_user, chat_id):
-    """Endpoint to ingest user feedback."""
+def manage_message_feedback(current_user, chat_id):
+    """Submit anonymous feedback for an assistant message in an owned chat."""
     try:
-        feedback = request.get_json().get("feedback")
-        if not feedback:
-            return create_error_response("Feedback data is required.", 400)
-        feedback["user_email"] = current_user.email
-        feedback["timestamp"] = datetime.now(timezone.utc).strftime(DATE_FORMAT)
-        logger.info(f"Saving feedback for chat {chat_id}.")
-        response = g.feedback_manager.save(chat_id, feedback)
-        logger.success("Feedback saved successfully.")
-        return response
+        messages = g.chat_manager.get(current_user.email, chat_id)["messages"]
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return create_error_response("Feedback data must be an object.", 400)
+        message_index = payload.get("message_index")
+        rating = payload.get("rating")
+        if (
+            isinstance(message_index, bool)
+            or not isinstance(message_index, int)
+            or not isinstance(rating, int)
+            or isinstance(rating, bool)
+            or rating not in (-1, 1)
+        ):
+            return create_error_response(
+                "A valid message index and rating (-1 or 1) are required.", 400
+            )
+        if (
+            message_index <= 0
+            or message_index >= len(messages)
+            or messages[message_index].get("role") != "assistant"
+            or messages[message_index - 1].get("role") != "user"
+        ):
+            return create_error_response(
+                "Feedback must reference an assistant message and its preceding user message.",
+                400,
+            )
+
+        result = g.message_feedback_manager.save_message_feedback(
+            user_message=messages[message_index - 1].get("content", ""),
+            assistant_message=messages[message_index].get("content", ""),
+            rating=rating,
+        )
+        return jsonify(result), 200
+    except ValueError:
+        return create_error_response("Chat not found.", 404)
     except Exception as e:
-        return create_error_response(f"Failed to save feedback: {e}")
+        return create_error_response(f"Failed to manage message feedback: {e}")
 
 
 def _validate_user_access(current_user: User) -> None:

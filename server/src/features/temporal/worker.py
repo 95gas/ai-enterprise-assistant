@@ -1,7 +1,7 @@
 import os
 from typing import Optional
 
-from src.features.chat.temporal import temporal_enabled
+from features.rag.chat import temporal_enabled
 from src.features.temporal.activities import (
     extract_document_activity,
     ingest_document_activity,

@@ -1,13 +1,13 @@
 from typing import Any, AsyncGenerator, Dict, Optional
 from src.domain.knowledge.nodes import SimilarityPostprocessor
 
-from src.features.chat.workflows.chat_workflow import BaseWorkflow
-from src.features.chat.workflows.events import StreamingEvent
-from src.features.chat.schemas.schemas import AgentProgress, Metadata, Response
+from features.rag.chat.workflows.chat_workflow import BaseWorkflow
+from features.rag.chat.workflows.events import StreamingEvent
+from features.rag.chat.schemas.schemas import AgentProgress, Metadata, Response
 from src.shared.connectors.neo4j.manager import Neo4jDBManager
-from src.features.chat.agents.orchestrator import OrchestratorAgent
+from features.rag.chat.agents.orchestrator import OrchestratorAgent
 from src.shared.connectors.postgres.base import PostgresManager
-from src.features.knowledge_retrieval.retriever import CustomRetriever
+from features.rag.knowledge_retrieval.retriever import CustomRetriever
 from src.shared.logging.logger import DebugLogger
 
 

@@ -1,14 +1,18 @@
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
 
+from config.settings import LLMConfig, SettingsManager
+from src.domain.schema.user import User, UserPermissions
 from src.shared.connectors.postgres.base import PostgresManager
 from src.shared.connectors.postgres.chat import ChatRepo
-from src.shared.connectors.postgres.models import Base
+from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
+from src.shared.connectors.postgres.models import (
+    AnonymousMessageFeedbackRecord,
+    Base,
+)
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.connectors.postgres.user import UserRepo
-from src.domain.schema.user import User, UserPermissions
-from config.settings import LLMConfig, SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -125,6 +129,37 @@ def test_token_usage_and_model_limits_are_persisted(db_manager):
     assert limits["model-a"]["openai"]["tokens_limit"] == 100
     assert usage["model-a"]["openai"]["tot_tokens"] == 8
     assert usage["model-a"]["openai"]["tot_tokens_timeframe"] == 8
+
+
+def test_message_feedback_is_persisted_without_user_or_chat_identifiers(db_manager):
+    """Feedback rows contain only message text, rating, and timestamp."""
+    repository = MessageFeedbackRepo(db_manager)
+    saved = repository.save_message_feedback(
+        user_message="What is the answer?",
+        assistant_message="Here it is.",
+        rating=1,
+    )
+
+    repository.save_message_feedback(
+        user_message="What is the answer?",
+        assistant_message="Here it is.",
+        rating=1,
+    )
+
+    assert saved["timestamp"]
+    assert set(AnonymousMessageFeedbackRecord.c.keys()) == {
+        "user_message",
+        "assistant_message",
+        "rating",
+        "timestamp",
+    }
+    with db_manager.session() as session:
+        records = session.execute(select(AnonymousMessageFeedbackRecord)).mappings()
+        feedback = list(records)
+    assert len(feedback) == 2
+    assert all(record["rating"] == 1 for record in feedback)
+    assert all(record["user_message"] == "What is the answer?" for record in feedback)
+    assert all(record["assistant_message"] == "Here it is." for record in feedback)
 
 
 def test_chat_model_status_uses_answer_agent_and_aggregates_task_usage(

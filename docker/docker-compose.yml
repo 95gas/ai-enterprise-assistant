@@ -185,7 +185,7 @@ services:
         container_name: chat-service
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.features.chat.app"]
+        command: ["python", "-m", "src.features.rag.chat.app"]
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_URL: http://auth-service:8000
@@ -236,7 +236,7 @@ services:
         container_name: rag-service
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.features.knowledge_retrieval.app"]
+        command: ["python", "-m", "src.features.rag.knowledge_retrieval.app"]
         environment:
             <<: *backend-common-env
             RAG_SERVICE_PORT: 8000
