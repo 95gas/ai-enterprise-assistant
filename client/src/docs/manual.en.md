@@ -73,7 +73,7 @@ The Documents section displays all uploaded documents accessible to the user, ba
 Enhanced options are available based on permissions (see *Settings > User Data > Permissions*):
 - **Upload common**: Allows uploading documents to a shared area. Visibility is determined by assigned groups. Only users permitted to upload common documents can delete them.
 - **Upload private**: Permits uploading documents for private access. Only the uploader can view and delete these documents.
-- **Upload documents**: Add files to the upload list; adding more files keeps the files already selected. During processing, each document shows its own progress and can be stopped without stopping the other documents. A stop request takes effect after any in-flight processing operation finishes, and the cancelled document is removed from the upload's stored data.
+- **Upload documents**: Add files to the upload list; adding more files keeps the files already selected. During processing, each document shows its own progress and can be stopped without stopping the other documents. A stop request takes effect after any in-flight processing operation finishes, and the cancelled document is removed from the upload's stored data. You can close the upload dialog and switch between Chat and Documents while processing continues. On the Documents page, select **Upload in progress** to reopen the dialog and check progress.
 - **Delete document**: Executed by clicking the trashcan icon next to the desired document.
 
 # Information

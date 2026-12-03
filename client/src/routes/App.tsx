@@ -11,6 +11,7 @@ import AppSidebar from "./AppSidebar"
 import ManualRoute from "./pages/ManualPage"
 import PrivacyRoute from "./pages/PrivacyPage"
 import SettingsRoute from "./settings/SettingsPage"
+import { UploadDocumentsProvider } from "./documents/UploadDocumentsCard"
 
 
 function App() {
@@ -24,13 +25,13 @@ function App() {
   }, [navigate, location.pathname])
 
   return (
-    <>
+    <UploadDocumentsProvider>
       <AppSidebar/>
       <div className="w-full">
         <Outlet key={location.key}/>
         <Toaster />
       </div>
-    </>
+    </UploadDocumentsProvider>
   )
 }
 

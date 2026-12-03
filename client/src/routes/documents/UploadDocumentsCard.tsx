@@ -13,9 +13,9 @@ import useSocket from "@/lib/hooks/useSocket"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Trans } from "@lingui/react/macro"
 import { LoaderCircle, Plus, Square } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
-import { useRevalidator } from "react-router-dom"
+import { useLocation, useRevalidator } from "react-router-dom"
 import { z } from "zod"
 import { t } from "@lingui/core/macro";
 
@@ -88,12 +88,62 @@ const STAGE_PROGRESS: Record<ProgressEvent["stage"], number> = {
   cancelled: 100,
 }
 
+type UploadDialogContextValue = {
+  openUploadDialog: () => void
+  uploading: boolean
+  setUploading: (uploading: boolean) => void
+}
+
+const UploadDialogContext = createContext<UploadDialogContextValue | null>(null)
+
+export function UploadDocumentsProvider({ children }: PropsWithChildren) {
+  const location = useLocation()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [uploading, setUploading] = useState(false)
+
+  useEffect(() => {
+    setDialogOpen(false)
+  }, [location.pathname])
+
+  return (
+    <UploadDialogContext.Provider value={{ openUploadDialog: () => setDialogOpen(true), uploading, setUploading }}>
+      {children}
+      <UploadDocumentsDialog
+        dialogOpen={dialogOpen}
+        setDialogOpen={setDialogOpen}
+        setUploading={setUploading}
+      />
+    </UploadDialogContext.Provider>
+  )
+}
+
 function UploadDocumentsCard() {
+  const context = useContext(UploadDialogContext)
+  if (!context) throw new Error("UploadDocumentsCard must be used within UploadDocumentsProvider")
+
+  return (
+    <Button onClick={context.openUploadDialog}>
+      {context.uploading
+        ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+        : <Plus className="h-4 w-4" />}
+      {context.uploading ? <Trans>Upload in progress</Trans> : <Trans>Upload New</Trans>}
+    </Button>
+  )
+}
+
+function UploadDocumentsDialog({
+  dialogOpen,
+  setDialogOpen,
+  setUploading,
+}: {
+  dialogOpen: boolean
+  setDialogOpen: (open: boolean) => void
+  setUploading: (uploading: boolean) => void
+}) {
   const { user } = useAuth()
   const socket = useSocket()
   const revalidator = useRevalidator()
   const [loading, setLoading] = useState(false)
-  const [dialogOpen, setDialogOpen] = useState(false)
   const [error, setError] = useState<BasicError>()
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [stoppingSourceIds, setStoppingSourceIds] = useState<Set<string>>(new Set())
@@ -147,8 +197,8 @@ function UploadDocumentsCard() {
   })
 
   function closeDialog() {
-    if (loading) return
     setDialogOpen(false)
+    if (loading) return
     form.reset()
     setError(undefined)
     setProgressByFile({})
@@ -183,6 +233,7 @@ function UploadDocumentsCard() {
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setLoading(true)
+    setUploading(true)
     setError(undefined)
     setUploadSuccess(false)
     setProgressByFile({})
@@ -256,6 +307,7 @@ function UploadDocumentsCard() {
       })
     } finally {
       setLoading(false)
+      setUploading(false)
     }
   }
 
@@ -301,6 +353,7 @@ function UploadDocumentsCard() {
   return (
     <Dialog
       open={dialogOpen}
+      modal={!loading}
       onOpenChange={(open) => {
         if (!open) {
           closeDialog()
@@ -309,11 +362,10 @@ function UploadDocumentsCard() {
         setDialogOpen(true)
       }}
     >
-      <Button onClick={() => setDialogOpen(true)}>
-        <Plus className="h-4 w-4" />
-        <Trans>Upload New</Trans>
-      </Button>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent
+        overlayClassName={loading ? "pointer-events-none" : undefined}
+        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+      >
         <DialogHeader className="shrink-0 border-b px-6 py-5 text-left">
           <DialogTitle><Trans>Upload documents</Trans></DialogTitle>
           <DialogDescription><Trans>Add documents to your knowledge base.</Trans></DialogDescription>
@@ -340,6 +392,9 @@ function UploadDocumentsCard() {
               </div>
               <p className="text-xs text-muted-foreground">
                 <Trans>{queuedCount} of {values.documents.length} documents queued</Trans>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                <Trans>You can switch to Chat or Documents while processing continues.</Trans>
               </p>
             </div>
           )}
@@ -555,8 +610,8 @@ function UploadDocumentsCard() {
           <ErrorAlert error={error} />
         </div>
         <DialogFooter className="shrink-0 border-t bg-muted/20 px-6 py-4">
-          <Button type="button" variant="outline" onClick={closeDialog} disabled={loading}>
-            <Trans>Cancel</Trans>
+          <Button type="button" variant="outline" onClick={closeDialog}>
+            {loading ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
           </Button>
           <LoadingButton loading={loading} form="upload_documents" type="submit">
             <Trans>Process &amp; Index</Trans>

@@ -20,7 +20,7 @@
 | `[DONE]` | **understand how to set up an evaluation pipeline** |  |
 | `[DONE]` | **fix feedback. Now we stored them in postgres but they are not enabled in the ui** |  |
 | `[DONE]` | **add search per chat** |  |
-| `[]` | **make the upload async. The user should be able to switch btw chat and docs while docs are being uploaded** |  |
+| `[DONE]` | **make the upload async. The user should be able to switch btw chat and docs while docs are being uploaded** |  |
 | `[ ]` | **Test doc visibility** |  |
 | `[ ]` | **Study better the code (conversation) and improve it. I think the retry is already built it Agent** |  |
 | `[ ]` | **Apply the new ui** |  |

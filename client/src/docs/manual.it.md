@@ -74,7 +74,7 @@ La sezione Documenti mostra tutti i documenti caricati accessibili all’utente,
 Opzioni avanzate sono disponibili in base ai permessi (vedi *Impostazioni > Dati Utente > Permessi*):
 - **Carica comune**: Consente il caricamento di documenti in un’area condivisa. La visibilità è determinata dai gruppi assegnati. Solo gli utenti autorizzati a caricare documenti comuni possono eliminarli.
 - **Carica privato**: Permette il caricamento di documenti ad accesso privato. Solo il caricatore può visualizzare ed eliminare questi documenti.
-- **Carica documenti**: Aggiungi i file all’elenco di caricamento; aggiungendo altri file, quelli già selezionati vengono mantenuti. Durante l’elaborazione, ogni documento mostra il proprio avanzamento e può essere interrotto senza fermare gli altri. La richiesta di interruzione viene applicata al termine dell’operazione già in corso e i dati salvati del documento annullato vengono rimossi.
+- **Carica documenti**: Aggiungi i file all’elenco di caricamento; aggiungendo altri file, quelli già selezionati vengono mantenuti. Durante l’elaborazione, ogni documento mostra il proprio avanzamento e può essere interrotto senza fermare gli altri. La richiesta di interruzione viene applicata al termine dell’operazione già in corso e i dati salvati del documento annullato vengono rimossi. Puoi chiudere la finestra di caricamento e passare da Chat a Documenti mentre l’elaborazione continua. Nella pagina Documenti, seleziona **Upload in progress** per riaprire la finestra e controllare l’avanzamento.
 - **Elimina documento**: Si esegue cliccando sull’icona cestino accanto al documento desiderato.
 
 # Informazioni
