@@ -22,7 +22,8 @@
 | `[DONE]` | **add search per chat** |  |
 | `[DONE]` | **make the upload async. The user should be able to switch btw chat and docs while docs are being uploaded** |  |
 | `[ ]` | **Test doc visibility** |  |
-| `[ ]` | **Fix Token consuption usage user** |  |
+| `[DONE]` | **Fix Token consuption usage user** |  |
+| `[DONE]` | **Make the ux more fluid without a reload of the component or page** |  |
 | `[DONE]` | **Make user able to switch among chats while waiting for response** |  |
 | `[DONE]` | **Fixed chat name generation in case of errors** |  |
 | `[DONE]` | **Study better the code (conversation) and improve it. I think the retry is already built it Agent** |  |

@@ -8,8 +8,8 @@ import { DataTablePagination } from "@/components/ui/custom/data-table-paginatio
 import { Document } from "@/lib/types/Document"
 import { ColumnDef, ColumnFiltersState, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, SortingState, useReactTable } from "@tanstack/react-table"
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, FileText, Trash2 } from "lucide-react"
-import { Suspense, useMemo, useState, useEffect } from "react"
-import { Await, useLoaderData, useRevalidator } from "react-router-dom"
+import { Suspense, startTransition, useMemo, useState, useEffect } from "react"
+import { Await, useLoaderData } from "react-router-dom"
 import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import DocumentViewer from "@/components/ui/custom/document-viewer"
@@ -173,7 +173,6 @@ function DocumentTable({ loading, documents }: {
 }
 
 function DocumentsTableCard() {
-  const revalidator = useRevalidator()
   const socket = useSocket()
   const data = useLoaderData() as unknown as { documents: Promise<Document[]> }
 
@@ -182,7 +181,7 @@ function DocumentsTableCard() {
 
   // this is needed to refresh the component after the load of the page such as when delete operation happens
   useEffect(() => {
-    setDocumentsPromise(data.documents)
+    startTransition(() => setDocumentsPromise(data.documents))
   }, [data.documents])
 
   // this is refreshing the component as something on the socket comes
@@ -215,13 +214,7 @@ function DocumentsTableCard() {
         >
           <Await resolve={documentsPromise} errorElement={<AsyncErrorAlert/>}>
           {(documents: Document[]) => {
-              if (revalidator.state === "loading") {
-                return (<DocumentTable loading documents={documents}/>)
-              } else {
-                return (
-                  <DocumentTable documents={documents}/>
-                )
-              }
+              return <DocumentTable documents={documents}/>
             }}
           </Await>
         </Suspense>

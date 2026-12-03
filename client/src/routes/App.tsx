@@ -28,7 +28,7 @@ function App() {
     <UploadDocumentsProvider>
       <AppSidebar/>
       <div className="w-full">
-        <Outlet key={location.key}/>
+        <Outlet />
         <Toaster />
       </div>
     </UploadDocumentsProvider>
