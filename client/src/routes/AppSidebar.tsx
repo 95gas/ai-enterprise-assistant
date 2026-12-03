@@ -260,14 +260,13 @@ function AppSidebar() {
                   </DropdownMenuItem>
                 </TokenUsageDialog>
                 <DropdownMenuSeparator />
-                <ConfirmDialog action={"logout"} objectName={user?.name ?? t`user`} onSubmit={logout} open={logoutOpen} onOpenChange={setLogoutOpen}>
-                  <DropdownMenuItem onClick={(e) => { setLogoutOpen(!logoutOpen); e.preventDefault() }}>
-                    <LogOut className="mr-2 h-4 w-4" />
-                    <span><Trans>Logout</Trans></span>
-                  </DropdownMenuItem>
-                </ConfirmDialog>
+                <DropdownMenuItem onSelect={() => setLogoutOpen(true)}>
+                  <LogOut className="mr-2 h-4 w-4" />
+                  <span><Trans>Logout</Trans></span>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <ConfirmDialog action={"logout"} objectName={user?.name ?? t`user`} onSubmit={logout} open={logoutOpen} onOpenChange={setLogoutOpen} />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
