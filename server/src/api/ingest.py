@@ -145,7 +145,11 @@ def _parse_request_files(req, user_email: str) -> List[FileUploadItem]:
         try:
             item = FileUploadItem(
                 file=req.files.get(f"file_{i}"),
-                visibility_groups=req.form.get(f"visibility_groups_{i}", ""),
+                visibility_groups=[
+                    group.strip()
+                    for group in req.form.get(f"visibility_groups_{i}", "").split(",")
+                    if group.strip() and group.strip().lower() != user_email.lower()
+                ],
                 s3_bucket=req.form.get(f"s3_bucket_{i}", "shared"),
                 s3_path=req.form.get(f"s3_path_{i}", "Common"),
                 uploaded_by=user_email,

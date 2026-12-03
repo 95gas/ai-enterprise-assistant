@@ -82,6 +82,7 @@ async def process_files(
                         group.strip()
                         for group in visibility_groups_str.split(",")
                         if group.strip()
+                        and group.strip().lower() != user.email.lower()
                     ]
                     if s3_bucket != "users"
                     else [user.email]

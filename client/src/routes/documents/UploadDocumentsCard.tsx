@@ -527,7 +527,7 @@ function UploadDocumentsDialog({
                                       items={((user?.groups?.length ?? 0) > 0
                                         ? (user?.groups ?? [])
                                         : FALLBACK_VISIBILITY_GROUPS
-                                      ).map(group => ({
+                                      ).filter(group => group.toLowerCase() !== user?.email?.toLowerCase()).map(group => ({
                                         id: group,
                                         label: group,
                                         disabled: false,
