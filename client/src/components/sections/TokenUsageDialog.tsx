@@ -18,8 +18,12 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
   const { user } = useAuth()
   const [usage, setUsage] = useState<ModelUsage[]>([])
   const totalUsage = usage.reduce((a, b) => a + b.tot_tokens_timeframe, 0)
-  const totalUsagePercentage = user && user.tot_token_limit > 0
-    ? Math.min(Math.ceil((totalUsage / user.tot_token_limit) * 100), 100)
+  const totalTokensLimit = user?.tot_token_limit ?? 0
+  const displayedTotalUsage = totalTokensLimit > 0
+    ? Math.min(totalUsage, totalTokensLimit)
+    : totalUsage
+  const totalUsagePercentage = totalTokensLimit > 0
+    ? Math.min(Math.ceil((totalUsage / totalTokensLimit) * 100), 100)
     : 0
 
   useEffect(() => {
@@ -75,12 +79,15 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
       const percentage = model.tokens_limit > 0
         ? Math.min(Math.ceil((model.tot_tokens_timeframe / model.tokens_limit) * 100), 100)
         : 0
+      const displayedUsage = model.tokens_limit > 0
+        ? Math.min(model.tot_tokens_timeframe, model.tokens_limit)
+        : model.tot_tokens_timeframe
       return (
         <div className="w-56 space-y-1">
           <Progress value={percentage} className="h-2"/>
           <div className="flex justify-between text-xs text-muted-foreground">
             <Trans>
-              <span>{model.tot_tokens_timeframe} of {model.tokens_limit} tokens</span>
+              <span>{displayedUsage} of {model.tokens_limit} tokens</span>
               <span>{percentage}%</span>
             </Trans>
           </div>
@@ -113,7 +120,7 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
           <Progress value={totalUsagePercentage} className="h-2"/>
           <div className="flex justify-between text-xs text-muted-foreground">
             <Trans>
-              <span>{totalUsage} of {user?.tot_token_limit} tokens</span>
+              <span>{displayedTotalUsage} of {user?.tot_token_limit} tokens</span>
               <span>{totalUsagePercentage}%</span>
             </Trans>
           </div>

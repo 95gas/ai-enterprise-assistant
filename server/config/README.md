@@ -12,7 +12,7 @@ defaults. Malformed YAML and invalid setting values fail at first access.
 | `system.yaml` | Active theme label, HTTP port, device, allowed origins, microservice task TTL, and S3 shared-folder structure. |
 | `chat.yaml` | Chat history, web-search and attachment limits, chat-task LLM configurations, and NeMo guardrails under `guardrail.llm` and `guardrail.rails`. |
 | `ingestion.yaml` | Chunking, date formatting, private-document limits, the document-processing LLM, and the configured embedder. |
-| `users.yaml` | Default account limits and configured groups/permissions. |
+| `users.yaml` | Token-limit enforcement, default account limits, and configured groups/permissions. |
 | `evaluation.yaml` | Evaluation LLM settings, enabled evaluators, metrics, datasets, and result storage. The model uses the shared `LLMConfig`; metric-specific prompts remain managed by Ragas. |
 | `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback policy is implemented in `src/features/authentication/opa.py`. |
 
@@ -20,6 +20,14 @@ Use the closest pipeline file for a setting; keep credentials and other
 environment-specific values out of YAML. Only the settings files listed in
 `PIPELINE_CONFIGS` are merged into the typed `Settings` object. Evaluation
 loads its own configuration separately.
+
+`credentials.token_limit_enabled` in `users.yaml` toggles overall and per-model
+token-limit enforcement. The default account and model quota is 1,000,000
+tokens. Existing database accounts and model limits keep their stored values;
+run `python -m scripts.reset_token_usage --email <user-email> --sync-limit`
+from `server` to reset that user's usage window and sync their stored quotas to
+the configured default. Omit `--sync-limit` to reset usage without changing
+quota values.
 
 `LLMConfig` is the shared execution schema for chat and document-processing LLMs.
 The ingestion embedder uses a separate typed model/provider/dimensions schema.

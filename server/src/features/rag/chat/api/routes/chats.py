@@ -302,9 +302,12 @@ def _validate_user_access(current_user, user_repo: UserRepo, token_manager: Toke
     if expiration_date < date.today():
         raise PermissionError("Your trial period has expired!")
 
-    model_status = token_manager.get_chat_model_status(current_user.email)
-    if model_status["total_tokens_timeframe"] >= user_info.tot_token_limit:
-        raise PermissionError("Overall tokens limit reached!")
-    chat_model = model_status["chat_model"]
-    if chat_model["tot_tokens_timeframe"] >= chat_model["tokens_limit"]:
-        raise PermissionError(f"Tokens limit reached for model {chat_model['model']}!")
+    if settings.credentials.token_limit_enabled:
+        model_status = token_manager.get_chat_model_status(current_user.email)
+        if model_status["total_tokens_timeframe"] >= user_info.tot_token_limit:
+            raise PermissionError("Overall tokens limit reached!")
+        chat_model = model_status["chat_model"]
+        if chat_model["tot_tokens_timeframe"] >= chat_model["tokens_limit"]:
+            raise PermissionError(
+                f"Tokens limit reached for model {chat_model['model']}!"
+            )

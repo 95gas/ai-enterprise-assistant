@@ -32,7 +32,8 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
         settings.storage_path or Path.home() / "ask_storage" / "docs"
     )
     assert settings.STORAGE_PATH == expected_storage_path
-    assert settings.credentials.default_values.tot_token_limit == 10000
+    assert settings.credentials.default_values.tot_token_limit == 1000000
+    assert settings.credentials.token_limit_enabled is True
     assert settings.llm_chat_name.provider == "openrouter"
     assert settings.llm_chat_name.model_name == "openai/gpt-6-luna"
     assert settings.llm_chat_name.max_tokens == 120

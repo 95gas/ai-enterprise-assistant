@@ -56,7 +56,7 @@ class EmbedderConfig(BaseModel):
 
 
 class DefaultUserValues(BaseModel):
-    tot_token_limit: int = 10000
+    tot_token_limit: int = 1000000
     expiring_date_trial: str = "2100/12/31 00:00:00"
     tot_limit_reset_period: str = "day"
 
@@ -76,6 +76,7 @@ class UserPermissionsConfig(BaseModel):
 
 
 class CredentialsSettings(BaseModel):
+    token_limit_enabled: bool = True
     default_values: DefaultUserValues = Field(default_factory=DefaultUserValues)
     groups: Dict[str, UserGroupConfig] = Field(default_factory=dict)
     permissions: Dict[str, UserPermissionsConfig] = Field(default_factory=dict)

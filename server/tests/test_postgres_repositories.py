@@ -192,5 +192,5 @@ def test_model_limit_defaults_to_user_token_quota_when_not_configured():
     """Test that model limit defaults to user token quota when not configured."""
     limit = TokenRepo._new_limit({"actual_model_name": "model-a"})
 
-    assert limit["tokens_limit"] == 10000
+    assert limit["tokens_limit"] == 1000000
     assert limit["limit_reset_period"] == "day"
