@@ -188,12 +188,19 @@ function AskPage() {
         ).then((res) => {
           if (controller.signal.aborted || stoppingRef.current) return
           notifyTokenUsageUpdated()
+          const responseAnswer = typeof res.answer === "string" ? res.answer : ""
+          if (!responseAnswer.trim()) {
+            console.warn("Chat API returned a missing or empty answer; showing fallback.")
+          }
+          const answer = responseAnswer.trim()
+            ? responseAnswer
+            : "I couldn't generate a complete answer this time. Please try again."
           const updatedMessages: Message[] = [
             ...oldMessages,
             userMessage,
             {
               role: MessageRole.Assistant,
-              content: res.answer,
+              content: answer,
               timestamp: new Date().toISOString(),
               sources: res.sources,
               metadata: {
@@ -217,7 +224,7 @@ function AskPage() {
             }
           })
 
-          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata.chat_name : undefined
+          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
           saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
           if (generatedChatName) {
             setChat({...chatForRequest, name: generatedChatName})

@@ -13,11 +13,12 @@ import useSocket from "@/lib/hooks/useSocket"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Trans } from "@lingui/react/macro"
 import { LoaderCircle, Plus, Square } from "lucide-react"
-import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from "react"
+import { PropsWithChildren, useContext, useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { useLocation, useRevalidator } from "react-router-dom"
 import { z } from "zod"
 import { t } from "@lingui/core/macro";
+import { UploadDialogContext } from "./UploadDocumentsContext"
 
 // Carrara-specific complete org-group catalogue. Previously the
 // MultiSelect rendered every entry and disabled the ones the user
@@ -87,14 +88,6 @@ const STAGE_PROGRESS: Record<ProgressEvent["stage"], number> = {
   failed: 100,
   cancelled: 100,
 }
-
-type UploadDialogContextValue = {
-  openUploadDialog: () => void
-  uploading: boolean
-  setUploading: (uploading: boolean) => void
-}
-
-const UploadDialogContext = createContext<UploadDialogContextValue | null>(null)
 
 export function UploadDocumentsProvider({ children }: PropsWithChildren) {
   const location = useLocation()
@@ -551,12 +544,12 @@ function UploadDocumentsDialog({
                             />
                           )}
                           {loading && (
-                            <div className="w-full space-y-1">
-                              <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400" role="status">
+                            <div className="col-span-full min-w-0 w-full space-y-1">
+                              <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
                                 {progress?.stage !== "ready" && progress?.stage !== "failed" && progress?.stage !== "cancelled" && (
                                   <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                                 )}
-                                <span>
+                                <span className="min-w-0 flex-1 truncate">
                                   {progress?.source_id && stoppingSourceIds.has(progress.source_id)
                                     ? <Trans>Stopping…</Trans>
                                     : progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}
@@ -565,9 +558,9 @@ function UploadDocumentsDialog({
                                   !["ready", "failed", "cancelled"].includes(progress.stage) && (
                                   <Button
                                     type="button"
-                                    variant="ghost"
+                                    variant="destructive"
                                     size="sm"
-                                    className="h-6 px-2"
+                                    className="ml-auto h-6 shrink-0 px-2"
                                     disabled={stoppingSourceIds.has(sourceId)}
                                     onClick={() => stopDocument(sourceId)}
                                   >
@@ -586,7 +579,7 @@ function UploadDocumentsDialog({
                                   aria-valuenow={percentage}
                                 >
                                   <div
-                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-primary"}`}
+                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-yellow-400"}`}
                                     style={{ width: `${percentage}%` }}
                                   />
                                 </div>

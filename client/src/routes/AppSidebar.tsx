@@ -1,4 +1,4 @@
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
 import { Route } from "@/lib/types/Route"
 import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
@@ -6,7 +6,7 @@ import { Link, NavLink, useLocation, useNavigate, useRevalidator } from "react-r
 import { AppSummary, getVisibleApps } from "@/api/apps"
 import { getChats } from "@/api/chat"
 import { Chat } from "@/lib/types/Chat"
-import { BookOpen, LayoutGrid, Settings, ShieldUser } from "lucide-react"
+import { BookOpen, LayoutGrid, LoaderCircle, Settings, ShieldUser } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import useAuth from "@/lib/hooks/useAuth"
 import { ChevronsUpDown, Fuel, Languages, Laptop, LogOut, Moon, Sun, SunMoon, User } from "lucide-react"
@@ -20,6 +20,7 @@ import { t } from "@lingui/core/macro"
 import { dynamicActivate } from "@/i18n"
 import TokenUsageDialog from "@/components/sections/TokenUsageDialog"
 import RecentChatsGroup from "./chats/RecentChatsGroup"
+import { useDocumentsUploading } from "./documents/UploadDocumentsContext"
 
 function getRouteLiks(routes: Route[]): {
   path: string,
@@ -42,10 +43,8 @@ function getRouteLiks(routes: Route[]): {
 
 function AppSidebar() {
   const { user, logout } = useAuth()
+  const documentsUploading = useDocumentsUploading()
   const { setTheme } = useTheme()
-  const visibleGroups = user?.groups.filter(
-    (group) => group.toLowerCase() !== user.email.toLowerCase(),
-  ) ?? []
 
   const revalidator = useRevalidator()
   const navigate = useNavigate()
@@ -120,10 +119,16 @@ function AppSidebar() {
               <SidebarMenu>
                 {links.get(key)?.map((route, index) => (
                   <SidebarMenuItem key={"nav" + index}>
-                    <NavLink to={route.path} className={({ isActive }) => isActive && route.path !== "ask" ? "pointer-events-none" : ""}>
+                    <NavLink to={route.path}>
                       {({ isActive }) => (
                         <SidebarMenuButton isActive={isActive}>
                           {route.sidebar.icon} <span>{route.name}</span>
+                          {route.path === "documents" && documentsUploading && (
+                            <SidebarMenuBadge className="static ml-auto h-5 w-auto shrink-0 gap-1 rounded-full bg-primary/10 px-2 text-primary">
+                              <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                              <Trans>Processing</Trans>
+                            </SidebarMenuBadge>
+                          )}
                         </SidebarMenuButton>
                       )}
                     </NavLink>
@@ -173,18 +178,6 @@ function AppSidebar() {
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">{user?.name}</span>
                     <span className="truncate text-xs">{user?.email}</span>
-                    {/* Phase 59.G — surface the user's visibility
-                        groups so a user can self-diagnose "why
-                        don't I see app X?" — the orchestrator + the
-                        apps list both filter by these. */}
-                    {visibleGroups.length > 0 && (
-                      <span
-                        className="truncate text-[10px] opacity-60"
-                        title={visibleGroups.join(", ")}
-                      >
-                        {visibleGroups.join(", ")}
-                      </span>
-                    )}
                   </div>
                   <ChevronsUpDown className="ml-auto size-4" />
                 </SidebarMenuButton>

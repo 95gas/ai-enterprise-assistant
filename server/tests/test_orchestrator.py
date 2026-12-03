@@ -2,6 +2,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 from types import SimpleNamespace
 
 import openpyxl
@@ -23,6 +24,7 @@ from src.features.rag.chat.agents.specialists import (
     MarkdownDocument,
     generate_markdown_doc,
 )
+from src.features.rag.chat.agents.synthesizer import fallback_answer
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.features.rag.chat.shared.agent_runtime.runtime import Context, StartEvent
 from src.features.rag.chat.shared.hitl.gate import HITLApprovalRequired, HITLGate
@@ -55,6 +57,21 @@ class FakeReporter:
     def error(self, progress_id, tool_name, label, message):
         """Record a failed progress event."""
         self.events.append(("error", progress_id, tool_name, label, message))
+
+
+def test_empty_fallback_logs_why_it_was_used(caplog):
+    with caplog.at_level(
+        logging.WARNING,
+        logger="ask.telemetry",
+    ):
+        answer = fallback_answer([], [])
+
+    assert (
+        answer == "I couldn't generate a complete answer this time. Please try again."
+    )
+    assert "no usable specialist summaries or source excerpts were available" in (
+        caplog.text
+    )
 
 
 def test_pydantic_ai_adapter_preserves_model_and_converts_messages():
@@ -501,3 +518,31 @@ def test_orchestrator_runs_independent_searches_concurrently(monkeypatch):
     assert started == {"web", "docs"}
     assert result.response == "Combined answer [1-2]"
     assert [source.reference_id for source in result.sources] == [1, 2]
+
+
+def test_orchestrator_answers_hello_without_fallback():
+    """Send a simple greeting through orchestration and answer synthesis."""
+    factory = AgentFactory(
+        llm=TestModel(custom_result_text="Hello!"),
+        provider="test",
+    )
+    reporter = FakeReporter()
+    deps = OrchestratorDeps(
+        agent_factory=factory,
+        web_search=None,
+        doc_search=None,
+        code_sandbox=CodeSandboxTool(),
+        vision_runner=None,
+        reporter=reporter,
+        user=None,
+        session_id=None,
+    )
+    agent = OrchestratorAgent(deps, OrchestratorInput(query="hello"))
+
+    async def plan_greeting(*_args):
+        return IntentPlan()
+
+    agent.planner.plan = plan_greeting
+    result = asyncio.run(agent.run_agent(Context(asyncio.Queue()), StartEvent()))
+
+    assert result.response == "Hello!"

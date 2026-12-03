@@ -11,10 +11,12 @@ from src.features.rag.chat.shared.agent_runtime.events import (
 )
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.features.rag.chat.shared.agent_runtime.runtime import Context
+from src.shared.logging.logger import DebugLogger
 from src.shared.models.messages import ChatMessage
 from src.shared.models.pydantic_ai_adapter import to_pydantic_ai_messages
 
 settings = SettingsManager.get_instance().get_settings()
+logger = DebugLogger(class_name="AnswerSynthesizer", main_feature="CHAT")
 
 
 def truncate_text(text: str) -> str:
@@ -69,9 +71,14 @@ def fallback_answer(
         ]
         if excerpts:
             useful.append("**Sources:**\n" + "\n\n".join(excerpts))
-    return "\n\n".join(useful) or (
-        "I couldn't generate a complete answer this time. Please try again."
-    )
+    if not useful:
+        logger.warning(
+            "Answer synthesis produced no text, and no usable specialist summaries "
+            f"or source excerpts were available; returning the generic fallback "
+            f"(summaries={len(summaries)}, sources={len(sources or [])})."
+        )
+        return "I couldn't generate a complete answer this time. Please try again."
+    return "\n\n".join(useful)
 
 
 class AnswerSynthesizer:

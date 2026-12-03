@@ -14,9 +14,10 @@ from flask import Blueprint, current_app, g, jsonify, request, send_from_directo
 from flask_socketio import emit
 
 from config.settings import SettingsManager
-from features.rag.chat.schemas.schemas import AgentProgress
-from features.rag.chat.core.service import ChatService
-from features.rag.chat.shared.hitl import (
+from src.features.rag.chat.core.service import ChatService
+from src.features.rag.chat.core.utils import normalize_chat_name
+from src.features.rag.chat.schemas.schemas import AgentProgress
+from src.features.rag.chat.shared.hitl import (
     HITLApprovalRequired,
     HITLRejectedError,
     default_hitl_gate,
@@ -79,6 +80,10 @@ _active_chat_tasks: Dict[
 ] = {}
 _active_chat_cancellations_lock = Lock()
 CHAT_CANCELLATION_WAIT_SECONDS = 10
+PLACEHOLDER_CHAT_NAMES = {
+    "new chat",
+    "conversation title generation request",
+}
 
 
 class ChatExecutionCancelled(Exception):
@@ -179,6 +184,66 @@ def create_error_response(message, status_code=500, log_exception=False):
     return jsonify({"error": {"message": message}}), status_code
 
 
+def _parse_chat_interaction_request(
+    request_data: Dict[str, Any],
+) -> ChatInteractionRequest:
+    """Parse chat input while ignoring fields retained only by older clients."""
+    data = dict(request_data or {})
+    for field_name in ("doc_search", "web_search", "workflow"):
+        data.pop(field_name, None)
+    return ChatInteractionRequest(**data)
+
+
+def _chat_title_source(request_data: Dict[str, Any], messages: Any) -> str:
+    """Prefer the current user message, then the latest user message in history."""
+    question = request_data.get("user_question")
+    if isinstance(question, str) and question.strip():
+        return question
+
+    if isinstance(messages, list):
+        for message in reversed(messages):
+            if not isinstance(message, dict) or message.get("role") != "user":
+                continue
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
+    return ""
+
+
+def _ensure_chat_title(
+    current_user: User, chat_id: str, request_data: Dict[str, Any]
+) -> None:
+    """Persist a fallback title before execution can fail before title generation."""
+    chat = g.chat_manager.get(str(current_user.email), chat_id)
+    existing_name = chat.get("name")
+    if (
+        isinstance(existing_name, str)
+        and existing_name.strip()
+        and existing_name.strip().casefold() not in PLACEHOLDER_CHAT_NAMES
+    ):
+        return
+
+    requested_name = request_data.get("chat_name")
+    if (
+        isinstance(requested_name, str)
+        and requested_name.strip()
+        and requested_name.strip().casefold() not in PLACEHOLDER_CHAT_NAMES
+    ):
+        chat_name = requested_name.strip()
+    else:
+        title_source = _chat_title_source(request_data, chat.get("messages"))
+        chat_name = normalize_chat_name(None, title_source)
+
+    g.chat_manager.save(
+        str(current_user.email),
+        chat_id,
+        {
+            "chat_name": chat_name,
+            "last_edit": datetime.now(timezone.utc).strftime(DATE_FORMAT),
+        },
+    )
+
+
 async def handle_streaming_response(
     response_generator,
     chat_id,
@@ -254,6 +319,15 @@ async def handle_streaming_response(
                 )
                 if cancel_event is not None and cancel_event.is_set():
                     raise ChatExecutionCancelled()
+                if not answer.strip():
+                    logger.warning(
+                        f"Final output guardrails returned an empty answer for chat "
+                        f"{chat_id}; using the generic fallback."
+                    )
+                    answer = (
+                        "I couldn't generate a complete answer this time. "
+                        "Please try again."
+                    )
                 final_resp["answer"] = answer
             if isinstance(final_resp, dict) and action_frames:
                 metadata = final_resp.get("metadata")
@@ -618,9 +692,8 @@ async def _handle_chat_interaction(
     """
     try:
         request_data = dict(request_data or {})
-        request_data.pop("doc_search", None)
-        request_data.pop("web_search", None)
-        req = ChatInteractionRequest(**request_data)
+        req = _parse_chat_interaction_request(request_data)
+        _ensure_chat_title(current_user, chat_id, request_data)
 
         if not req.user_question:
             return create_error_response("'user_question' is required.", 400)

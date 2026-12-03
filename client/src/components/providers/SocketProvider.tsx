@@ -4,21 +4,18 @@ import io, { Socket } from 'socket.io-client';
 const SocketContext = createContext<Socket | undefined>(undefined)
 
 function SocketProvider({ children }: PropsWithChildren) {
-  const [socket, setSocket] = useState<Socket>()
+  const [socket] = useState<Socket>(() => io({ autoConnect: false }))
 
   useEffect(() => {
     /* NOTE: could be nice to use different namespaces for chats and documents
      * but for now prepending the namespace to the message is enough
      */
-    const socketInstance = io()
-    setSocket(socketInstance)
+    const onConnect = () => {
+      console.log(socket.id)
+    }
 
-    socketInstance.on('connect', () => {
-      console.log(socketInstance.id)
-    })
-
-    socketInstance.on("connect_error", (error) => {
-      if (socketInstance.active) {
+    const onConnectError = (error: Error) => {
+      if (socket.active) {
         // temporary failure, the socket will automatically try to reconnect
         console.log(error.message)
       } else {
@@ -26,12 +23,17 @@ function SocketProvider({ children }: PropsWithChildren) {
         // in that case, `socket.connect()` must be manually called in order to reconnect
         console.log(error.message)
       }
-    })
-
-    return () => {
-      socketInstance.disconnect()
     }
-  }, [])
+
+    socket.on('connect', onConnect)
+    socket.on("connect_error", onConnectError)
+    socket.connect()
+    return () => {
+      socket.off('connect', onConnect)
+      socket.off("connect_error", onConnectError)
+      socket.disconnect()
+    }
+  }, [socket])
 
   return (
     <SocketContext.Provider value={socket}>

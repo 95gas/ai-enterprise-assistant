@@ -57,7 +57,14 @@ async function chatCompletion(
     },
   })
 
-  const valueResponse = await response.json()
+  let valueResponse: any
+  try {
+    valueResponse = await response.json()
+  } catch {
+    throw new Error(
+      `The chat server returned an invalid response (${response.status}).`,
+    )
+  }
 
   if (response.status === 202 && valueResponse.status === "approval_required") {
     if (approvalAttempts >= 3) {
@@ -114,8 +121,12 @@ async function chatCompletion(
   }
   
   if (!response.ok) {
+    const errorMessage =
+      valueResponse?.error?.message ||
+      valueResponse?.detail ||
+      `The request failed (${response.status}).`
     return {
-      answer: valueResponse.error.message,
+      answer: typeof errorMessage === "string" ? errorMessage : String(errorMessage),
       sources: [],
       metadata: {
         input_tokens: 0,

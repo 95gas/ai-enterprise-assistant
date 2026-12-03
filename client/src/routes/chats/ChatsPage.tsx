@@ -1,11 +1,14 @@
 import { Book } from "lucide-react"
 import { useState } from "react"
 import { Route } from "../../lib/types/Route"
-import { Navigate, useOutlet } from "react-router-dom"
+import { defer, Navigate, useOutlet } from "react-router-dom"
 import { Toggle } from "@/components/ui/toggle"
 import ChatRoute from "./item/ChatPage"
 import Navigation from "@/components/ui/custom/navigation"
 import { Trans } from "@lingui/react/macro"
+import { getChats } from "@/api/chat"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import ChatsTableCard from "./ChatsTableCard"
 
 function ChatsPage() {
   const [openDocuments, setOpenDocuments] = useState(false)
@@ -32,6 +35,17 @@ const ChatsRoute: Route = {
   path: "chats",
   element: <ChatsPage />,
   children: [
+    {
+      index: true,
+      element: (
+        <ScrollArea className="h-full">
+          <div className="w-full p-4 md:p-6">
+            <ChatsTableCard />
+          </div>
+        </ScrollArea>
+      ),
+      loader: async () => defer({ chats: getChats() }),
+    },
     ChatRoute
   ],
   handle: {

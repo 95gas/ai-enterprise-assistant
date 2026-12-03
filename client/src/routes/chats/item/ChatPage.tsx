@@ -78,6 +78,7 @@ function ChatPage() {
     if (!query) return []
 
     return messages.flatMap((item, index) =>
+      typeof item.content === "string" &&
       item.content.toLocaleLowerCase().includes(query) ? [index] : [],
     )
   }, [messageSearch, messages])
@@ -195,12 +196,19 @@ function ChatPage() {
       if (!res) return
       if (!controller.signal.aborted && !pageChanged.current && !stoppingRef.current) {
         notifyTokenUsageUpdated()
+        const responseAnswer = typeof res.answer === "string" ? res.answer : ""
+        if (!responseAnswer.trim()) {
+          console.warn("Chat API returned a missing or empty answer; showing fallback.")
+        }
+        const answer = responseAnswer.trim()
+          ? responseAnswer
+          : "I couldn't generate a complete answer this time. Please try again."
         const updatedMessages: Message[] = [
           ...oldMessages,
           userMessage,
           {
             role: MessageRole.Assistant,
-            content: res.answer,
+            content: answer,
             timestamp: new Date().toISOString(),
             sources: res.sources,
             metadata: {
@@ -235,7 +243,7 @@ function ChatPage() {
           }
         })
 
-        const generatedChatName = (!chatName || isPlaceholderChatName(chatName)) ? res.metadata.chat_name : undefined
+        const generatedChatName = (!chatName || isPlaceholderChatName(chatName)) ? res.metadata?.chat_name : undefined
         saveChatWithMessages(chatId, updatedMessages, generatedChatName)
         if (generatedChatName) setChatName(generatedChatName)
       }

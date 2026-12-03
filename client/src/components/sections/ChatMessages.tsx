@@ -71,8 +71,9 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
   )
 }
 
-function getGeneratedFiles(content: string, chatId: string) {
+function getGeneratedFiles(content: unknown, chatId: string) {
   const found: string[] = []
+  if (typeof content !== "string") return found
   const pattern = /\[Preview ([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:md|tex))\]\(([^)]+)\)/g
   for (const match of content.matchAll(pattern)) {
     const filename = match[1]
@@ -212,6 +213,7 @@ function AssistantMessageComponent(props: {
       )
     } else {
       const message = props.fullChat[props.messageIndex] as AssistantMessage
+      const messageContent = typeof message.content === "string" ? message.content : ""
       const hideCitations = Boolean(
         message.metadata?.hide_citations || message.sources?.some(
           (source) => source.type === "provided" || source.type === "image",
@@ -235,11 +237,11 @@ function AssistantMessageComponent(props: {
             : undefined,
         }))
       )
-      const generatedFiles = getGeneratedFiles(message.content, props.chatId)
+      const generatedFiles = getGeneratedFiles(messageContent, props.chatId)
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 hyphens-manual">
           <StyledMarkdown references={inlineCitations} hideCitations={hideCitations}>
-            {message.content}
+            {messageContent}
           </StyledMarkdown>
           {generatedFiles.map((filename) => (
             <GeneratedFilePreview
@@ -318,7 +320,7 @@ function AssistantMessageComponent(props: {
                   aria-label="Copy response"
                   title="Copy response"
                   onClick={() => {
-                    copy(msg.content)
+                    copy(typeof msg.content === "string" ? msg.content : "")
                     toast.info(t`Message copied to clipboard`)
                   }}
                 >
@@ -375,6 +377,7 @@ function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick, sear
     <>
       {messages?.map((message, index) => {
         const isSearchMatch = query.length > 0 &&
+          typeof message.content === "string" &&
           message.content.toLocaleLowerCase().includes(query)
         const className = isSearchMatch
           ? index === activeSearchIndex

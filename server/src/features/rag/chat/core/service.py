@@ -32,10 +32,12 @@ from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 from src.shared.connectors.postgres.chat import ChatRepo
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.document_processing.services.llm_service import LLMService
+from src.shared.logging.logger import DebugLogger
 from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
 from src.shared.privacy.pii_redactor import redact_document_sources
 
 settings = SettingsManager.get_instance().get_settings()
+logger = DebugLogger(class_name="ChatService", main_feature="CHAT")
 
 
 class ChatService:
@@ -208,6 +210,14 @@ class ChatService:
             ]
             answer = f"{answer.rstrip()}\n\n" + "\n".join(links)
         guarded_answer = await self.nemo_guardrails.check_output(query, answer)
+        if not guarded_answer.strip():
+            logger.warning(
+                f"Output guardrails returned an empty answer for chat {chat_id}; "
+                "using the generic fallback."
+            )
+            guarded_answer = (
+                "I couldn't generate a complete answer this time. Please try again."
+            )
         response = {
             "answer": guarded_answer,
             "sources": self.format_sources(result.sources),

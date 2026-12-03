@@ -48,8 +48,9 @@ export function waitForSocketConnection(
     signal?.addEventListener("abort", onAbort, { once: true })
     if (signal?.aborted) {
       onAbort()
-    } else if (socket.connected) {
-      onConnect()
+    } else {
+      socket.connect()
+      if (socket.connected) onConnect()
     }
   })
 }
