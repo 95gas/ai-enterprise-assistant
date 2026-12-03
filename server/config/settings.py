@@ -378,6 +378,10 @@ class LLMConfig(BaseModel):
         default="{query}",
         description="User prompt template for this LLM configuration.",
     )
+    examples: str = Field(
+        default="",
+        description="Optional few-shot examples appended to the system prompt.",
+    )
 
     @model_validator(mode="after")
     def validate_reasoning_options(self) -> "LLMConfig":
@@ -499,6 +503,18 @@ class Settings(BaseSettings):
     CHAT_HISTORY_BUFFER_SIZE: int = 8192
     WEB_SEARCH_TOP_PAGES: int = Field(default=3, ge=1, le=10)
     SEARXNG_URL: str = "http://localhost:8088"
+    # New strict routing contract: the router only returns self-contained tasks and
+    # can only select the specialists that are available for the current turn.
+    STRICT_ROUTER_ENABLED: bool = True
+    # Skip the intermediate evidence-summary LLM call when the retrieved text is
+    # small enough for the answer synthesizer to consume directly.
+    SEARCH_SUMMARY_MAX_CHARS: int = 12000
+    # Optional retrieval reranking. Empty mode disables it. Supported modes are
+    # the ones accepted by Reranker.run (semantic_rerank, rankgpt, google, cohere,
+    # sentence_transformer).
+    RERANKER_MODE: str = ""
+    RERANKER_TOP_N: int = 10
+    RERANKER_MIN_SCORE_RATIO: float = Field(default=0.5, ge=0.0, le=1.0)
     CHAT_ATTACHMENT_MAX_FILES: int = Field(default=5, ge=1, le=10)
     CHAT_ATTACHMENT_MAX_FILE_BYTES: int = Field(default=10_000_000, ge=1)
     CHAT_ATTACHMENT_MAX_TOTAL_BYTES: int = Field(default=20_000_000, ge=1)

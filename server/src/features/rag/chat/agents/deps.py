@@ -36,6 +36,7 @@ class OrchestratorInput:
     attachments: list[ChatAttachment] = field(default_factory=list)
     workspace_files: dict[str, str] = field(default_factory=dict)
     provided_sources: list[Source] = field(default_factory=list)
+    document_catalog: list[str] = field(default_factory=list)
     generate_title: bool = False
     title_source: str | None = None
     approval_id: str | None = None

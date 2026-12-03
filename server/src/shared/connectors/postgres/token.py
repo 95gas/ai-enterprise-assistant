@@ -218,12 +218,16 @@ class TokenRepo:
 
         models = []
         for (model_name, provider), config in configured_models.items():
+            model_limit = limits[model_name][provider]
             models.append(
                 {
-                    **limits[model_name][provider],
+                    **model_limit,
                     **usage.get(model_name, {}).get(provider, {}),
                     "model": model_name,
                     "provider": provider,
+                    "resetting_datetime": self._resetting_datetime_for_api(
+                        model_limit["resetting_datetime"]
+                    ),
                     "context_window": config["context_window"],
                 }
             )
@@ -239,6 +243,12 @@ class TokenRepo:
             ),
             "models": models,
         }
+
+    @staticmethod
+    def _resetting_datetime_for_api(value: str) -> str:
+        """Serialize the stored local reset boundary with an explicit UTC zone."""
+        local_datetime = datetime.strptime(value, DATE_FORMAT)
+        return local_datetime.astimezone(timezone.utc).isoformat()
 
     def create_user_limits_info_per_model(
         self, user_email: str, model_data: Dict
@@ -297,18 +307,53 @@ class TokenRepo:
         else:
             limits_to_check = model_limits.values()
         for limit in limits_to_check:
-            if (
-                datetime.strptime(limit["resetting_datetime"], DATE_FORMAT)
-                <= datetime.now()
-            ):
-                self.update_resetting_datetime(limit)
+            reset_datetime = datetime.strptime(
+                limit["resetting_datetime"], DATE_FORMAT
+            )
+            now = datetime.now()
 
-    def update_resetting_datetime(self, model_data):
+            # A reset boundary can be stale in either direction. Advancing only
+            # boundaries that are already past leaves a future boundary more
+            # than one period away untouched; its calculated window then starts
+            # in the future and hides usage recorded now. Normalize so the
+            # current time is always inside [reset - period, reset).
+            normalized_reset = reset_datetime
+            while normalized_reset <= now:
+                normalized_reset = datetime.strptime(
+                    self.compute_date(
+                        limit["limit_reset_period"], normalized_reset, "add"
+                    ),
+                    DATE_FORMAT,
+                )
+            while datetime.strptime(
+                self.compute_date(
+                    limit["limit_reset_period"], normalized_reset, "sub"
+                ),
+                DATE_FORMAT,
+            ) > now:
+                normalized_reset = datetime.strptime(
+                    self.compute_date(
+                        limit["limit_reset_period"], normalized_reset, "sub"
+                    ),
+                    DATE_FORMAT,
+                )
+
+            if normalized_reset != reset_datetime:
+                self.update_resetting_datetime(limit, normalized_reset)
+
+    def update_resetting_datetime(
+        self, model_data, reset_datetime: Optional[datetime] = None
+    ):
         """Update resetting datetime."""
-        current_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        reset_date = self.compute_date(
-            model_data["limit_reset_period"], current_date, "add"
-        )
+        if reset_datetime is None:
+            current_date = datetime.now().replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+            reset_date = self.compute_date(
+                model_data["limit_reset_period"], current_date, "add"
+            )
+        else:
+            reset_date = reset_datetime.strftime(DATE_FORMAT)
         with self.db_manager.session() as session:
             record = session.get(ModelLimitRecord, model_data["id"])
             if record is None:

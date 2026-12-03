@@ -1,7 +1,9 @@
+import json
+from collections.abc import AsyncGenerator
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.features.authentication.client import require_user
 from src.features.authentication.opa import default_opa_enforcer
@@ -181,6 +183,55 @@ async def save_message_feedback(
     )
 
 
+async def _build_chat_generator(
+    chat_id: str,
+    body: ChatInvokeRequest,
+    user,
+    main_agent,
+    pii_redactor,
+    nemo_guardrails,
+):
+    """Authorize the turn and build the shared chat event generator."""
+    if not body.user_question:
+        raise HTTPException(status_code=400, detail="'user_question' is required.")
+
+    main_agent.user = user.email
+    db_manager = main_agent.get_postgres_connection()
+    user_repo = UserRepo(db_manager=db_manager)
+    token_manager = TokenRepo(db_manager=db_manager)
+
+    model_config = settings.llm_synthesis
+    provider = model_config.provider
+    if not provider:
+        raise ValueError("The configured chat model must specify a provider.")
+    _validate_user_access(user, user_repo, token_manager)
+
+    doc_search_allowed = (
+        await default_opa_enforcer.check_permission(user, "tool:doc_search")
+    ).allowed
+    web_search_allowed = (
+        await default_opa_enforcer.check_permission(user, "tool:web_search")
+    ).allowed
+
+    model_manager = ModelManager()
+    model_manager.config_log(user.email)
+    llm = model_manager.get_model_from_config(model_config)
+    vision_llm = model_manager.get_agent_vision_model()
+
+    chat_service = ChatService(main_agent, pii_redactor, nemo_guardrails)
+    return chat_service.invoke(
+        chat_id=chat_id,
+        user=user,
+        request=body,
+        llm=llm,
+        vision_llm=vision_llm,
+        provider=provider,
+        doc_search_allowed=doc_search_allowed,
+        web_search_allowed=web_search_allowed,
+        internal_knowledge=body.internal_knowledge,
+    )
+
+
 @router.post("/general/v0/chats/{chat_id}/invoke")
 async def invoke_chat(
     chat_id: str,
@@ -192,42 +243,8 @@ async def invoke_chat(
 ):
     """Invoke the LLM agent pipeline and return the final response."""
     try:
-        if not body.user_question:
-            raise HTTPException(status_code=400, detail="'user_question' is required.")
-
-        main_agent.user = user.email
-        db_manager = main_agent.get_postgres_connection()
-        user_repo = UserRepo(db_manager=db_manager)
-        token_manager = TokenRepo(db_manager=db_manager)
-
-        model_config = settings.llm_synthesis
-        provider = model_config.provider
-        if not provider:
-            raise ValueError("The configured chat model must specify a provider.")
-        _validate_user_access(user, user_repo, token_manager)
-
-        doc_search_allowed = (
-            await default_opa_enforcer.check_permission(user, "tool:doc_search")
-        ).allowed
-        web_search_allowed = (
-            await default_opa_enforcer.check_permission(user, "tool:web_search")
-        ).allowed
-
-        model_manager = ModelManager()
-        model_manager.config_log(user.email)
-        llm = model_manager.get_model_from_config(model_config)
-        vision_llm = model_manager.get_agent_vision_model()
-
-        chat_service = ChatService(main_agent, pii_redactor, nemo_guardrails)
-        response_generator = chat_service.invoke(
-            chat_id=chat_id,
-            user=user,
-            request=body,
-            llm=llm,
-            vision_llm=vision_llm,
-            provider=provider,
-            doc_search_allowed=doc_search_allowed,
-            web_search_allowed=web_search_allowed,
+        response_generator = await _build_chat_generator(
+            chat_id, body, user, main_agent, pii_redactor, nemo_guardrails
         )
         final_response = None
         action_frames = []
@@ -290,6 +307,65 @@ async def invoke_chat(
     except Exception as e:
         logger.error(f"Chat invocation error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error.")
+
+
+@router.post("/general/v0/chats/{chat_id}/invoke/stream")
+async def invoke_chat_stream(
+    chat_id: str,
+    body: ChatInvokeRequest,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+    pii_redactor=Depends(get_pii_redactor),
+    nemo_guardrails=Depends(get_nemo_guardrails),
+):
+    """Stream progress frames, answer chunks and the final response as SSE."""
+
+    async def events() -> AsyncGenerator[bytes, None]:
+        def frame(event: str, payload: object) -> bytes:
+            return (
+                f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            ).encode()
+
+        try:
+            generator = await _build_chat_generator(
+                chat_id, body, user, main_agent, pii_redactor, nemo_guardrails
+            )
+            async for item in generator:
+                if isinstance(item, str):
+                    checked = await nemo_guardrails.check_output(
+                        body.user_question, item
+                    )
+                    if checked.strip():
+                        yield frame("answer", {"text": checked})
+                    continue
+                final_resp, _ = item
+                if isinstance(final_resp, AgentProgress):
+                    yield frame("progress", final_resp.model_dump())
+                    continue
+                if hasattr(final_resp, "model_dump"):
+                    final_resp = final_resp.model_dump()
+                yield frame("result", final_resp)
+        except GuardrailViolation:
+            yield frame("error", {"message": "Blocked by content safety policy."})
+        except HITLApprovalRequired as exc:
+            yield frame(
+                "approval_required",
+                {
+                    "approval_id": exc.approval_id,
+                    "tool_name": exc.request.tool_name,
+                    "arguments": exc.request.arguments,
+                    "message": str(exc),
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - stream an error frame to the client
+            logger.error(f"Streaming chat invocation failed: {exc}", exc_info=True)
+            yield frame("error", {"message": str(exc)})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def _validate_user_access(current_user, user_repo: UserRepo, token_manager: TokenRepo):

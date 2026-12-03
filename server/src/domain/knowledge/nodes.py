@@ -104,3 +104,27 @@ class SimilarityPostprocessor:
             for node in nodes
             if node.score is None or node.score >= self.similarity_cutoff
         ]
+
+
+class RelativeScorePostprocessor:
+    """Keep the strongest candidates relative to the best hit of this query."""
+
+    def __init__(self, min_ratio: float = 0.5, max_nodes: int = 20) -> None:
+        """Configure the minimum score ratio and maximum number of nodes."""
+        self.min_ratio = min_ratio
+        self.max_nodes = max_nodes
+
+    def postprocess_nodes(self, nodes, query_bundle=None):
+        """Filter fused/reranked scores without assuming an absolute scale."""
+        del query_bundle
+        scored = [node for node in nodes if node.score is not None]
+        if not scored:
+            return list(nodes)[: self.max_nodes]
+        top_score = max(float(node.score) for node in scored)
+        threshold = top_score * self.min_ratio
+        kept = [
+            node
+            for node in nodes
+            if node.score is None or float(node.score) >= threshold
+        ]
+        return kept[: self.max_nodes]

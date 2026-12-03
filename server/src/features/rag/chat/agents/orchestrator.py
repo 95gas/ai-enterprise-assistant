@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 
 from pydantic_ai import Agent
 
@@ -10,7 +11,7 @@ from src.features.rag.chat.agents.deps import (
     OrchestratorDeps,
     OrchestratorInput,
 )
-from src.features.rag.chat.agents.planner import IntentPlanner, SubTask
+from src.features.rag.chat.agents.planner import IntentPlan, IntentPlanner, SubTask
 from src.features.rag.chat.agents.specialists import (
     generate_markdown_doc,
     read_attachments,
@@ -22,6 +23,7 @@ from src.features.rag.chat.agents.synthesizer import (
     cited_sources,
     fallback_answer,
 )
+from src.features.rag.chat.core.utils import normalize_chat_name
 from src.features.rag.chat.shared.agent_runtime.runtime import (
     AgentRuntime,
     Context,
@@ -29,10 +31,11 @@ from src.features.rag.chat.shared.agent_runtime.runtime import (
     StopEvent,
 )
 from src.shared.models.pydantic_ai_adapter import get_model_name
-from src.features.rag.chat.core.utils import normalize_chat_name
 
 settings = SettingsManager.get_instance().get_settings()
 logger = logging.getLogger(__name__)
+
+_SEARCH_ACTIONS = {"web_search", "document_search"}
 
 
 class OrchestratorResponse(StopEvent):
@@ -67,71 +70,100 @@ class OrchestratorAgent(AgentRuntime):
         initial_progress = self.deps.reporter.start(
             "reasoning", "Reasoning", "Understanding your request"
         )
-        title_task = self._generate_title() if request.generate_title else None
-        if title_task is not None:
-            chat_name, plan = await asyncio.gather(
-                title_task, self.planner.plan(request.query, request, self.deps)
+
+        if self.planner.is_small_talk(request.query, request):
+            # Deterministic fast path: greetings need no routing model call.
+            logger.info("Using small-talk routing fast path.")
+            plan = IntentPlan()
+            chat_name = (
+                await self._generate_title() if request.generate_title else None
+            )
+            routing_detail = (
+                "fast-path=small_talk; selected=none; "
+                "why=greeting or small talk needs no specialist"
             )
         else:
-            chat_name = None
-            plan = await self.planner.plan(request.query, request, self.deps)
+            title_task = self._generate_title() if request.generate_title else None
+            if title_task is not None:
+                chat_name, plan = await asyncio.gather(
+                    title_task, self.planner.plan(request.query, request, self.deps)
+                )
+            else:
+                chat_name = None
+                plan = await self.planner.plan(request.query, request, self.deps)
+            available = self.planner.available_actions(request.query, request, self.deps)
+            routing_detail = (
+                f"available={','.join(available)}; "
+                f"selected={','.join(plan.actions) or 'none'}"
+            )
+            # The planner emits one short clause per selected specialist
+            # explaining *why* it was picked. Surface it in the reasoning
+            # frame's `detail` so the persisted "Response details" panel can
+            # show both the tool selected and the reason for selecting it.
+            reasons = "; ".join(
+                f"{task.action}: {task.reason}"
+                for task in plan.tasks
+                if task.reason
+            )
+            if reasons:
+                routing_detail += f"; why={reasons}"
+
         self.deps.reporter.complete(
             initial_progress,
             "reasoning",
             "Reasoning",
             "Request planning complete",
+            detail=routing_detail,
         )
 
-        fallback_query = plan.search_query.strip() or self.planner.contextualize_query(
-            request.query, request.history
-        )
-        tasks = list(plan.tasks)
-        if not tasks:
-            tasks = [
-                SubTask(action=action, sub_query=fallback_query)
-                for action in plan.actions
-            ]
-        else:
-            current = {task.action for task in tasks}
-            tasks.extend(
-                SubTask(action=action, sub_query=fallback_query)
-                for action in plan.actions
-                if action not in current
-            )
+        fallback_query = request.query.strip()
+        tasks: list[SubTask] = list(plan.tasks)
         actions = {task.action for task in tasks}
+
         summaries: list[tuple[str, str]] = []
-        independent = []
+        pending: list[tuple[str, str, object]] = []
         read_tasks = [task for task in tasks if task.action == "read_files"]
         code_tasks = [task for task in tasks if task.action == "code"]
 
         for task in tasks:
             query = task.sub_query.strip() or fallback_query
             if task.action == "web_search" and self.deps.web_search is not None:
-                independent.append(
-                    self._search_and_summarize(
-                        "Web research",
+                pending.append(
+                    (
+                        "web_search",
                         query,
-                        self.deps.web_search.search,
-                        settings.llm_searchweb,
+                        self._search_and_summarize(
+                            "Web research",
+                            query,
+                            self.deps.web_search.search,
+                            settings.llm_searchweb,
+                        ),
                     )
                 )
             elif task.action == "document_search" and self.deps.doc_search is not None:
-                independent.append(
-                    self._search_and_summarize(
-                        "Document search",
+                pending.append(
+                    (
+                        "document_search",
                         query,
-                        self.deps.doc_search.search,
-                        settings.llm_searchdocs,
+                        self._search_and_summarize(
+                            "Document search",
+                            query,
+                            self.deps.doc_search.search,
+                            settings.llm_searchdocs,
+                        ),
                     )
                 )
             elif task.action == "read_files" and request.attachments:
-                independent.append(self._read_attachments_isolated(query, state))
+                pending.append(
+                    ("read_files", query, self._read_attachments_isolated(query, state))
+                )
             elif task.action == "code" and not read_tasks:
-                independent.append(self._run_code(query, state, summaries))
+                pending.append(("code", query, self._run_code(query, state, summaries)))
 
+        independent = [coroutine for _, _, coroutine in pending]
         results = await asyncio.gather(*independent, return_exceptions=True)
         errors: list[BaseException] = []
-        for result in results:
+        for _entry, result in zip(pending, results):
             if isinstance(result, BaseException):
                 logger.warning("Independent agent task failed: %s", result)
                 errors.append(result)
@@ -143,6 +175,8 @@ class OrchestratorAgent(AgentRuntime):
                 summaries.append((name, summary))
         if errors and not summaries and len(errors) == len(independent):
             raise errors[0]
+
+        await self._retry_empty_search(pending, results, state, summaries)
 
         if code_tasks and read_tasks:
             context_text = self._specialist_context(summaries, state.sources)
@@ -181,6 +215,97 @@ class OrchestratorAgent(AgentRuntime):
             chat_name=chat_name,
         )
 
+    @staticmethod
+    def _has_usable_evidence(summary: str, sources: list[Source]) -> bool:
+        """Return whether a search produced usable evidence for synthesis."""
+        if not sources or not summary.strip():
+            return False
+        lowered = summary.casefold()
+        return not any(
+            marker in lowered
+            for marker in ("no relevant evidence", "no useful results", "no search results")
+        )
+
+    @staticmethod
+    def _retry_query(query: str) -> str:
+        """Broaden a failed query by dropping trailing entity hints and filler."""
+        cleaned = re.sub(r"\s*\([^)]*\)\s*$", "", query.strip())
+        words = cleaned.split()
+        return " ".join(words[:10]) or cleaned
+
+    async def _retry_empty_search(
+        self,
+        pending: list[tuple[str, str, object]],
+        results: list[object],
+        state: ExecutionState,
+        summaries: list[tuple[str, str]],
+    ) -> None:
+        """Run at most one bounded recovery pass for an unproductive search."""
+        failed_action = None
+        failed_query = ""
+        for (action, query, _), result in zip(pending, results):
+            if action not in _SEARCH_ACTIONS or isinstance(result, BaseException):
+                continue
+            _, summary, sources = result
+            if not self._has_usable_evidence(summary, sources):
+                failed_action = action
+                failed_query = query
+                break
+        if failed_action is None:
+            return
+
+        used = {action for action, _, _ in pending}
+        alternative = (
+            "web_search" if failed_action == "document_search" else "document_search"
+        )
+        alternative_enabled = (
+            self.deps.web_search is not None
+            if alternative == "web_search"
+            else self.deps.doc_search is not None
+        )
+        if alternative in used or not alternative_enabled:
+            alternative = failed_action
+        search = (
+            self.deps.web_search
+            if alternative == "web_search"
+            else self.deps.doc_search
+        )
+        if search is None:
+            return
+        config = settings.llm_searchweb if alternative == "web_search" else settings.llm_searchdocs
+        name = "Web research" if alternative == "web_search" else "Document search"
+        retry_query = self._retry_query(failed_query or self.request.query)
+        progress_id = self.deps.reporter.start(
+            "search_retry",
+            "Retrying search",
+            f"Trying {name.lower()} with a refined query",
+            detail=f"{failed_action} produced no usable evidence",
+        )
+        try:
+            _, summary, sources = await self._search_and_summarize(
+                name, retry_query, search.search, config
+            )
+            if sources:
+                state.add_sources(sources)
+            if summary:
+                summaries.append((name, summary))
+            self.deps.reporter.complete(
+                progress_id,
+                "search_retry",
+                "Retrying search",
+                f"{name} finished",
+                detail=f"action={alternative}; sources={len(sources)}",
+            )
+        except Exception as exc:  # noqa: BLE001 - a failed retry must not end the turn
+            logger.warning("Bounded search retry failed: %s", exc)
+            self.deps.reporter.error(
+                progress_id,
+                "search_retry",
+                "Retrying search",
+                "Search retry failed",
+                detail=str(exc)[:300],
+            )
+
     async def _search_and_summarize(
         self, name, query, search, llm_config
     ) -> tuple[str, str, list[Source]]:
@@ -188,6 +313,16 @@ class OrchestratorAgent(AgentRuntime):
         sources = await search(query, self.deps.reporter)
         local_state = ExecutionState()
         local_state.add_sources(sources)
+        evidence_size = sum(len(source.text or "") for source in local_state.sources)
+        if evidence_size <= settings.SEARCH_SUMMARY_MAX_CHARS:
+            # Small result sets are passed to synthesis verbatim; the extra LLM
+            # summarization hop would only add latency and risk dropping details.
+            lines = [
+                f"[{source.reference_id}] {source.filename}: "
+                f"{(source.text or '').strip().replace(chr(10), ' ')[:600]}"
+                for source in local_state.sources
+            ]
+            return name, "\n".join(lines), local_state.sources
         return (
             name,
             await summarize_sources(

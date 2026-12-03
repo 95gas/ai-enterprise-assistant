@@ -27,14 +27,18 @@
 | `[DONE]` | **Make user able to switch among chats while waiting for response** |  |
 | `[DONE]` | **Fixed chat name generation in case of errors** |  |
 | `[DONE]` | **Study better the code (conversation) and improve it. I think the retry is already built it Agent** |  |
+| `[ ]` | **Activate opa with container and delete the hardcoded local simluation** |  |
+| `[ ]` | **Add config for choosing btw react and planner-execute** |  |
+| `[ ]` | **Check grafana if it is working** |  |
 | `[ ]` | **Apply the new ui** |  |
 | `[ ]` | **Integrate email connectors** |  |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
 | `[ ]` | **add generation images (if enabled) and add to the obserbabiliy. Make enable/disable in a file for cost management** |  |
-| `[ ]` | **add the chance to allow the use of internet or the docs** |  |
+| `[ ]` | **add the chance to allow the use of internet or the docs through the interface** |  |
 | `[ ]` | **add graphrag** |  |
 | `[ ]` | **add an automatic way to create tools on the fly and store them** |  |
 | `[ ]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
+| `[ ]` | **Implement react instead of plan-execute** |  |
 
 
 

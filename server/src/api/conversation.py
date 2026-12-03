@@ -52,7 +52,7 @@ class ChatInteractionRequest:
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"]
     user_question: str
-    internal_knowledge: bool
+    internal_knowledge: bool = True
     # Accepted for compatibility with older clients; backend configuration wins.
     provider: Optional[
         Literal["azure", "openai", "openrouter", "google", "huggingface"]
@@ -257,6 +257,7 @@ async def handle_streaming_response(
     """Guard the completed response before emitting any generated text."""
     action_frames = []
     streamed_prefix = ""
+    last_checked_length = 0
     iterator = response_generator.__aiter__()
     while True:
         try:
@@ -268,6 +269,12 @@ async def handle_streaming_response(
         if isinstance(response, str):
             if response == streamed_prefix:
                 continue
+            # Checking every token serializes an extra guardrail model call per
+            # chunk. Check on sentence/character cadence instead and always check
+            # the complete answer at the end.
+            sentence_boundary = response.rstrip().endswith((".", "!", "?", "\n"))
+            if len(response) - last_checked_length < 200 and not sentence_boundary:
+                continue
             try:
                 moderated_prefix = await guardrails.check_output(user_input, response)
             except GuardrailViolation:
@@ -275,6 +282,7 @@ async def handle_streaming_response(
             if cancel_event is not None and cancel_event.is_set():
                 raise ChatExecutionCancelled()
             streamed_prefix = response
+            last_checked_length = len(response)
             if socket_id:
                 emit(
                     f"chat-{chat_id}",
@@ -293,7 +301,7 @@ async def handle_streaming_response(
                     "tool_name": final_resp.tool_name,
                     "label": final_resp.label,
                     "message": final_resp.message,
-                    "detail": None,
+                    "detail": final_resp.detail,
                     "language": final_resp.language,
                     "ts": datetime.now(timezone.utc).isoformat(),
                     "tokens_in": None,
@@ -347,6 +355,8 @@ async def handle_streaming_response(
                 )
             answer = final_resp.get("answer") if isinstance(final_resp, dict) else None
             if socket_id and isinstance(answer, str):
+                if not check_final_output and answer != streamed_prefix:
+                    answer = await guardrails.check_output(user_input, answer)
                 emit(f"chat-{chat_id}", answer, namespace="/", to=socket_id)
             logger.success(f"Request for chat {chat_id} completed successfully.")
             return response_encoder.encode(final_resp), status_code
@@ -739,6 +749,7 @@ async def _handle_chat_interaction(
             provider=provider,
             doc_search_allowed=doc_search_allowed,
             web_search_allowed=web_search_allowed,
+            internal_knowledge=req.internal_knowledge,
         )
         return await handle_streaming_response(
             response_generator,

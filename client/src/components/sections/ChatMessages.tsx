@@ -5,7 +5,7 @@ import { MutableRefObject, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Clock3, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
+import { Brain, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
@@ -23,19 +23,43 @@ function MessageTimestamp({ timestamp }: { timestamp?: string }) {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return null
 
-  const formatted = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
+  const now = new Date()
+  const isSameLocalDate = (first: Date, second: Date) =>
+    first.getFullYear() === second.getFullYear() &&
+    first.getMonth() === second.getMonth() &&
+    first.getDate() === second.getDate()
+  const time = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date)
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+
+  let label = time
+  if (isSameLocalDate(date, yesterday)) {
+    label = `${t`Yesterday`} · ${time}`
+  } else if (!isSameLocalDate(date, now)) {
+    const dateLabel = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" as const } : {}),
+    }).format(date)
+    label = `${dateLabel} · ${time}`
+  }
+
+  const fullDateTime = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "full",
     timeStyle: "short",
   }).format(date)
 
   return (
     <time
       dateTime={timestamp}
-      title={formatted}
-      aria-label={t`Message sent ${formatted}`}
-      className="inline-flex h-8 w-8 cursor-help items-center justify-center"
+      title={fullDateTime}
+      aria-label={t`Message sent ${fullDateTime}`}
+      className="whitespace-nowrap text-xs leading-5 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100"
     >
-      <Clock3 className="h-4 w-4" aria-hidden />
+      {label}
     </time>
   )
 }
@@ -50,15 +74,17 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
         >
           {message.content}
         </Card>
-        <div className="flex w-full items-center justify-end text-sm text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+        <div className="flex w-full items-center justify-end gap-1">
           <MessageTimestamp timestamp={message.timestamp} />
-          <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
-            copy(message.content)
-            toast.info(t`Message copied to clipboard`)
-          }}>
-            <Copy className="w-4 h-4" aria-hidden />
-            <span className="sr-only"><Trans>Copy</Trans></span>
-          </Button>
+          <div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+            <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
+              copy(message.content)
+              toast.info(t`Message copied to clipboard`)
+            }}>
+              <Copy className="w-4 h-4" aria-hidden />
+              <span className="sr-only"><Trans>Copy</Trans></span>
+            </Button>
+          </div>
         </div>
       </div>
       <Avatar className="bg-background">
@@ -273,60 +299,62 @@ function AssistantMessageComponent(props: {
             const msg = props.fullChat[props.messageIndex] as AssistantMessage
             const actions = msg.metadata?.actions ?? []
             return (
-              <div className="mt-1 flex items-center justify-start gap-1 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
-                {actions.length > 0 && (
-                  <PersistentTraceBlock
-                    frames={actions}
-                    tokensIn={msg.metadata?.input_tokens ?? 0}
-                    tokensOut={msg.metadata?.output_tokens ?? 0}
-                  />
-                )}
-                {props.messageIndex > 0 &&
-                  props.fullChat[props.messageIndex - 1]?.role === "user" && (
-                    <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className={`h-8 w-8 ${props.messageRating === 1 ? "bg-accent text-primary" : ""}`}
-                        aria-label={t`Good response`}
-                        title={t`Good response`}
-                        aria-pressed={props.messageRating === 1}
-                        disabled={props.feedbackPending}
-                        onClick={() => props.onFeedback?.(1)}
-                      >
-                        <ThumbsUp className="size-4" aria-hidden />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className={`h-8 w-8 ${props.messageRating === -1 ? "bg-accent text-primary" : ""}`}
-                        aria-label={t`Poor response`}
-                        title={t`Poor response`}
-                        aria-pressed={props.messageRating === -1}
-                        disabled={props.feedbackPending}
-                        onClick={() => props.onFeedback?.(-1)}
-                      >
-                        <ThumbsDown className="size-4" aria-hidden />
-                      </Button>
-                    </>
-                  )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label="Copy response"
-                  title="Copy response"
-                  onClick={() => {
-                    copy(typeof msg.content === "string" ? msg.content : "")
-                    toast.info(t`Message copied to clipboard`)
-                  }}
-                >
-                  <Copy className="size-4" aria-hidden />
-                </Button>
+              <div className="mt-1 flex items-center justify-start gap-2">
                 <MessageTimestamp timestamp={msg.timestamp} />
+                <div className="flex items-center gap-1 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+                  {actions.length > 0 && (
+                    <PersistentTraceBlock
+                      frames={actions}
+                      tokensIn={msg.metadata?.input_tokens ?? 0}
+                      tokensOut={msg.metadata?.output_tokens ?? 0}
+                    />
+                  )}
+                  {props.messageIndex > 0 &&
+                    props.fullChat[props.messageIndex - 1]?.role === "user" && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className={`h-8 w-8 ${props.messageRating === 1 ? "bg-accent text-primary" : ""}`}
+                          aria-label={t`Good response`}
+                          title={t`Good response`}
+                          aria-pressed={props.messageRating === 1}
+                          disabled={props.feedbackPending}
+                          onClick={() => props.onFeedback?.(1)}
+                        >
+                          <ThumbsUp className="size-4" aria-hidden />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className={`h-8 w-8 ${props.messageRating === -1 ? "bg-accent text-primary" : ""}`}
+                          aria-label={t`Poor response`}
+                          title={t`Poor response`}
+                          aria-pressed={props.messageRating === -1}
+                          disabled={props.feedbackPending}
+                          onClick={() => props.onFeedback?.(-1)}
+                        >
+                          <ThumbsDown className="size-4" aria-hidden />
+                        </Button>
+                      </>
+                    )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    aria-label="Copy response"
+                    title="Copy response"
+                    onClick={() => {
+                      copy(typeof msg.content === "string" ? msg.content : "")
+                      toast.info(t`Message copied to clipboard`)
+                    }}
+                  >
+                    <Copy className="size-4" aria-hidden />
+                  </Button>
+                </div>
               </div>
             )
           })()}

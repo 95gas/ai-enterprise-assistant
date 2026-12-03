@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
@@ -10,6 +12,7 @@ from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
 from src.shared.connectors.postgres.models import (
     AnonymousMessageFeedbackRecord,
     Base,
+    ModelLimitRecord,
 )
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.connectors.postgres.user import UserRepo
@@ -129,6 +132,45 @@ def test_token_usage_and_model_limits_are_persisted(db_manager):
     assert limits["model-a"]["openai"]["tokens_limit"] == 100
     assert usage["model-a"]["openai"]["tot_tokens"] == 8
     assert usage["model-a"]["openai"]["tot_tokens_timeframe"] == 8
+
+
+def test_token_usage_window_normalizes_a_reset_boundary_too_far_in_future(db_manager):
+    """Keep the active usage window anchored around now for stale future resets."""
+    repository = TokenRepo(db_manager)
+    repository.save("person@example.com", 3, 5, "model-a", "openai", "CHAT")
+    models = [{"provider": "openai", "model_name": "model-a"}]
+    limits = repository.get_limits_info_per_model("person@example.com", models)
+    limit = limits["model-a"]["openai"]
+
+    # Simulate a reset boundary more than one daily period ahead. Its computed
+    # window would otherwise start in the future and hide the just-saved row.
+    future_reset = datetime.now() + timedelta(days=1, hours=1)
+    future_reset_text = future_reset.strftime(settings.DATE_FORMAT)
+    with db_manager.session() as session:
+        record = session.get(ModelLimitRecord, limit["id"])
+        record.resetting_datetime = future_reset_text
+    limit["resetting_datetime"] = future_reset_text
+
+    repository.check_and_update_resetting_datetime("model-a", limits, "openai")
+    usage = repository.get_overall_tokens_usage_per_model("person@example.com", limits)
+
+    normalized_reset = datetime.strptime(
+        limit["resetting_datetime"], settings.DATE_FORMAT
+    )
+    now = datetime.now()
+    assert now < normalized_reset <= now + timedelta(days=1)
+    assert usage["model-a"]["openai"]["tot_tokens_timeframe"] == 8
+
+
+def test_reset_datetime_api_serialization_includes_utc_offset():
+    """Make reset times unambiguous when the browser parses the API response."""
+    local_value = "2026/12/04 22:19:00"
+    parsed_value = datetime.strptime(local_value, settings.DATE_FORMAT)
+
+    result = TokenRepo._resetting_datetime_for_api(local_value)
+
+    assert result == parsed_value.astimezone(timezone.utc).isoformat()
+    assert result.endswith("+00:00")
 
 
 def test_message_feedback_is_persisted_without_user_or_chat_identifiers(db_manager):

@@ -12,6 +12,7 @@ const useAuth = () => {
   // TODO: move theese requests in the dedicated api folder
   return {
     user: context.auth,
+    refresh: context.refresh,
     login: async (email: string, password: string) => {
       const res = await fetch('/api/login', {
         method: "POST",

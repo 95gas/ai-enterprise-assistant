@@ -14,6 +14,21 @@ The upload UI can stop an individual queued or active document through `POST /ge
 
 `md_ingestor` stages all pages' chunks and embeddings in memory and writes them to the vector store once per document, rather than indexing page-by-page. If cancellation races with the final write, the ingestor removes that document's S3 Markdown and vector-store data. Temporary Markdown and upload provenance are also cleaned up. A cleanup failure is reported as a processing failure rather than a successful stop. Staging a whole document before indexing increases memory use for large documents.
 
+### Duplicate detection on upload
+
+`POST /general/v0/docs/process` (`server/src/features/rag/knowledge/api/routes/ingestion.py`) checks each file for duplicates before it is written to the temporary directory or queued for Temporal. The check is `Neo4jDBManager.check_duplicate_doc(s3_bucket, s3_path, filename)` (`server/src/shared/connectors/neo4j/manager.py`), which counts `Chunk` nodes matching all three values exactly. A match skips the file with `"File already stored."`; skipped files are returned in `result["skipped"]`, and if every file is skipped the endpoint returns HTTP 400. The upload UI also ignores a dropped file whose name is already in the current selection, and the legacy Flask route (`server/src/api/ingest.py`) additionally rejects a filename repeated within the same request (`"File duplicated."`).
+
+Filenames are normalised with `sanitize_name` before the check: any character outside `a-zA-Z0-9-` in the base name becomes `_`, so `Report v1.pdf` and `Report_v1.pdf` count as the same document.
+
+**Known limitations**
+
+- **Private and common copies are not detected as duplicates.** Private uploads are stored as `s3_bucket="users"`, `s3_path="Private"`, and common uploads as `s3_bucket="shared"`, `s3_path="Common"` (or the chosen path). Because the check matches the exact `(s3_bucket, s3_path, filename)` triple, the same file can be stored once as private and once as common.
+- **Private documents are not scoped per user in the check.** The query does not filter by owner, and every private upload uses `s3_path="Private"`. A private document with the same filename uploaded by another user is therefore likely to be rejected as already stored. This follows from the query and has not been verified by a test.
+- **No content-based detection.** Only names and locations are compared, so a renamed copy of the same file is stored again.
+- **No atomic guarantee.** The check runs at the start of the request, while chunks are written to Neo4j at the end of the Temporal workflow, so two concurrent uploads of the same file can both pass. No uniqueness constraint on the document key was found.
+- **No replace/overwrite path.** A new version of an existing file must be deleted first (`DELETE /general/v0/docs/{s3_bucket}/{s3_path}/{filename}`) before it can be uploaded.
+- **Skipped duplicates surface as a generic failure.** The upload dialog lists them under "Processing failed for: …" without saying they were duplicates.
+
 ---
 
 ## End-to-End Ingestion & Retrieval Architecture

@@ -19,7 +19,7 @@ from src.features.rag.chat.agents.deps import (
     OrchestratorInput,
 )
 from src.features.rag.chat.agents.orchestrator import OrchestratorAgent
-from src.features.rag.chat.agents.planner import IntentPlan, IntentPlanner
+from src.features.rag.chat.agents.planner import IntentPlan, IntentPlanner, SubTask
 from src.features.rag.chat.agents.specialists import (
     MarkdownDocument,
     generate_markdown_doc,
@@ -32,6 +32,7 @@ from src.features.rag.chat.tools import attachments, code_sandbox
 from src.features.rag.chat.tools.code_sandbox import CodeSandboxTool, validate_workspace
 from src.features.rag.chat.tools.doc_search import DocSearchTool
 from src.features.rag.chat.tools.web_search import WebSearchTool
+from src.shared.models.messages import ChatMessage, MessageRole
 from src.shared.models.pydantic_ai_adapter import (
     OpenRouterPydanticAIModel,
     build_pydantic_ai_model,
@@ -44,19 +45,19 @@ class FakeReporter:
         """Create a progress reporter that records emitted events."""
         self.events = []
 
-    def start(self, tool_name, label, message):
+    def start(self, tool_name, label, message, *, detail=None):
         """Record a start event and return its generated ID."""
         progress_id = f"progress-{len(self.events)}"
-        self.events.append(("start", progress_id, tool_name, label, message))
+        self.events.append(("start", progress_id, tool_name, label, message, detail))
         return progress_id
 
-    def complete(self, progress_id, tool_name, label, message):
+    def complete(self, progress_id, tool_name, label, message, *, detail=None):
         """Record a completed progress event."""
-        self.events.append(("complete", progress_id, tool_name, label, message))
+        self.events.append(("complete", progress_id, tool_name, label, message, detail))
 
-    def error(self, progress_id, tool_name, label, message):
+    def error(self, progress_id, tool_name, label, message, *, detail=None):
         """Record a failed progress event."""
-        self.events.append(("error", progress_id, tool_name, label, message))
+        self.events.append(("error", progress_id, tool_name, label, message, detail))
 
 
 def test_empty_fallback_logs_why_it_was_used(caplog):
@@ -204,7 +205,12 @@ async def _collect(iterator):
 
 def test_intent_planner_filters_unavailable_tools_without_keyword_forcing():
     """Drop unavailable planner actions rather than inferring them from keywords."""
-    planned = IntentPlan(actions=["web_search", "document_search"])
+    planned = SimpleNamespace(
+        tasks=[
+            SimpleNamespace(action="web_search", sub_query="Acme", reason=""),
+            SimpleNamespace(action="document_search", sub_query="Acme", reason=""),
+        ]
+    )
 
     class FakeAgentFactory:
         def build(self, *_args, **_kwargs):
@@ -223,6 +229,120 @@ def test_intent_planner_filters_unavailable_tools_without_keyword_forcing():
 
     assert result.actions == []
     assert result.tasks == []
+
+
+def test_intent_planner_advertises_only_available_tools_and_passes_history():
+    """Describe only permitted specialists and use native PydanticAI history."""
+    captured = {}
+
+    class FakeAgentFactory:
+        def build(self, config, **kwargs):
+            captured["build"] = kwargs
+            return object()
+
+        async def run_agent(self, _agent, prompt, **kwargs):
+            captured["prompt"] = prompt
+            captured["kwargs"] = kwargs
+            return SimpleNamespace(
+                data=SimpleNamespace(
+                    tasks=[
+                        SimpleNamespace(
+                            action="document_search",
+                            sub_query="Acme refund policy",
+                            reason="Internal policy.",
+                        )
+                    ]
+                )
+            )
+
+    request = OrchestratorInput(
+        query="What does it say?",
+        history=[
+            ChatMessage(role=MessageRole.USER, content="Tell me about Acme."),
+            ChatMessage(role=MessageRole.ASSISTANT, content="Sure, what specifically?"),
+        ],
+    )
+    deps = SimpleNamespace(web_search=None, doc_search=object())
+    result = asyncio.run(
+        IntentPlanner(FakeAgentFactory()).plan(request.query, request, deps)
+    )
+
+    assert "document_search, write_markdown, code" in captured["build"]["system_prompt"]
+    assert "web_search" not in captured["build"]["system_prompt"]
+    assert "Reference date:" in captured["prompt"]
+    assert captured["kwargs"]["message_history"] is not None
+    assert result.actions == ["document_search"]
+    assert len(result.tasks) == 1
+    assert result.tasks[0].action == "document_search"
+    assert result.tasks[0].sub_query == "Acme refund policy"
+
+
+def test_intent_planner_keeps_model_sub_query_without_entity_heuristics():
+    """Trust the model's self-contained sub-query instead of appending entities."""
+
+    class FakeAgentFactory:
+        def build(self, *_args, **_kwargs):
+            return object()
+
+        async def run_agent(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                data=SimpleNamespace(
+                    tasks=[
+                        SimpleNamespace(
+                            action="document_search",
+                            sub_query="remote work stipend",
+                            reason="Policy question.",
+                        )
+                    ]
+                )
+            )
+
+    request = OrchestratorInput(
+        query="What is the amount?",
+        history=[
+            ChatMessage(
+                role=MessageRole.USER,
+                content="How does the policy work at Acme?",
+            )
+        ],
+    )
+    deps = SimpleNamespace(web_search=None, doc_search=object())
+    result = asyncio.run(
+        IntentPlanner(FakeAgentFactory()).plan(request.query, request, deps)
+    )
+
+    assert result.actions == ["document_search"]
+    assert len(result.tasks) == 1
+    assert result.tasks[0].sub_query == "remote work stipend"
+
+
+def test_pydantic_ai_adapter_respects_different_model_name_override():
+    """Allow specialist configs to override the base model name while preserving TestModel."""
+    base = build_pydantic_ai_model(
+        provider="openrouter",
+        model_name="openrouter:openai/gpt-6-luna",
+    )
+    same = build_pydantic_ai_model(
+        base,
+        provider="openrouter",
+        model_name="openrouter:openai/gpt-6-luna",
+    )
+    override = build_pydantic_ai_model(
+        base,
+        provider="openrouter",
+        model_name="openrouter:google/gemini-2.5-flash",
+    )
+    test_model = TestModel()
+    preserved_test = build_pydantic_ai_model(
+        test_model,
+        provider="openrouter",
+        model_name="openrouter:openai/gpt-6-luna",
+    )
+
+    assert same is base
+    assert override is not base
+    assert override.model_name == "google/gemini-2.5-flash"
+    assert preserved_test is test_model
 
 
 def test_execution_state_deduplicates_sources_and_assigns_sequential_references():
@@ -532,7 +652,12 @@ def test_orchestrator_runs_independent_searches_concurrently(monkeypatch):
 
     async def plan(*_args):
         """Request independent web and document searches."""
-        return IntentPlan(actions=["web_search", "document_search"])
+        return IntentPlan(
+            tasks=[
+                SubTask(action="web_search", sub_query="Find this on the web"),
+                SubTask(action="document_search", sub_query="Find this in documents"),
+            ]
+        )
 
     async def summarize(_factory, name, *_args):
         """Return a labeled summary for the requested search."""

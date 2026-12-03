@@ -26,7 +26,7 @@ class ChatInvokeRequest(BaseModel):
     invoke: Literal["regenerate", "expand", "chat"]
     selected_language: Literal["en", "it", "zh"] = "en"
     user_question: str
-    internal_knowledge: bool = False
+    internal_knowledge: bool = True
     checkpoint: int | None = None
     assistant_answer: dict | None = None
     chat_name: str | None = None

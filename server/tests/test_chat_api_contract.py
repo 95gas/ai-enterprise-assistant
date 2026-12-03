@@ -34,6 +34,7 @@ def test_chat_endpoints_are_registered_by_the_application():
         ("DELETE", "/general/v0/chats/{chat_id}"),
         ("POST", "/general/v0/chats/{chat_id}/message-feedback"),
         ("POST", "/general/v0/chats/{chat_id}/invoke"),
+        ("POST", "/general/v0/chats/{chat_id}/invoke/stream"),
         ("GET", "/hitl/pending"),
         ("POST", "/hitl/{approval_id}/approve"),
         ("POST", "/hitl/{approval_id}/reject"),

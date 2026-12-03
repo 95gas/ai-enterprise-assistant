@@ -4,7 +4,7 @@ from pathlib import PurePath
 from typing import Any
 
 from config.settings import SettingsManager
-from src.domain.knowledge.nodes import SimilarityPostprocessor
+from src.domain.knowledge.nodes import RelativeScorePostprocessor
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInput
 from src.features.rag.chat.agents.orchestrator import OrchestratorAgent
@@ -63,6 +63,7 @@ class ChatService:
         provider: str,
         doc_search_allowed: bool,
         web_search_allowed: bool,
+        internal_knowledge: bool = True,
     ) -> AsyncGenerator[Any, None]:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
         workspace_files = validate_workspace_files(request.workspace_files)
@@ -128,19 +129,29 @@ class ChatService:
             provider=provider,
             token_recorder=record_tokens,
         )
+        # Fused RRF scores are relative, so filtering uses a ratio of the best
+        # hit instead of the old absolute 0.8 cutoff.
+        document_search_enabled = bool(doc_search_allowed and internal_knowledge)
         retriever = CustomRetriever(
             database_manager=self.main_agent.get_neo4j_connection(),
             llm=llm,
-            node_postprocessors=[SimilarityPostprocessor(similarity_cutoff=0.8)],
+            node_postprocessors=[
+                RelativeScorePostprocessor(
+                    min_ratio=settings.RERANKER_MIN_SCORE_RATIO, max_nodes=20
+                )
+            ],
             user=user.email,
         )
         retriever.set_groups(user.groups)
+        document_catalog = (
+            retriever.get_document_catalog() if document_search_enabled else []
+        )
         doc_search = (
             DocSearchTool(
                 retriever=retriever,
                 max_context_window=settings.llm_synthesis.context_window or 128_000,
             )
-            if doc_search_allowed
+            if document_search_enabled
             else None
         )
         web_search = WebSearchTool(user=user.email) if web_search_allowed else None
@@ -172,6 +183,7 @@ class ChatService:
             history=chat_history[:-1],
             attachments=attachments,
             workspace_files=workspace_files,
+            document_catalog=document_catalog,
             generate_title=(
                 not request.chat_name
                 or request.chat_name.strip().casefold()

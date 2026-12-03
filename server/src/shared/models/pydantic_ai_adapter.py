@@ -112,8 +112,21 @@ def build_pydantic_ai_model(
     model_name: Optional[str] = None,
 ) -> Model:
     """Build a PydanticAI model from a provider/model pair."""
+    resolved_provider = (provider or "").strip().lower()
     if isinstance(llm, Model):
-        return llm
+        if (
+            resolved_provider == "test"
+            or "test" in llm.__class__.__name__.lower()
+            or (not model_name and not resolved_provider)
+        ):
+            return llm
+        candidate_name = model_name or get_model_name(llm)
+        if resolved_provider and candidate_name.lower().startswith(
+            f"{resolved_provider}:"
+        ):
+            candidate_name = candidate_name[len(resolved_provider) + 1 :]
+        if candidate_name == get_model_name(llm):
+            return llm
 
     resolved_name = model_name or get_model_name(llm)
     resolved_provider = (provider or "").strip().lower()

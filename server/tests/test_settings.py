@@ -35,7 +35,7 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert settings.credentials.default_values.tot_token_limit == 1000000
     assert settings.credentials.token_limit_enabled is True
     assert settings.llm_chat_name.provider == "openrouter"
-    assert settings.llm_chat_name.model_name == "openai/gpt-6-luna"
+    assert settings.llm_chat_name.model_name == "google/gemini-2.5-flash"
     assert settings.llm_chat_name.max_tokens == 120
     assert "llm_chat" not in Settings.model_fields
     assert "llm_helper" not in Settings.model_fields
@@ -49,8 +49,11 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert "embedder_options" not in Settings.model_fields
     assert "models_info" not in Settings.model_fields
     assert settings.s3.url == "http://localhost:8333"
-    assert settings.llm_intent.model_name == "openai/gpt-6-luna"
+    assert settings.llm_intent.model_name == "google/gemini-2.5-flash"
     assert settings.llm_intent.provider == "openrouter"
+    assert settings.llm_intent.examples.strip()
+    assert settings.STRICT_ROUTER_ENABLED is True
+    assert settings.RERANKER_MODE == "semantic_rerank"
     assert settings.guardrail.llm.model_name == "meta-llama/llama-guard-4-12b"
     assert settings.guardrail.llm.provider == "openrouter"
     assert settings.guardrail.llm.max_tokens == 100

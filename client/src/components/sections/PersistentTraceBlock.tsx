@@ -145,6 +145,35 @@ function formatDuration(ms: number): string {
   return `${ms} ms`;
 }
 
+/**
+ * The planning frame's `detail` is a compact `key=value; key=value` string
+ * (e.g. `available=...; selected=document_search; why=document_search: ...`).
+ * Split on `; ` only when the next segment starts a known key so that
+ * semicolons inside a "why" clause stay with their value.
+ */
+function formatReasoningDetail(detail: string): { label: string; value: string }[] {
+  return detail
+    .split(/;\s+(?=(?:available|selected|why|fast-path)=)/)
+    .map((part) => {
+      const separator = part.indexOf("=");
+      if (separator === -1) return { label: "", value: part };
+      return { label: part.slice(0, separator), value: part.slice(separator + 1) };
+    });
+}
+
+function ReasoningLabel({ label }: { label: string }): ReactNode {
+  switch (label) {
+    case "available":
+      return <Trans>Available tools</Trans>;
+    case "selected":
+      return <Trans>Selected tools</Trans>;
+    case "why":
+      return <Trans>Why</Trans>;
+    default:
+      return <>{label}</>;
+  }
+}
+
 function getTotalDuration(
   frames: PersistedAgentActionFrame[],
   steps: PersistedAgentActionFrame[],
@@ -291,6 +320,12 @@ export function PersistentTraceBlock({
   if (visibleFrames.length === 0) return null;
   const collapsed = collapseFrames(visibleFrames);
   const steps = collapsed.filter((frame) => frame.phase !== "summary");
+  // The planning frame carries the routing decision in `detail`: which
+  // specialist was selected and why. Surface it in the response-details
+  // panel instead of hiding it behind a hover-only chip tooltip.
+  const reasoningDetails = collapsed
+    .filter((frame) => frame.tool_name === "reasoning" && frame.detail)
+    .map((frame) => frame.detail as string);
   const totalTokens = tokensIn + tokensOut;
   const totalDuration = getTotalDuration(visibleFrames, steps);
 
@@ -313,7 +348,7 @@ export function PersistentTraceBlock({
             <Info className="size-4" aria-hidden />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="top" align="start" className="max-h-[70vh] w-fit max-w-[min(32rem,calc(100vw-2rem))] overflow-y-auto p-4 text-left text-xs">
+        <TooltipContent side="top" align="start" className="max-h-[85vh] w-[min(42rem,calc(100vw_-_2rem))] overflow-y-auto p-4 text-left text-xs leading-relaxed">
           <div className="mb-3">
             <div className="font-medium"><Trans>Response details</Trans></div>
             <div className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-1 gap-y-1 text-muted-foreground">
@@ -325,6 +360,27 @@ export function PersistentTraceBlock({
               <span className="font-medium text-foreground">{steps.length}</span>
             </div>
           </div>
+          {reasoningDetails.length > 0 && (
+            <div className="mb-3 rounded-md border bg-muted/30 p-2" data-testid="persisted-reasoning-detail">
+              <div className="font-medium"><Trans>Reasoning</Trans></div>
+              <div className="mt-1 space-y-1">
+                {reasoningDetails.map((detail, detailIndex) => (
+                  <div key={detailIndex} className="whitespace-pre-wrap break-words">
+                    {formatReasoningDetail(detail).map(({ label, value }, partIndex) => (
+                      <div key={partIndex} className="min-w-0">
+                        {label && (
+                          <span className="font-medium text-foreground">
+                            <ReasoningLabel label={label} />:{" "}
+                          </span>
+                        )}
+                        <span className="text-muted-foreground break-words" style={{ overflowWrap: "anywhere" }}>{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex flex-col gap-2">
               {steps.length > 0 && (
                 <ol

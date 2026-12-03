@@ -2,6 +2,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from config.settings import SettingsManager
 from src.domain.knowledge.nodes import (
     BaseNode,
     ImageNode,
@@ -14,6 +15,8 @@ from src.features.rag.knowledge.retrieval.filters import build_start_query
 from src.shared.connectors.neo4j.manager import Neo4jDBManager
 from src.shared.logging.logger import DebugLogger
 from src.shared.models.manager import ModelManager
+
+settings = SettingsManager.get_instance().get_settings()
 
 
 class CustomRetriever:
@@ -77,6 +80,23 @@ class CustomRetriever:
         self.selected_chunk_numbers = None
         self.selected_page_numbers = None
         self.logger.success("CustomRetriever initialized successfully.")
+
+    def get_document_catalog(self, limit: int = 20) -> list[str]:
+        """Return a small sample of document names visible to the current user."""
+        try:
+            start_query, parameters = self.get_start_query()
+            end_query = (
+                "UNWIND node.filename AS filename "
+                "RETURN DISTINCT filename "
+                f"LIMIT {int(limit)}"
+            )
+            rows = self.database.RunQueryTool.query_graph_db(
+                start_query + end_query, params=parameters
+            )
+            return [str(row[0]) for row in rows[1:] if row and row[0]]
+        except Exception as exc:  # noqa: BLE001 - routing works without a catalog
+            self.logger.warning(f"Document catalog unavailable: {exc}")
+            return []
 
     def set_groups(self, groups: List[str]) -> None:
         """
@@ -169,10 +189,44 @@ class CustomRetriever:
         query_bundle = QueryBundle(query)
         vector_nodes = self._retrieve_vector_nodes(query_bundle)
         vector_nodes = self.post_process_nodes(vector_nodes, query_bundle)
-        """
-        vector_nodes = self.rerank_nodes(vector_nodes, query_bundle)
-        """
-        return vector_nodes
+        return self.rerank_nodes(vector_nodes, query_bundle)
+
+    def rerank_nodes(
+        self, nodes: list[NodeWithScore], query_bundle: QueryBundle
+    ) -> list[NodeWithScore]:
+        """Optionally rerank candidates with a configured reranker, fail-soft."""
+        mode = (settings.RERANKER_MODE or "").strip()
+        if not nodes or not mode:
+            return nodes
+        try:
+            from src.features.rag.knowledge.retrieval.reranker import Reranker
+            from src.shared.models.pydantic_ai_adapter import build_pydantic_ai_model
+
+            config = settings.llm_synthesis
+            model = build_pydantic_ai_model(
+                None, provider=config.provider, model_name=config.model_name
+            )
+            reranked = Reranker(logger=self.logger).run(
+                nodes,
+                query_bundle,
+                mode,
+                top=settings.RERANKER_TOP_N,
+                llm=model,
+            )
+            scored = [node for node in reranked if node.score is not None]
+            if not scored:
+                return reranked[: settings.RERANKER_TOP_N]
+            threshold = max(float(node.score) for node in scored) * (
+                settings.RERANKER_MIN_SCORE_RATIO
+            )
+            return [
+                node
+                for node in reranked
+                if node.score is None or float(node.score) >= threshold
+            ][: settings.RERANKER_TOP_N]
+        except Exception as exc:  # noqa: BLE001 - reranking is best-effort
+            self.logger.warning(f"Reranking skipped ({mode}): {exc}")
+            return nodes
 
     def retrieve_random_nodes(self) -> List[NodeWithScore]:
         """
@@ -305,23 +359,28 @@ class CustomRetriever:
         :return: Query string.
         """
         if hybrid:
+            # Reciprocal Rank Fusion: each branch contributes 1/(60 + rank + 1).
+            # Unlike score/max normalization this keeps a meaningful ordering and
+            # does not force the best chunk of every query to exactly 1.0.
             return (
                 "CALL () { "
                 "CALL db.index.vector.queryNodes($index, $q_k, $embedding) "
                 "YIELD node, score "
                 "WHERE ANY(visibility_groups IN node.visibility_groups WHERE visibility_groups IN $groups) "
-                "WITH collect({node:node, score:score}) AS nodes, max(score) AS max "
-                "UNWIND nodes AS n "
-                "RETURN n.node AS node, (n.score / max) AS score "
+                "WITH node, score ORDER BY score DESC "
+                "WITH collect(node) AS nodes "
+                "UNWIND range(0, size(nodes) - 1) AS rank "
+                "RETURN nodes[rank] AS node, (1.0 / (60.0 + rank + 1)) AS score "
                 "UNION "
                 "CALL db.index.fulltext.queryNodes($keyword_index, $query, {limit: $q_k}) "
                 "YIELD node, score "
                 "WHERE ANY(visibility_groups IN node.visibility_groups WHERE visibility_groups IN $groups) "
-                "WITH collect({node:node, score:score}) AS nodes, max(score) AS max "
-                "UNWIND nodes AS n "
-                "RETURN n.node AS node, (n.score / max) AS score "
+                "WITH node, score ORDER BY score DESC "
+                "WITH collect(node) AS nodes "
+                "UNWIND range(0, size(nodes) - 1) AS rank "
+                "RETURN nodes[rank] AS node, (1.0 / (60.0 + rank + 1)) AS score "
                 "} "
-                "WITH node, max(score) AS score "
+                "WITH node, sum(score) AS score "
                 "ORDER BY score DESC "
                 "LIMIT $k "
             )
@@ -340,19 +399,21 @@ class CustomRetriever:
             "YIELD node, score "
             "WHERE ANY(visibility_groups IN node.visibility_groups WHERE visibility_groups IN $groups) "
             "AND ANY(filename IN node.filename WHERE filename IN $filenames) "
-            "WITH collect({node:node, score:score}) AS nodes, max(score) AS max "
-            "UNWIND nodes AS n "
-            "RETURN n.node AS node, (n.score / max) AS score "
+            "WITH node, score ORDER BY score DESC "
+            "WITH collect(node) AS nodes "
+            "UNWIND range(0, size(nodes) - 1) AS rank "
+            "RETURN nodes[rank] AS node, (1.0 / (60.0 + rank + 1)) AS score "
             "UNION "
             "CALL db.index.fulltext.queryNodes($keyword_index, $query, {limit: $q_k}) "
             "YIELD node, score "
             "WHERE ANY(visibility_groups IN node.visibility_groups WHERE visibility_groups IN $groups) "
             "AND ANY(filename IN node.filename WHERE filename IN $filenames) "
-            "WITH collect({node:node, score:score}) AS nodes, max(score) AS max "
-            "UNWIND nodes AS n "
-            "RETURN n.node AS node, (n.score / max) AS score "
+            "WITH node, score ORDER BY score DESC "
+            "WITH collect(node) AS nodes "
+            "UNWIND range(0, size(nodes) - 1) AS rank "
+            "RETURN nodes[rank] AS node, (1.0 / (60.0 + rank + 1)) AS score "
             "} "
-            "WITH node, max(score) AS score "
+            "WITH node, sum(score) AS score "
             "ORDER BY score DESC "
             "LIMIT $k "
         )

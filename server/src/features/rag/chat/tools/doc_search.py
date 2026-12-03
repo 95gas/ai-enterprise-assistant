@@ -27,14 +27,20 @@ def process_nodes(
         if metadata.get("type") == "table":
             node.node.text = metadata.get("markdown_table", "")
             metadata["tokens"] = int(metadata.get("table_tokens", 0))
-        if node.node.text in seen_texts:
+        node_tokens = int(metadata.get("tokens", 0))
+        duplicate = node.node.text in seen_texts
+        if not extract_all and processed_nodes and total_tokens + node_tokens > token_limit:
+            # Ranked nodes arrive in best-first order: stop before the context
+            # budget is exceeded instead of truncating chunks arbitrarily later.
+            break
+        if duplicate:
             if extract_all and (
                 total_tokens <= token_limit or metadata.get("type") != "table"
             ):
-                total_tokens += int(metadata.get("tokens", 0))
+                total_tokens += node_tokens
                 processed_nodes.append(node)
         else:
-            total_tokens += int(metadata.get("tokens", 0))
+            total_tokens += node_tokens
             seen_texts.add(node.node.text)
             processed_nodes.append(node)
     nodes[:] = processed_nodes

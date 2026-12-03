@@ -611,6 +611,7 @@ The README is the high-level system tour. These focused documents add implementa
 - **[Codebase Structure & Function-Calling Flow](docs/codebase_structure.md)** — Folder/file responsibilities, package boundaries, key entry points, and major end-to-end call paths.
 - **[System & Microservices Architecture](docs/system_architecture.md)** — Module-level service responsibilities, shared connectors, configuration ownership, and architectural topology.
 - **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — Specialist selection/dependencies, per-agent configuration, progress events, approval gates, and sandbox isolation.
+- **[Implementing ReAct in the Chat Orchestrator](docs/react_implementation_plan.md)** — Why the chat pipeline is currently plan-execute only, and how to add a PydanticAI ReAct loop with budgets, safety controls and tests.
 - **[Vector RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — Conversion, multimodal enrichment, chunk metadata/provenance, indexing, access filtering, and retrieval stages.
 - **[API Reference & Real-Time Streaming](docs/api_and_realtime_spec.md)** — Request/response contracts, authentication modes, route details, Socket.IO payloads, and internal service envelopes.
 - **[Security, Privacy & Guardrails](docs/security_privacy_guardrails.md)** — PII handling boundaries, guardrail behavior, OPA policy actions, document isolation, and secret governance.
