@@ -22,6 +22,12 @@ $root = Split-Path -Parent $PSCommandPath
 $serverPath = Join-Path $root "server"
 $clientPath = Join-Path $root "client"
 $secretsEnvPath = Join-Path $serverPath "config\secrets.env"
+$serverSourcePath = Join-Path $serverPath "src"
+$existingPythonPaths = @(
+    $env:PYTHONPATH -split [regex]::Escape([IO.Path]::PathSeparator) |
+        Where-Object { $_ -and $_ -ne $serverSourcePath }
+)
+$env:PYTHONPATH = (@($serverSourcePath) + $existingPythonPaths) -join [IO.Path]::PathSeparator
 
 function Import-DotEnv {
     param([string]$Path)

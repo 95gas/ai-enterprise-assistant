@@ -22,6 +22,7 @@ RUN apt-get -y update && apt-get install -y ffmpeg libsm6 libxext6 tesseract-ocr
 # Keeps Python from generating .pyc files in the container
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH="/demo/server/src"
 ENV PATH="/demo/server/.venv/bin:$PATH"
 
 # Install locked server dependencies.

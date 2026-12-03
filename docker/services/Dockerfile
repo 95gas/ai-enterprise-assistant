@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONPATH="/demo/server/src" \
     PATH="/demo/server/.venv/bin:$PATH"
 
 RUN uv sync --locked --no-dev \
