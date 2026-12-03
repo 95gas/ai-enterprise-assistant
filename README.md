@@ -489,12 +489,13 @@ These are recommended minimums for a local development deployment, not productio
    # Rego grants that group web and document search. This command grants uploads.
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-full@gmail.com --name "Demo Full Access" --groups demo-readers --upload-common --upload-private
 
-   # Limited: can search documents visible to demo-readers, but not the web or upload
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers
+   # Limited: can search demo-reader documents and upload to the common collection,
+   # but cannot use the web or upload to the private collection
+   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers --upload-common
    ```
    Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is granted by the configured OPA policy: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The local fallback policy is implemented in `server/src/features/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
 
-   To upload a document, sign in as `demo-full@gmail.com`, open **Documents**, and upload a supported file. Choose **Common** to share it with selected visibility groups (for this example, include `demo-readers`), or **Private** to restrict it to the uploader. The account must have the matching `--upload-common` or `--upload-private` permission. Document search also requires policy authorization and only returns documents whose visibility groups the user belongs to. The limited account above can search the shared demo documents but cannot upload documents or use web search. Re-running a command for an existing email updates its upload permissions and password.
+   To upload a document, sign in with an account that has the matching `--upload-common` or `--upload-private` permission. Choose **Common** to assign visibility groups to the document (include `demo-readers` for this example), or **Private** to restrict it to the uploader. Upload permissions control who can upload/delete documents; they do not grant read access. A user's `--groups` are separate: users see a common document only when one of their groups intersects that document's visibility groups. Thus both demo accounts can see a common document tagged `demo-readers`, regardless of whether they have `--upload-private`. Document search in chat additionally requires the `document-search-enabled` policy group. The limited account above can search and upload common documents, but cannot use web search or upload private documents. Re-running a command for an existing email updates its password, groups, and upload permissions.
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*
 
 3. **Access the platform**:
@@ -547,11 +548,12 @@ For rapid iteration on backend services or the React UI:
    # Demo account: policy grants search access by group; these flags grant uploads
    uv run python -m scripts.create_user --email demo-full@gmail.com --name "Demo Full Access" --groups demo-readers --upload-common --upload-private
 
-   # Limited: document search for demo-readers; no web search or uploads
-   uv run python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers
+   # Limited: document search for demo-readers and common uploads; no web search
+   # or private uploads
+   uv run python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers --upload-common
    cd ..
    ```
-   Each command prompts for a password. There are no default login credentials. Tool permissions come from the Rego group rules described in Option A, while uploads require the corresponding common/private flag. Run a command again with the same email to change its password or upload permissions.
+   Each command prompts for a password. There are no default login credentials. Tool permissions come from the Rego group rules described in Option A, while uploads require the corresponding common/private flag. The flags grant upload/delete privileges, not read access: common-document visibility is determined by the document's visibility groups and the user's `--groups`. For example, a common document tagged `demo-readers` is visible to either demo account because both belong to that group. Run a command again with the same email to change its password, groups, or upload permissions.
 
 3. **Start the Application Services (Backend & Frontend)**:
    - **On Windows**, run the included multi-service launcher from the repository root (starts `server`, `chat-service`, `auth-service`, `rag-service`, `md-maker`, `md-ingestor`, `temporal-worker`, and `frontend` in separate windows):
