@@ -484,6 +484,7 @@ function UploadDocumentsDialog({
                                     <FormControl>
                                       <Select
                                         value={field.value}
+                                        disabled={loading}
                                         onValueChange={(newValue) => {
                                           field.onChange(newValue)
                                           if (newValue === "users") {
@@ -495,15 +496,15 @@ function UploadDocumentsDialog({
                                           }
                                         }}
                                       >
-                                        <SelectTrigger className="h-8 w-full">
+                                        <SelectTrigger className="h-8 w-full cursor-pointer">
                                           <SelectValue placeholder={t`Select access`} />
                                         </SelectTrigger>
                                         <SelectContent>
                                           {user?.permissions?.upload_private && (
-                                            <SelectItem value="users"><Trans>Private</Trans></SelectItem>
+                                            <SelectItem value="users" className="cursor-pointer"><Trans>Private</Trans></SelectItem>
                                           )}
                                           {user?.permissions?.upload_common && (
-                                            <SelectItem value="shared"><Trans>Common</Trans></SelectItem>
+                                            <SelectItem value="shared" className="cursor-pointer"><Trans>Common</Trans></SelectItem>
                                           )}
                                         </SelectContent>
                                       </Select>
@@ -533,8 +534,9 @@ function UploadDocumentsDialog({
                                       }))}
                                       objectName="visibility_group"
                                       values={field.value.map(value => ({ id: value, label: value }))}
+                                      disabled={loading}
                                       onValuesChange={(selected) => field.onChange(selected.map(value => value.id))}
-                                      buttonClassName="h-8 w-full"
+                                      buttonClassName="h-8 w-full cursor-pointer"
                                       popoverClassName="w-56"
                                     />
                                   </FormControl>

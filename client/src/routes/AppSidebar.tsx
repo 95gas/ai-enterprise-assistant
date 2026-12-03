@@ -2,7 +2,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupConte
 import { Route } from "@/lib/types/Route"
 import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
-import { Link, NavLink, useLocation, useNavigate, useRevalidator } from "react-router-dom"
+import { Link, NavLink, useNavigate, useRevalidator } from "react-router-dom"
 import { AppSummary, getVisibleApps } from "@/api/apps"
 import { getChats } from "@/api/chat"
 import { Chat } from "@/lib/types/Chat"
@@ -48,7 +48,6 @@ function AppSidebar() {
 
   const revalidator = useRevalidator()
   const navigate = useNavigate()
-  const location = useLocation()
   const { isMobile } = useSidebar()
 
   const [logoutOpen, setLogoutOpen] = useState(false)
@@ -60,7 +59,7 @@ function AppSidebar() {
     if (revalidator.state === "idle") {
       setRecentChats(getChats())
     }
-  }, [location.pathname, revalidator.state])
+  }, [revalidator.state])
 
   // The /apps endpoint is gated by visibility_groups + app_specific.
   // Empty list = no Apps section.

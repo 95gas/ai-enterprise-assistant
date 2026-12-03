@@ -41,6 +41,12 @@ export function MultiSelect<T extends BasicItem>({items, objectName, values, dis
   const [selected, setSelected] = React.useState<T[]>(values ?? [])
 
   React.useEffect(() => {
+    if (disabled) {
+      setOpen(false)
+    }
+  }, [disabled])
+
+  React.useEffect(() => {
     if (values) {
       setSelected(values)
     }
@@ -69,6 +75,7 @@ export function MultiSelect<T extends BasicItem>({items, objectName, values, dis
         <Button
           variant="outline"
           role="combobox"
+          disabled={disabled}
           aria-expanded={open}
           className={cn(
             "justify-between hover:bg-transparent",
@@ -98,6 +105,7 @@ export function MultiSelect<T extends BasicItem>({items, objectName, values, dis
                 <CommandItem
                   key={item.id}
                   value={item.id}
+                  className="cursor-pointer"
                   disabled={disabled || item.disabled}
                   onSelect={() => updateSelected(item)}
                 >

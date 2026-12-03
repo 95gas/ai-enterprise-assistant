@@ -21,7 +21,7 @@
 | `[DONE]` | **fix feedback. Now we stored them in postgres but they are not enabled in the ui** |  |
 | `[DONE]` | **add search per chat** |  |
 | `[DONE]` | **make the upload async. The user should be able to switch btw chat and docs while docs are being uploaded** |  |
-| `[ ]` | **Test doc visibility** |  |
+| `[DONE]` | **Test doc visibility** |  |
 | `[DONE]` | **Fix Token consuption usage user** |  |
 | `[DONE]` | **Make the ux more fluid without a reload of the component or page** |  |
 | `[DONE]` | **Make user able to switch among chats while waiting for response** |  |

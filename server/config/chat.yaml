@@ -105,7 +105,7 @@ llm_intent:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
@@ -142,7 +142,7 @@ llm_searchweb:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
@@ -160,7 +160,7 @@ llm_searchdocs:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
@@ -178,7 +178,7 @@ llm_readfiles:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
@@ -195,7 +195,7 @@ llm_vision:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   context_window: 200000
   reasoning_enabled: true
   reasoning_effort: "low"
@@ -210,7 +210,7 @@ llm_markdown:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
@@ -231,7 +231,7 @@ llm_code:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
@@ -257,7 +257,7 @@ llm_synthesis:
   model_name: "openai/gpt-6-luna"
   provider: "openrouter"
   temperature: 0.0
-  max_tokens: 1500
+  max_tokens: 10000
   reasoning_enabled: true
   reasoning_effort: "low"
   system_prompt: |
