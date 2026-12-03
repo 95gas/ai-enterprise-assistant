@@ -337,14 +337,12 @@ function AssistantMessageComponent(props: {
   )
 }
 
-function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick, searchQuery, activeSearchIndex}: {
+function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
   messages: Message[],
   chatId: string,
   bottomRef: MutableRefObject<HTMLDivElement | null>,
   loading: boolean
   onSourceClick: (source: Source, referenceId?: number) => void,
-  searchQuery?: string,
-  activeSearchIndex?: number | null
 }) {
   const [messageRatings, setMessageRatings] = useState<Record<number, 1 | -1>>({})
   const [pendingRatings, setPendingRatings] = useState<Record<number, boolean>>({})
@@ -366,27 +364,15 @@ function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick, sear
     }
   }
 
-  const query = searchQuery?.trim().toLocaleLowerCase() ?? ""
-
   useEffect(() => {
-    if (query && activeSearchIndex !== null && activeSearchIndex !== undefined) return
     bottomRef.current?.scrollIntoView({behavior: 'smooth', block: 'end', inline: 'center'})
   })
 
   return (
     <>
       {messages?.map((message, index) => {
-        const isSearchMatch = query.length > 0 &&
-          typeof message.content === "string" &&
-          message.content.toLocaleLowerCase().includes(query)
-        const className = isSearchMatch
-          ? index === activeSearchIndex
-            ? "rounded-lg ring-2 ring-primary"
-            : "rounded-lg ring-1 ring-border"
-          : undefined
-
-        if (message.role === "assistant") return <div id={`chat-message-${index}`} key={"message " + index} className={className}><AssistantMessageComponent chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick} messageRating={messageRatings[index]} feedbackPending={pendingRatings[index]} onFeedback={(rating) => submitRating(index, rating)}/></div>
-        if (message.role === "user") return <div id={`chat-message-${index}`} key={"message " + index} className={className}><UserMessageComponent message={message} /></div>
+        if (message.role === "assistant") return <div key={"message " + index}><AssistantMessageComponent chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick} messageRating={messageRatings[index]} feedbackPending={pendingRatings[index]} onFeedback={(rating) => submitRating(index, rating)}/></div>
+        if (message.role === "user") return <div key={"message " + index}><UserMessageComponent message={message} /></div>
         return <></>
       })}
     </>

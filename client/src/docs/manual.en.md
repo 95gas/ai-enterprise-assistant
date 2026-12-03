@@ -59,8 +59,7 @@ Depending on answer content, citations may be displayed as IDs within brackets. 
 The Chats section presents a chronological listing of past chat conversations sorted by last edit.
 
 - It's possible to create a new chat deciding its name.
-- The search bar aids in locating previous chats by entering any part of the chat name, returning all relevant matches regardless of position.
-- Inside a conversation, use **Search this conversation** to find text in user and assistant messages. Matching messages are highlighted and brought into view; use the arrow buttons or Enter/Shift+Enter to move between results.
+- Use the sidebar's **Search chats** control to find conversations by a part of the chat name or message content. Matching chats are listed without highlighting the query.
 - Deletion of past chats is accomplished by clicking the corresponding trashcan icon.
 
 ## Documents
