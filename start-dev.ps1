@@ -22,6 +22,12 @@ $root = Split-Path -Parent $PSCommandPath
 $serverPath = Join-Path $root "server"
 $clientPath = Join-Path $root "client"
 $secretsEnvPath = Join-Path $serverPath "config\secrets.env"
+$serverSourcePath = Join-Path $serverPath "src"
+$existingPythonPaths = @(
+    $env:PYTHONPATH -split [regex]::Escape([IO.Path]::PathSeparator) |
+        Where-Object { $_ -and $_ -ne $serverSourcePath }
+)
+$env:PYTHONPATH = (@($serverSourcePath) + $existingPythonPaths) -join [IO.Path]::PathSeparator
 
 function Import-DotEnv {
     param([string]$Path)
@@ -87,26 +93,26 @@ if ($Worker) {
             }
             "chat-service" {
                 $env:CHAT_SERVICE_PORT = if ($env:CHAT_SERVICE_PORT) { $env:CHAT_SERVICE_PORT } else { "8001" }
-                uv run --project $serverPath --locked python -m src.services.chat.app
+                uv run --project $serverPath --locked python -m src.features.rag.chat.app
             }
             "auth-service" {
                 $env:AUTH_SERVICE_PORT = if ($env:AUTH_SERVICE_PORT) { $env:AUTH_SERVICE_PORT } else { "8003" }
-                uv run --project $serverPath --locked python -m src.services.authentication.app
+                uv run --project $serverPath --locked python -m src.features.authentication.app
             }
             "rag-service" {
                 $env:RAG_SERVICE_PORT = if ($env:RAG_SERVICE_PORT) { $env:RAG_SERVICE_PORT } else { "8002" }
-                uv run --project $serverPath --locked python -m src.services.rag.app
+                uv run --project $serverPath --locked python -m src.features.rag.knowledge.api.app
             }
             "md-maker" {
                 $mdMakerPort = if ($env:MD_MAKER_PORT) { $env:MD_MAKER_PORT } else { "8005" }
-                uv run --project $serverPath --locked uvicorn src.services.md_maker.app:app --host 0.0.0.0 --port $mdMakerPort
+                uv run --project $serverPath --locked uvicorn src.features.md_maker.app:app --host 0.0.0.0 --port $mdMakerPort
             }
             "md-ingestor" {
                 $mdIngestorPort = if ($env:MD_INGESTOR_PORT) { $env:MD_INGESTOR_PORT } else { "8006" }
-                uv run --project $serverPath --locked uvicorn src.services.md_ingestor.app:app --host 0.0.0.0 --port $mdIngestorPort
+                uv run --project $serverPath --locked uvicorn src.features.md_ingestor.app:app --host 0.0.0.0 --port $mdIngestorPort
             }
             "temporal-worker" {
-                uv run --project $serverPath --locked python -m src.services.temporal.worker
+                uv run --project $serverPath --locked python -m src.features.temporal.worker
             }
             "frontend" {
                 $clientPort = if ($env:CLIENT_PORT) { $env:CLIENT_PORT } else { "5173" }

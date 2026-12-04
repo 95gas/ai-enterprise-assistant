@@ -23,6 +23,7 @@ SANDBOX_GID = 65534
 
 
 def _validate_job(job):
+    """Validate job."""
     language = job.get("language")
     if language not in {"python", "javascript", "typescript"}:
         raise ValueError("Unsupported language.")
@@ -59,16 +60,20 @@ def _validate_job(job):
 
 
 def _command_for(language, run_tests):
+    """Build the execution command for the requested language."""
     if language == "python":
-        return ["python", "-B", "-m", "pytest", "-q"] if run_tests else [
-            "python", "-B", "main.py"
-        ]
+        return (
+            ["python", "-B", "-m", "pytest", "-q"]
+            if run_tests
+            else ["python", "-B", "main.py"]
+        )
     if language == "javascript":
         return ["node", "--test"] if run_tests else ["node", "main.js"]
     return ["tsx", "--test"] if run_tests else ["tsx", "main.ts"]
 
 
 def _limit_process(language):
+    """Apply resource limits to the execution process."""
     resource.setrlimit(resource.RLIMIT_CPU, (15, 15))
     if language == "python":
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
@@ -80,6 +85,7 @@ def _limit_process(language):
 
 
 def _restore_workspace_permissions(workspace):
+    """Restore normal permissions on the workspace."""
     for current, directories, files in os.walk(
         workspace,
         topdown=True,
@@ -98,6 +104,7 @@ def _restore_workspace_permissions(workspace):
 
 
 def _execute(language, files, run_tests):
+    """Execute the requested value."""
     command = _command_for(language, run_tests)
     WORKDIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="job-", dir=WORKDIR) as directory:
@@ -140,7 +147,9 @@ def _execute(language, files, run_tests):
                     timed_out = True
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait()
-            output = log_path.read_bytes()[:MAX_LOG_BYTES].decode("utf-8", errors="replace")
+            output = log_path.read_bytes()[:MAX_LOG_BYTES].decode(
+                "utf-8", errors="replace"
+            )
             return {
                 "exit_code": process.returncode,
                 "timed_out": timed_out,
@@ -153,6 +162,7 @@ def _execute(language, files, run_tests):
 
 
 def _write_result(job_id, result):
+    """Write result."""
     results_dir = ROOT / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
     temporary = results_dir / f".{job_id}.tmp"
@@ -162,6 +172,7 @@ def _write_result(job_id, result):
 
 
 def _process_job(request_path):
+    """Process job."""
     job_id = request_path.stem
     if not re.fullmatch(r"[a-f0-9-]{36}", job_id):
         request_path.unlink(missing_ok=True)
@@ -192,6 +203,7 @@ def _process_job(request_path):
 
 
 def main():
+    """Run the application entry point."""
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     for directory in ("requests", "results", "processing"):
         path = ROOT / directory

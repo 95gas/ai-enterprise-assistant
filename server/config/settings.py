@@ -6,15 +6,19 @@ from threading import Lock
 from multiprocessing import cpu_count
 from typing import ClassVar, List, Dict, Any, Optional, Literal, Tuple, Type
 from dotenv import load_dotenv
-from pydantic_settings import (BaseSettings,
-                               SettingsConfigDict,
-                               PydanticBaseSettingsSource)
-from pydantic import (AliasChoices,
-                      model_validator,
-                      computed_field,
-                      Field,
-                      BaseModel,
-                      ConfigDict)
+from pydantic_settings import (
+    BaseSettings,
+    SettingsConfigDict,
+    PydanticBaseSettingsSource,
+)
+from pydantic import (
+    AliasChoices,
+    model_validator,
+    computed_field,
+    Field,
+    BaseModel,
+    ConfigDict,
+)
 
 
 def disable_external_loggers():
@@ -39,7 +43,6 @@ PIPELINE_CONFIGS = (
     "chat.yaml",
     "ingestion.yaml",
     "users.yaml",
-    "microservices.yaml",
 )
 
 logger = logging.getLogger(__name__)
@@ -53,7 +56,7 @@ class EmbedderConfig(BaseModel):
 
 
 class DefaultUserValues(BaseModel):
-    tot_token_limit: int = 10000
+    tot_token_limit: int = 1000000
     expiring_date_trial: str = "2100/12/31 00:00:00"
     tot_limit_reset_period: str = "day"
 
@@ -64,34 +67,43 @@ class UserGroupConfig(BaseModel):
 
 
 class UserPermissionsConfig(BaseModel):
-    include: List[str] = Field(description="Can contain user emails or groups, that have access to the feature.")
-    exclude: List[str] = Field(description="Can contain user emails or groups, that don't have access to the feature.")
+    include: List[str] = Field(
+        description="Can contain user emails or groups, that have access to the feature."
+    )
+    exclude: List[str] = Field(
+        description="Can contain user emails or groups, that don't have access to the feature."
+    )
 
 
 class CredentialsSettings(BaseModel):
+    token_limit_enabled: bool = True
     default_values: DefaultUserValues = Field(default_factory=DefaultUserValues)
     groups: Dict[str, UserGroupConfig] = Field(default_factory=dict)
     permissions: Dict[str, UserPermissionsConfig] = Field(default_factory=dict)
 
 
 class SystemSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      populate_by_name=True,
-                                      env_file=ENV_FILES)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, populate_by_name=True, env_file=ENV_FILES
+    )
 
-    port: Optional[int] = Field(8080, validation_alias=AliasChoices("PORT", "SERVER_PORT"))
-    num_workers: Optional[int] = Field(max(1, min((cpu_count() or 1) - 1, 5)), validation_alias="NUM_WORKERS")
+    port: Optional[int] = Field(
+        8080, validation_alias=AliasChoices("PORT", "SERVER_PORT")
+    )
+    num_workers: Optional[int] = Field(
+        max(1, min((cpu_count() or 1) - 1, 5)), validation_alias="NUM_WORKERS"
+    )
     device: Optional[Literal["cpu", "cuda"]] = Field("cpu", validation_alias="DEVICE")
     allowed_origins: List[str] = Field(default_factory=list)
 
-    @model_validator(mode='before')
+    @model_validator(mode="before")
     @classmethod
     def calculate_system_defaults(cls, data: Any) -> Any:
+        """Calculate system defaults from the provided settings."""
         if isinstance(data, dict):
             origins_list = data.get("ALLOWED_ORIGINS_LIST")
             if origins_list and isinstance(origins_list, str):
-                data['allowed_origins'] = [x.strip() for x in origins_list.split(',')]
+                data["allowed_origins"] = [x.strip() for x in origins_list.split(",")]
             elif "allowed_origins" not in data:
                 port = data.get("PORT", data.get("SERVER_PORT", data.get("port", 8080)))
                 data["allowed_origins"] = [f"http://localhost:{port}"]
@@ -115,11 +127,7 @@ class S3Settings(BaseSettings):
         "ask-local-s3-secret",
         validation_alias=AliasChoices("S3_SECRET_KEY", "S3_PASSWORD"),
     )
-    structure_config: Path = Field(
-        default=CONFIG_DIR / "storage.yaml",
-        validation_alias="S3_STRUCTURE_CONFIG",
-        description="Path to the S3 folder structure YAML file",
-    )
+    shared_structure: List[str] = Field(default_factory=lambda: ["common"])
 
 
 class PostgresSettings(BaseSettings):
@@ -139,6 +147,7 @@ class PostgresSettings(BaseSettings):
     @model_validator(mode="before")
     @classmethod
     def prefer_postgres_components(cls, data: Any) -> Any:
+        """Select the PostgreSQL components enabled by the settings."""
         if not isinstance(data, dict):
             return data
         component_fields = (
@@ -160,6 +169,7 @@ class PostgresSettings(BaseSettings):
 
     @property
     def url(self) -> str:
+        """Build the configured database connection URL."""
         if self.database_url:
             return self.database_url
         from sqlalchemy.engine import URL
@@ -175,9 +185,9 @@ class PostgresSettings(BaseSettings):
 
 
 class Neo4jSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
     url: Optional[str] = Field("bolt://localhost:7687", validation_alias="NEO4J_URL")
     username: Optional[str] = Field(None, validation_alias="NEO4J_USERNAME")
     password: Optional[str] = Field(None, validation_alias="NEO4J_PASSWORD")
@@ -185,9 +195,9 @@ class Neo4jSettings(BaseSettings):
 
 
 class RedisSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
     host: str = Field("localhost", validation_alias="REDIS_HOST")
     port: int = Field(6379, validation_alias="REDIS_PORT")
     password: Optional[str] = Field(None, validation_alias="REDIS_PASSWORD")
@@ -197,35 +207,44 @@ class RedisSettings(BaseSettings):
 
 # --- Connectors ---
 class Connectors(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
-    sharepoint_tenant_id: Optional[str] = Field(None, description="The ID of your tenant (e.g. 'mycompanyname')",
-                                                validation_alias="SHAREPOINT_TENANT_ID")
-    sharepoint_client_id: Optional[str] = Field(None,
-                                                description="The unique client identifier (also known as Application ID) used for authenticating requests to the SharePoint API.",
-                                                validation_alias="SHAREPOINT_CLIENT_ID")
-    sharepoint_client_secret: Optional[str] = Field(None,
-                                                    description="The client secret or password associated with the client application.",
-                                                    validation_alias="SHAREPOINT_CLIENT_SECRET")
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
+    sharepoint_tenant_id: Optional[str] = Field(
+        None,
+        description="The ID of your tenant (e.g. 'mycompanyname')",
+        validation_alias="SHAREPOINT_TENANT_ID",
+    )
+    sharepoint_client_id: Optional[str] = Field(
+        None,
+        description="The unique client identifier (also known as Application ID) used for authenticating requests to the SharePoint API.",
+        validation_alias="SHAREPOINT_CLIENT_ID",
+    )
+    sharepoint_client_secret: Optional[str] = Field(
+        None,
+        description="The client secret or password associated with the client application.",
+        validation_alias="SHAREPOINT_CLIENT_SECRET",
+    )
 
 
 # --- Microservices ---
 class MicroservicesSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
-    secret: Optional[str] = Field("dev-microservices-secret",
-                                  description="The secret to authenticate requests between microservices.'",
-                                  validation_alias="SECRET")
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
+    secret: Optional[str] = Field(
+        "dev-microservices-secret",
+        description="The secret to authenticate requests between microservices.'",
+        validation_alias="SECRET",
+    )
     task_ttl: int = Field(86400, description="Time-to-live for tasks in seconds.")
 
 
 # --- Auth and Security ---
 class JWTSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
     algorithm: str = Field("HS256", validation_alias="JWT_ALGORITHM")
     expire_minutes: int = Field(5, validation_alias="JWT_EXPIRE_MINUTES")
     secret: Optional[str] = Field(None, validation_alias="JWT_SECRET")
@@ -233,46 +252,71 @@ class JWTSettings(BaseSettings):
 
 # --- Models ---
 class AzureSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
-    endpoint: Optional[str] = Field(None,
-                                    description="The base URL for your Azure OpenAI resource (e.g. 'https://res-name.openai.azure.com/').",
-                                    validation_alias="AZURE_ENDPOINT")
-    deployment_name: Optional[str] = Field(None,
-                                           description="The custom name assigned to your model deployment (e.g. 'gpt-4-model').",
-                                           validation_alias="AZURE_DEPLOYMENT_NAME")
-    llm_api_version: Optional[str] = Field(None,
-                                           description="The API version for chat completions (e.g. '2024-02-15-preview').",
-                                           validation_alias="AZURE_CHAT_API_VERSION")
-    llm_api_key: Optional[str] = Field(None, description="The secret API key for your Azure OpenAI resource.",
-                                       validation_alias="AZURE_CHAT_API_KEY")
-    embedder_api_version: Optional[str] = Field(None,
-                                                description="The API version for the embedding model (e.g. '2023-05-15').",
-                                                validation_alias="AZURE_EMBEDDING_API_VERSION")
-    embedder_api_key: Optional[str] = Field(None, description="The secret API key for your Azure Embedding resource.",
-                                            validation_alias="AZURE_EMBEDDING_API_KEY")
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
+    endpoint: Optional[str] = Field(
+        None,
+        description="The base URL for your Azure OpenAI resource (e.g. 'https://res-name.openai.azure.com/').",
+        validation_alias="AZURE_ENDPOINT",
+    )
+    deployment_name: Optional[str] = Field(
+        None,
+        description="The custom name assigned to your model deployment (e.g. 'gpt-4-model').",
+        validation_alias="AZURE_DEPLOYMENT_NAME",
+    )
+    llm_api_version: Optional[str] = Field(
+        None,
+        description="The API version for chat completions (e.g. '2024-02-15-preview').",
+        validation_alias="AZURE_CHAT_API_VERSION",
+    )
+    llm_api_key: Optional[str] = Field(
+        None,
+        description="The secret API key for your Azure OpenAI resource.",
+        validation_alias="AZURE_CHAT_API_KEY",
+    )
+    embedder_api_version: Optional[str] = Field(
+        None,
+        description="The API version for the embedding model (e.g. '2023-05-15').",
+        validation_alias="AZURE_EMBEDDING_API_VERSION",
+    )
+    embedder_api_key: Optional[str] = Field(
+        None,
+        description="The secret API key for your Azure Embedding resource.",
+        validation_alias="AZURE_EMBEDDING_API_KEY",
+    )
 
 
 class GoogleSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
-    project_id: Optional[str] = Field(None, description="The GCP Project ID (e.g. 'my-awesome-ai-project').",
-                                      validation_alias="GOOGLE_PROJECT_ID")
-    region_llm: Optional[str] = Field(None, description="The GCP region for LLM services (e.g. 'us-east4').",
-                                      validation_alias="GOOGLE_REGION_LLM")
-    region_embedder: Optional[str] = Field(None,
-                                           description="The GCP region for embedding services (e.g. 'us-central1').",
-                                           validation_alias="GOOGLE_REGION_EMBEDDER")
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
+    project_id: Optional[str] = Field(
+        None,
+        description="The GCP Project ID (e.g. 'my-awesome-ai-project').",
+        validation_alias="GOOGLE_PROJECT_ID",
+    )
+    region_llm: Optional[str] = Field(
+        None,
+        description="The GCP region for LLM services (e.g. 'us-east4').",
+        validation_alias="GOOGLE_REGION_LLM",
+    )
+    region_embedder: Optional[str] = Field(
+        None,
+        description="The GCP region for embedding services (e.g. 'us-central1').",
+        validation_alias="GOOGLE_REGION_EMBEDDER",
+    )
 
 
 class OpenAISettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
-    api_key: Optional[str] = Field(None, description="The standard OpenAI API secret key (e.g. 'sk-proj-xyz...').",
-                                   validation_alias="OPENAI_API_KEY")
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
+    api_key: Optional[str] = Field(
+        None,
+        description="The standard OpenAI API secret key (e.g. 'sk-proj-xyz...').",
+        validation_alias="OPENAI_API_KEY",
+    )
 
 
 class OpenRouterSettings(BaseSettings):
@@ -334,9 +378,14 @@ class LLMConfig(BaseModel):
         default="{query}",
         description="User prompt template for this LLM configuration.",
     )
+    examples: str = Field(
+        default="",
+        description="Optional few-shot examples appended to the system prompt.",
+    )
 
     @model_validator(mode="after")
     def validate_reasoning_options(self) -> "LLMConfig":
+        """Validate reasoning options."""
         if self.reasoning_max_tokens is not None and self.reasoning_effort is not None:
             raise ValueError(
                 "reasoning_max_tokens cannot be combined with reasoning_effort."
@@ -360,17 +409,29 @@ class LLMConfig(BaseModel):
         return reasoning or None
 
 
+class GuardrailLLMConfig(LLMConfig):
+    provider: str
+    api_key_env_var: str
+
+
+class GuardrailConfig(BaseModel):
+    llm: GuardrailLLMConfig
+    rails: Dict[str, Any]
+
+
 AgentLLMSettings = LLMConfig
 
 
 class HuggingFaceSettings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      env_file=ENV_FILES)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, env_file=ENV_FILES
+    )
     api_token: Optional[str] = Field(
         None,
         description="The Hugging Face Hub User Access Token.",
-        validation_alias=AliasChoices("HUGGINGFACE_API_TOKEN", "HUGGINGFACEHUB_API_TOKEN"),
+        validation_alias=AliasChoices(
+            "HUGGINGFACE_API_TOKEN", "HUGGINGFACEHUB_API_TOKEN"
+        ),
     )
 
 
@@ -379,17 +440,21 @@ class ModelsSettings(BaseSettings):
     google: Optional[GoogleSettings] = Field(default_factory=GoogleSettings)
     openai: Optional[OpenAISettings] = Field(default_factory=OpenAISettings)
     openrouter: Optional[OpenRouterSettings] = Field(default_factory=OpenRouterSettings)
-    huggingface: Optional[HuggingFaceSettings] = Field(default_factory=HuggingFaceSettings)
+    huggingface: Optional[HuggingFaceSettings] = Field(
+        default_factory=HuggingFaceSettings
+    )
 
 
 class YamlConfigSource(PydanticBaseSettingsSource):
     """Loads top-level Settings values from focused YAML pipeline files."""
 
     def get_field_value(self, field: Any, field_name: str) -> Tuple[Any, str, bool]:
+        """Retrieve a field value from the configuration source."""
         return None, field_name, False
 
     @staticmethod
     def _merge(target: Dict[str, Any], source: Dict[str, Any]) -> None:
+        """Merge values from the source configuration into the target."""
         for key, value in source.items():
             if isinstance(value, dict) and isinstance(target.get(key), dict):
                 YamlConfigSource._merge(target[key], value)
@@ -397,6 +462,7 @@ class YamlConfigSource(PydanticBaseSettingsSource):
                 target[key] = value
 
     def __call__(self) -> Dict[str, Any]:
+        """Load and return settings from the configured sources."""
         data: Dict[str, Any] = {}
         for filename in PIPELINE_CONFIGS:
             path = CONFIG_DIR / filename
@@ -405,18 +471,21 @@ class YamlConfigSource(PydanticBaseSettingsSource):
             try:
                 content = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
             except yaml.YAMLError as exc:
-                raise ValueError(f"Invalid YAML configuration in {path}: {exc}") from exc
+                raise ValueError(
+                    f"Invalid YAML configuration in {path}: {exc}"
+                ) from exc
             if not isinstance(content, dict):
-                raise ValueError(f"Configuration file {path} must contain a YAML mapping.")
+                raise ValueError(
+                    f"Configuration file {path} must contain a YAML mapping."
+                )
             self._merge(data, content)
         return data
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore",
-                                      case_sensitive=True,
-                                      populate_by_name=True,
-                                      env_file=ENV_FILES)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=True, populate_by_name=True, env_file=ENV_FILES
+    )
 
     theme: str = Field("askme", validation_alias="THEME")
 
@@ -434,6 +503,18 @@ class Settings(BaseSettings):
     CHAT_HISTORY_BUFFER_SIZE: int = 8192
     WEB_SEARCH_TOP_PAGES: int = Field(default=3, ge=1, le=10)
     SEARXNG_URL: str = "http://localhost:8088"
+    # New strict routing contract: the router only returns self-contained tasks and
+    # can only select the specialists that are available for the current turn.
+    STRICT_ROUTER_ENABLED: bool = True
+    # Skip the intermediate evidence-summary LLM call when the retrieved text is
+    # small enough for the answer synthesizer to consume directly.
+    SEARCH_SUMMARY_MAX_CHARS: int = 12000
+    # Optional retrieval reranking. Empty mode disables it. Supported modes are
+    # the ones accepted by Reranker.run (semantic_rerank, rankgpt, google, cohere,
+    # sentence_transformer).
+    RERANKER_MODE: str = ""
+    RERANKER_TOP_N: int = 10
+    RERANKER_MIN_SCORE_RATIO: float = Field(default=0.5, ge=0.0, le=1.0)
     CHAT_ATTACHMENT_MAX_FILES: int = Field(default=5, ge=1, le=10)
     CHAT_ATTACHMENT_MAX_FILE_BYTES: int = Field(default=10_000_000, ge=1)
     CHAT_ATTACHMENT_MAX_TOTAL_BYTES: int = Field(default=20_000_000, ge=1)
@@ -447,8 +528,8 @@ class Settings(BaseSettings):
     # --- Typed YAML configuration ---
     credentials: CredentialsSettings = Field(default_factory=CredentialsSettings)
 
-    llm_chat: LLMConfig = Field(default_factory=LLMConfig)
-    llm_helper: LLMConfig = Field(default_factory=LLMConfig)
+    llm_chat_name: LLMConfig = Field(default_factory=LLMConfig)
+    guardrail: GuardrailConfig
     llm_doc: LLMConfig = Field(default_factory=LLMConfig)
     embedder: EmbedderConfig = Field(
         default_factory=lambda: EmbedderConfig(
@@ -468,6 +549,7 @@ class Settings(BaseSettings):
 
     @computed_field
     def STORAGE_PATH(self) -> Path:
+        """Return the configured storage directory."""
         configured_path = os.getenv("STORAGE_PATH")
         if configured_path:
             return Path(configured_path)
@@ -477,50 +559,54 @@ class Settings(BaseSettings):
 
     @computed_field
     def STORAGE_TEMP_DOCS(self) -> Path:
+        """Return the temporary-document storage directory."""
         return self.STORAGE_PATH.parent / "temp"
 
     @computed_field
     def STORAGE_FAILED_DOCS(self) -> Path:
+        """Return the failed-document storage directory."""
         return self.STORAGE_PATH.parent / "failed"
 
     @computed_field
     def STORAGE_MARKDOWN(self) -> Path:
+        """Return the Markdown storage directory."""
         return self.STORAGE_PATH.parent / "markdowns"
 
     @computed_field
     def STORAGE_CHATS(self) -> Path:
+        """Return the chat storage directory."""
         return self.STORAGE_PATH.parent / "chats"
 
     @computed_field
     def STORAGE_WIKI(self) -> Path:
+        """Return the wiki storage directory."""
         return self.STORAGE_PATH.parent / "wiki"
 
     @computed_field
     def SECRET_KEY_PATH(self) -> Path:
+        """Return the path to the application secret key."""
         return CONFIG_DIR / "secret_key.txt"
 
     @computed_field
     def GOOGLE_CREDENTIALS_PATH(self) -> Path:
+        """Return the path to the Google credentials file."""
         configured_path = os.getenv("GOOGLE_CREDENTIALS_PATH")
-        return Path(configured_path) if configured_path else CONFIG_DIR / "google_credentials.json"
-
-    @computed_field
-    def DEFAULT_PROMPTS_PATH(self) -> Path:
-        return CONFIG_DIR / "prompts" / "default"
-
-    @computed_field
-    def THEME_PROMPTS_PATH(self) -> Path:
-        return CONFIG_DIR / "prompts" / self.theme
+        return (
+            Path(configured_path)
+            if configured_path
+            else CONFIG_DIR / "google_credentials.json"
+        )
 
     @classmethod
     def settings_customise_sources(
-            cls,
-            settings_cls: Type[BaseSettings],
-            init_settings: PydanticBaseSettingsSource,
-            env_settings: PydanticBaseSettingsSource,
-            dotenv_settings: PydanticBaseSettingsSource,
-            file_secret_settings: PydanticBaseSettingsSource,
+        cls,
+        settings_cls: Type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
     ) -> Tuple[PydanticBaseSettingsSource, ...]:
+        """Configure the sources used to load application settings."""
         return (
             init_settings,  # 1. Arguments passed to constructor
             env_settings,  # 2. Environment Variables
@@ -537,6 +623,7 @@ class SettingsManager:
     _lock: ClassVar[Lock] = Lock()
 
     def __new__(cls) -> "SettingsManager":
+        """Create or return the SettingsManager instance."""
         if cls._instance is None:
             with cls._lock:
                 if cls._instance is None:
@@ -545,9 +632,11 @@ class SettingsManager:
 
     @classmethod
     def get_instance(cls) -> "SettingsManager":
+        """Return instance."""
         return cls()
 
     def get_settings(self) -> Settings:
+        """Return settings."""
         cls = type(self)
         if cls._settings is None:
             with cls._lock:
@@ -557,7 +646,9 @@ class SettingsManager:
                     except Exception:
                         logger.exception("Failed to load configuration")
                         raise
-                    logger.info(f"Loaded configuration for Theme: {cls._settings.theme}")
+                    logger.info(
+                        f"Loaded configuration for Theme: {cls._settings.theme}"
+                    )
                     logger.info(
                         "Active Port: %s | Workers: %s",
                         cls._settings.system.port,

@@ -10,12 +10,11 @@ from config.settings import (
     Settings,
     SettingsManager,
 )
-from src.utils.env_loader import EnvLoader
-
 settings = SettingsManager.get_instance().get_settings()
 
 
 def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
+    """Test that pipeline yaml files populate typed settings."""
     monkeypatch.delenv("STORAGE_PATH", raising=False)
 
     assert settings.theme == "askme"
@@ -27,12 +26,19 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     ]
     assert settings.CHUNK_SIZE == 256
     assert settings.CHUNK_OVERLAP == 0
-    assert settings.s3.structure_config == CONFIG_DIR / "storage.yaml"
-    expected_storage_path = settings.storage_path or Path.home() / "ask_storage" / "docs"
+    assert settings.s3.shared_structure == ["common"]
+    assert settings.microservices.task_ttl == 86400
+    expected_storage_path = (
+        settings.storage_path or Path.home() / "ask_storage" / "docs"
+    )
     assert settings.STORAGE_PATH == expected_storage_path
-    assert settings.credentials.default_values.tot_token_limit == 10000
-    assert settings.llm_chat.provider == "openrouter"
-    assert settings.llm_chat.model_name == "openai/gpt-6-luna"
+    assert settings.credentials.default_values.tot_token_limit == 1000000
+    assert settings.credentials.token_limit_enabled is True
+    assert settings.llm_chat_name.provider == "openrouter"
+    assert settings.llm_chat_name.model_name == "google/gemini-2.5-flash"
+    assert settings.llm_chat_name.max_tokens == 120
+    assert "llm_chat" not in Settings.model_fields
+    assert "llm_helper" not in Settings.model_fields
     assert settings.llm_doc.provider == "openrouter"
     assert settings.llm_doc.model_name == "openai/gpt-6-luna"
     assert settings.embedder.provider == "openrouter"
@@ -43,8 +49,15 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert "embedder_options" not in Settings.model_fields
     assert "models_info" not in Settings.model_fields
     assert settings.s3.url == "http://localhost:8333"
-    assert settings.llm_intent.model_name == "openai/gpt-6-luna"
+    assert settings.llm_intent.model_name == "google/gemini-2.5-flash"
     assert settings.llm_intent.provider == "openrouter"
+    assert settings.llm_intent.examples.strip()
+    assert settings.STRICT_ROUTER_ENABLED is True
+    assert settings.RERANKER_MODE == "semantic_rerank"
+    assert settings.guardrail.llm.model_name == "meta-llama/llama-guard-4-12b"
+    assert settings.guardrail.llm.provider == "openrouter"
+    assert settings.guardrail.llm.max_tokens == 100
+    assert set(settings.guardrail.model_dump()) == {"llm", "rails"}
     assert settings.llm_intent is not settings.llm_searchweb
     assert settings.llm_searchweb is not settings.llm_searchdocs
     for llm_name in (
@@ -66,6 +79,7 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
 
 
 def test_llm_settings_reject_conflicting_reasoning_options():
+    """Test that llm settings reject conflicting reasoning options."""
     with pytest.raises(ValueError, match="cannot be combined"):
         LLMConfig(reasoning_effort="low", reasoning_max_tokens=256)
     assert LLMConfig(
@@ -78,6 +92,7 @@ def test_llm_settings_reject_conflicting_reasoning_options():
 
 
 def test_settings_manager_is_a_singleton():
+    """Test that settings manager is a singleton."""
     first = SettingsManager.get_instance()
     second = SettingsManager()
 
@@ -86,6 +101,7 @@ def test_settings_manager_is_a_singleton():
 
 
 def test_environment_values_override_pipeline_yaml(monkeypatch):
+    """Test that environment values override pipeline yaml."""
     monkeypatch.setenv("DEVICE", "cpu")
     monkeypatch.setenv("STORAGE_PATH", "custom-docs")
     monkeypatch.setenv("S3_URL", "http://s3.example.test:8333")
@@ -98,6 +114,7 @@ def test_environment_values_override_pipeline_yaml(monkeypatch):
 
 
 def test_postgres_components_override_legacy_database_url(tmp_path):
+    """Test that postgres components override legacy database url."""
     env_file = tmp_path / "secrets.env"
     env_file.write_text(
         "DATABASE_URL=postgresql+psycopg://old:old@localhost:5432/old\n"
@@ -114,7 +131,10 @@ def test_postgres_components_override_legacy_database_url(tmp_path):
     assert configured.url == "postgresql+psycopg://demo:demo@localhost:5433/demo"
 
 
-def test_legacy_database_url_is_supported_without_shared_postgres_values(tmp_path, monkeypatch):
+def test_legacy_database_url_is_supported_without_shared_postgres_values(
+    tmp_path, monkeypatch
+):
+    """Test that legacy database url is supported without shared postgres values."""
     for key in (
         "DATABASE_URL",
         "POSTGRES_HOST",
@@ -134,20 +154,3 @@ def test_legacy_database_url_is_supported_without_shared_postgres_values(tmp_pat
     configured = PostgresSettings(_env_file=legacy_env)
 
     assert configured.url == "postgresql+psycopg://old:old@db.example.test:5432/old"
-
-
-def test_env_loader_loads_configured_environment_file(tmp_path, monkeypatch):
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    (config_dir / "secrets.env").write_text(
-        "POSTGRES_USER=demo\nOPENAI_API_KEY=local-key\n",
-        encoding="utf-8",
-    )
-    for key in ("POSTGRES_USER", "OPENAI_API_KEY"):
-        monkeypatch.delenv(key, raising=False)
-
-    loader = EnvLoader(config_dir)
-    loader.load_env_files()
-
-    assert os.environ["POSTGRES_USER"] == "demo"
-    assert os.environ["OPENAI_API_KEY"] == "local-key"

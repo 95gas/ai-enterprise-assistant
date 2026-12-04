@@ -25,12 +25,13 @@ import * as ContextMenu from "@radix-ui/react-context-menu"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
 import { Await, NavLink, useLocation, useNavigate } from "react-router-dom"
-import { Edit2, MessagesSquare, Plus, Trash2 } from "lucide-react"
+import { Edit2, MessagesSquare, Plus, Search, Trash2 } from "lucide-react"
 import { FormEvent, Suspense, useEffect, useState } from "react"
 import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
 import { Alert } from "@/components/ui/alert"
 import Repeat from "@/components/ui/custom/repeat"
 import NewChatDialog from "./NewChatDialog"
+import SearchChatsDialog from "./SearchChatsDialog"
 
 function RecentChatsError({ open }: { open: boolean }) {
   return open
@@ -204,14 +205,25 @@ function RecentChatsGroup({
   chats: Chat[] | Promise<Chat[]>
   open: boolean
 }) {
+  const [searchOpen, setSearchOpen] = useState(false)
+
   return (
     <SidebarGroup>
       <SidebarGroupLabel><Trans>Recent chats</Trans></SidebarGroupLabel>
+      <SidebarGroupAction
+        className="right-10"
+        aria-label={t`Search chats`}
+        title={t`Search chats`}
+        onClick={() => setSearchOpen(true)}
+      >
+        <Search />
+      </SidebarGroupAction>
       <NewChatDialog>
-        <SidebarGroupAction>
+        <SidebarGroupAction aria-label={t`New chat`} title={t`New chat`}>
           <Plus /> <span className="sr-only"><Trans>New chat</Trans></span>
         </SidebarGroupAction>
       </NewChatDialog>
+      <SearchChatsDialog chats={chats} open={searchOpen} onOpenChange={setSearchOpen} />
       <SidebarGroupContent>
         <SidebarMenu>
           <Suspense fallback={<Repeat times={5}><SidebarMenuSkeleton showIcon /></Repeat>}>

@@ -185,7 +185,7 @@ services:
         container_name: chat-service
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.services.chat.app"]
+        command: ["python", "-m", "src.features.rag.chat.app"]
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_URL: http://auth-service:8000
@@ -193,7 +193,6 @@ services:
             OTEL_SERVICE_NAME: chat-service
             CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
-            NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
             OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
             OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
         volumes:
@@ -220,7 +219,7 @@ services:
         container_name: auth-service
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.services.authentication.app"]
+        command: ["python", "-m", "src.features.authentication.app"]
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_PORT: 8000
@@ -237,7 +236,7 @@ services:
         container_name: rag-service
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.services.rag.app"]
+        command: ["python", "-m", "src.features.rag.knowledge.api.app"]
         environment:
             <<: *backend-common-env
             RAG_SERVICE_PORT: 8000
@@ -270,7 +269,7 @@ services:
         container_name: md-maker
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "uvicorn", "src.services.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
+        command: ["python", "-m", "uvicorn", "src.features.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
             OTEL_SERVICE_NAME: md-maker
@@ -292,7 +291,7 @@ services:
         container_name: md-ingestor
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "uvicorn", "src.services.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
+        command: ["python", "-m", "uvicorn", "src.features.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
             OTEL_SERVICE_NAME: md-ingestor
@@ -318,7 +317,7 @@ services:
         container_name: temporal-worker
         image: demo-backend-services:latest
         pull_policy: never
-        command: ["python", "-m", "src.services.temporal.worker"]
+        command: ["python", "-m", "src.features.temporal.worker"]
         environment:
             <<: *backend-common-env
             TEMPORAL_ENABLED: "true"
@@ -355,7 +354,6 @@ services:
             TEMPORAL_ENABLED: "true"
             CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
-            NEMO_GUARDRAILS_CONFIG: ${NEMO_GUARDRAILS_CONFIG:-/demo/server/config/guardrails}
         ports:
             - "${SERVER_PORT:-8080}:8080"
         volumes:
@@ -392,7 +390,7 @@ services:
             dockerfile: docker/services/Dockerfile
         container_name: evaluation
         command: >
-            uvicorn src.services.evaluation.app:app
+            uvicorn src.features.evaluation.app:app
             --host 0.0.0.0 --port 8012 --log-level info --loop asyncio
         environment:
             # NeMo Evaluator endpoint (set to running NeMo instance or leave default)

@@ -132,7 +132,6 @@ msgstr "聊天"
 #: src/components/ui/custom/confirm-dialog.tsx:100
 #: src/components/sections/UserProfileDialog.tsx:360
 #: src/components/sections/DocumentSelectorDialog.tsx:154
-#: src/components/sections/ChatFeedbackDialog.tsx:169
 msgid "Continue"
 msgstr "继续"
 
@@ -166,10 +165,6 @@ msgstr "{objectName} 已成功删除"
 #: src/components/sections/TokenUsageDialog.tsx:81
 msgid "Details on the usage of tokens"
 msgstr "令牌使用详细信息"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:100
-msgid "Did the message answer your question in a complete and informative way?"
-msgstr "此消息是否完整且信息丰富地回答了您的问题？"
 
 #: src/components/sections/ChatTextbox.tsx:153
 msgid "Docs"
@@ -238,18 +233,13 @@ msgstr "错误 404：页面未找到"
 msgid "Error loading the document"
 msgstr "加载文档时出错"
 
+#: src/components/ui/custom/document-viewer.tsx
+msgid "Deleted from the knowledge base"
+msgstr "已从知识库中删除"
+
 #: src/components/sections/ChatMessages.tsx:155
 msgid "Expand"
 msgstr "展开"
-
-#: src/components/sections/ChatMessages.tsx:141
-#: src/components/sections/ChatFeedbackDialog.tsx:88
-msgid "Feedback"
-msgstr "反馈"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:165
-msgid "Feedback correctly submitted"
-msgstr "反馈已成功提交"
 
 #: src/components/sections/DocumentSelectorDialog.tsx:49
 #: src/components/sections/DocumentSelectorDialog.tsx:90
@@ -385,16 +375,6 @@ msgstr "消息信息"
 msgid "Message is over the maximum allowed length"
 msgstr "消息超过允许的最大长度"
 
-#. placeholder {0}: "500"
-#: src/components/sections/ChatFeedbackDialog.tsx:41
-msgid "Message is over the maximum allowed length ({0} characters)"
-msgstr "消息超过允许的最大长度（{0} 字符）"
-
-#. placeholder {0}: userMessage.mode
-#: src/components/sections/MessageInfoDialog.tsx:21
-msgid "Mode: {0, select, chat {Chat} search {Search} focus {Focus} other {Unknown}}"
-msgstr "模式：{0, select, chat {聊天} search {搜索} focus {聚焦} other {未知}}"
-
 #: src/components/sections/TokenUsageDialog.tsx:28
 #: src/components/sections/ChatTextbox.tsx:146
 msgid "Model"
@@ -430,18 +410,9 @@ msgstr "下次重置"
 msgid "No results."
 msgstr "无结果。"
 
-#: src/components/sections/DocumentSelectorDialog.tsx:110
-msgid "No selected documents, focus mode requires at least one selected document"
-msgstr "未选择文档，聚焦模式需要至少选择一个文档"
-
 #: src/components/sections/DocumentSelectorDialog.tsx:112
 msgid "No selected documents, the search will consider all documents available"
 msgstr "未选择文档，搜索将考虑所有可用文档"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:155
-#: src/components/sections/ChatFeedbackDialog.tsx:157
-msgid "Other comments"
-msgstr "其他评论"
 
 #. placeholder {0}: table.getState().pagination.pageIndex + 1
 #. placeholder {1}: table.getPageCount()
@@ -477,10 +448,6 @@ msgstr "个人资料"
 msgid "Profile correctly updated"
 msgstr "个人资料更新成功"
 
-#: src/components/sections/ChatFeedbackDialog.tsx:89
-msgid "Provide a feedback to improve the conversation"
-msgstr "提供反馈以改进对话"
-
 #: src/components/sections/TokenUsageDialog.tsx:31
 msgid "Provider"
 msgstr "服务提供商"
@@ -502,10 +469,6 @@ msgstr "最近聊天"
 #: src/components/sections/ChatMessages.tsx:159
 msgid "Regenerate"
 msgstr "重新生成"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:137
-msgid "Relevant sources"
-msgstr "相关来源"
 
 #. placeholder {0}: userMessage.documents.length
 #. placeholder {1}: userMessage.documents.map(d => <li key={d.filename}>{ d.filename }</li>)
@@ -568,7 +531,6 @@ msgid "Something went wrong, retry or change question."
 msgstr "出现错误，请重试或更换问题。"
 
 #: src/components/sections/UserProfileDialog.tsx:361
-#: src/components/sections/ChatFeedbackDialog.tsx:170
 msgid "Submit"
 msgstr "提交"
 
@@ -623,10 +585,6 @@ msgstr "令牌总重置周期"
 msgid "Trial expiry date"
 msgstr "试用到期日期"
 
-#: src/components/sections/ChatFeedbackDialog.tsx:118
-msgid "Understandable answer"
-msgstr "易于理解的回答"
-
 #: src/routes/documents/UploadDocumentsCard.tsx:181
 msgid "Upload"
 msgstr "上传"
@@ -668,10 +626,6 @@ msgstr "已使用来源：<0>{0, plural, =0 {<1>无</1>} other {{1}}}</0>"
 msgid "Used tokens: {0} (input), {1} (output)"
 msgstr "使用的令牌：{0}（输入），{1}（输出）"
 
-#: src/components/sections/ChatFeedbackDialog.tsx:99
-msgid "Useful answer"
-msgstr "有用的回答"
-
 #: src/routes/AppSidebar.tsx:207
 msgid "user"
 msgstr "用户"
@@ -679,10 +633,6 @@ msgstr "用户"
 #: src/routes/AppSidebar.tsx:197
 msgid "User Data"
 msgstr "用户数据"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:119
-msgid "Was the provided answer easy to understand?"
-msgstr "所提供的答案是否易于理解？"
 
 #: src/components/sections/ChatTextbox.tsx:160
 msgid "Web"
@@ -695,10 +645,6 @@ msgstr "网页搜索"
 #: src/components/sections/ChatMessages.tsx:105
 msgid "Web sources:"
 msgstr "网页来源："
-
-#: src/components/sections/ChatFeedbackDialog.tsx:138
-msgid "Were the sources found relevant to your questions?"
-msgstr "找到的来源是否与您的问题相关？"
 
 #: src/components/sections/ChatTextbox.tsx:75
 msgid "You are editing a message, any following messages from the selected will be deleted."

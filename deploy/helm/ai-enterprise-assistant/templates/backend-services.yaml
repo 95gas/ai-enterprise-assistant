@@ -1,0 +1,23 @@
+{{- $root := . -}}
+{{- range $name, $service := .Values.services }}
+{{- if and $service.enabled $service.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "assistant.fullname" $root }}-{{ $name }}
+  labels:
+    {{- include "assistant.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ $root.Release.Name }}
+    app.kubernetes.io/component: {{ $name }}
+  ports:
+    - name: http
+      port: {{ $service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

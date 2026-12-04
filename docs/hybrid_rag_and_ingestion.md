@@ -1,12 +1,33 @@
-# Hybrid RAG Engine & Document Ingestion Pipeline
+# Vector RAG Engine & Document Ingestion Pipeline
 
-`ai-enterprise-assistant` implements a **Temporal-orchestrated ingestion pipeline** (`raw → Markdown (md-converter / md_maker) → S3 → chunk → embed → Neo4j`) with **UUIDv7 `KnowledgeSourceID` provenance tracing** (`server/src/knowledge/provenance.py`) paired with a **Hybrid Retrieval-Augmented Generation (`rag`) service** that fuses dense vector similarity search with Neo4j Knowledge Graph traversal and neural/LLM reranking.
+The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`server/src/domain/knowledge/provenance.py`) into retrieval and citations.
 
-Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
+Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`server/src/api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
 
 ### Live document processing status
 
-The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed states. The gateway and worker services share the configured Redis Socket.IO message queue so updates are delivered across process boundaries. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
+The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed/cancelled states. Events emitted during page processing include that page's zero-based index and the document's page count, allowing the UI to show document-level progress without restarting at each page. The gateway and worker services share the configured Redis Socket.IO message queue so updates are delivered across process boundaries. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
+
+### Per-document cancellation and indexing
+
+The upload UI can stop an individual queued or active document through `POST /general/v0/docs/process/{source_id}/cancel`; other documents in the same upload continue. Cancellation is owner-scoped and recorded in Redis so the gateway and Temporal workers observe the same request. Extraction and embedding check for cancellation between processing operations; an already-running extraction or embedding request may finish before the stop takes effect.
+
+`md_ingestor` stages all pages' chunks and embeddings in memory and writes them to the vector store once per document, rather than indexing page-by-page. If cancellation races with the final write, the ingestor removes that document's S3 Markdown and vector-store data. Temporary Markdown and upload provenance are also cleaned up. A cleanup failure is reported as a processing failure rather than a successful stop. Staging a whole document before indexing increases memory use for large documents.
+
+### Duplicate detection on upload
+
+`POST /general/v0/docs/process` (`server/src/features/rag/knowledge/api/routes/ingestion.py`) checks each file for duplicates before it is written to the temporary directory or queued for Temporal. The check is `Neo4jDBManager.check_duplicate_doc(s3_bucket, s3_path, filename)` (`server/src/shared/connectors/neo4j/manager.py`), which counts `Chunk` nodes matching all three values exactly. A match skips the file with `"File already stored."`; skipped files are returned in `result["skipped"]`, and if every file is skipped the endpoint returns HTTP 400. The upload UI also ignores a dropped file whose name is already in the current selection, and the legacy Flask route (`server/src/api/ingest.py`) additionally rejects a filename repeated within the same request (`"File duplicated."`).
+
+Filenames are normalised with `sanitize_name` before the check: any character outside `a-zA-Z0-9-` in the base name becomes `_`, so `Report v1.pdf` and `Report_v1.pdf` count as the same document.
+
+**Known limitations**
+
+- **Private and common copies are not detected as duplicates.** Private uploads are stored as `s3_bucket="users"`, `s3_path="Private"`, and common uploads as `s3_bucket="shared"`, `s3_path="Common"` (or the chosen path). Because the check matches the exact `(s3_bucket, s3_path, filename)` triple, the same file can be stored once as private and once as common.
+- **Private documents are not scoped per user in the check.** The query does not filter by owner, and every private upload uses `s3_path="Private"`. A private document with the same filename uploaded by another user is therefore likely to be rejected as already stored. This follows from the query and has not been verified by a test.
+- **No content-based detection.** Only names and locations are compared, so a renamed copy of the same file is stored again.
+- **No atomic guarantee.** The check runs at the start of the request, while chunks are written to Neo4j at the end of the Temporal workflow, so two concurrent uploads of the same file can both pass. No uniqueness constraint on the document key was found.
+- **No replace/overwrite path.** A new version of an existing file must be deleted first (`DELETE /general/v0/docs/{s3_bucket}/{s3_path}/{filename}`) before it can be uploaded.
+- **Skipped duplicates surface as a generic failure.** The upload dialog lists them under "Processing failed for: …" without saying they were duplicates.
 
 ---
 
@@ -20,101 +41,85 @@ flowchart LR
         S3Raw["S3 Raw Bucket"]
     end
 
-    subgraph Stage1["Stage 1: MD Maker (services/md_maker/)"]
+    subgraph Stage1["Stage 1: MD Maker (server/src/features/md_maker/)"]
         Parsers["Format Parsers<br/>PDF | Office | Generic"]
         Part["Partitioner & Table Parser<br/>(parser/table.py)"]
         VLM["Multimodal Enrichment<br/>Images | Slides | Tables | LangDet"]
         MDVal["Memory & MD Validator"]
     end
 
-    subgraph Stage2["Stage 2: MD Ingestor (services/md_ingestor/)"]
-        Chunk["Structure-Aware Chunker<br/>(pipeline/chunker.py)"]
-        Embed["Batch Embedder<br/>(pipeline/embedder.py)"]
-        GraphExt["Entity & Relation Extractor<br/>(knowledge/graph/)"]
+    subgraph Stage2["Stage 2: MD Ingestor (server/src/features/md_ingestor/)"]
+        StoreMD["Upload Markdown pages to S3"]
+        Chunk["Structure-Aware Chunker<br/>(core/chunker.py)"]
+        Embed["Batch Embedder<br/>(core/embedder.py)"]
     end
 
     subgraph Stores["Knowledge Stores"]
         S3MD[("S3 Markdown Store")]
-        VecDB[("Vector Index")]
-        Neo4j[("Neo4j Knowledge Graph")]
+        Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Hybrid RAG (services/rag/)"]
-        Filter["Metadata & RBAC Filters<br/>(filters.py)"]
-        VecRAG["VectorRAG<br/>(vector_rag.py)"]
-        GraphRAG["GraphRAG<br/>(graph_rag.py)"]
-        Rerank["Cross-Encoder / LLM Reranker<br/>(reranker.py)"]
-        Orch["RAG Orchestrator<br/>(orchestrator.py)"]
+    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/rag/knowledge/)"]
+        Filter["Metadata & RBAC Filters<br/>(retrieval/filters.py)"]
+        Retriever["Vector + Full-Text Retriever<br/>(retrieval/retriever.py)"]
+        Rerank["Cross-Encoder / LLM Reranker<br/>(retrieval/reranker.py)"]
     end
 
     Upload & SP & S3Raw --> Parsers
     Parsers --> Part --> VLM --> MDVal
-    MDVal --> S3MD
-    MDVal --> Chunk
-    Chunk --> Embed --> VecDB
-    Chunk --> GraphExt --> Neo4j
+    MDVal --> StoreMD --> S3MD
+    StoreMD --> Chunk
+    Chunk --> Embed --> Neo4j
 
-    Filter --> VecRAG & GraphRAG
-    VecDB --> VecRAG
-    Neo4j --> GraphRAG
-    VecRAG & GraphRAG --> Orch --> Rerank
+    Filter --> Retriever
+    Neo4j --> Retriever --> Rerank
 ```
 
 ---
 
-## Stage 1: Document Conversion (`services/md_maker/`)
+## Stage 1: Document Conversion (`server/src/features/md_maker/`)
 
 The **`md_maker`** microservice converts heterogeneous enterprise files into clean, self-contained, semantically enriched Markdown documents.
 
-### 1. Multi-Format Parsers (`md_maker/parser/`)
+### 1. Multi-Format Parsers (`core/parser/`)
 - **`pdf.py`**: Extracts text blocks, layout coordinates, embedded images, and multi-column structures from PDF documents.
 - **`office.py`**: Parses Microsoft Office formats (`.docx`, `.pptx`, `.xlsx`), preserving slide boundaries, speaker notes, sheet names, and document hierarchy.
 - **`generic.py`**: Handles Markdown, plain text, CSV, HTML, and structured text files.
 
 ### 2. Structural Partitioning & Table Enrichment
-- **`partitioner.py`**: Splits raw parsed elements into typed blocks (Headings, Narrative Text, Tables, Figures, Slides).
-- **`common/document_processing/parser/table.py`**: Reconstructs complex tables into valid Markdown tables and invokes `common/document_processing/services/llm_service.py` with `prompts/table_descr.md` to generate a natural-language semantic summary of each table's contents and metrics.
+- **`core/partitioner.py`**: Splits raw parsed elements into typed blocks (Headings, Narrative Text, Tables, Figures, Slides).
+- **`server/src/shared/document_processing/parser/table.py`**: Reconstructs complex tables into valid Markdown tables and invokes `server/src/shared/document_processing/services/llm_service.py` with `core/prompts/table_descr.md` to generate a natural-language semantic summary of each table's contents and metrics.
 
 ### 3. Multimodal & Linguistic Enrichment
-- **Image Description (`prompts/img_descr.md`)**: Vision-Language Models (VLMs) describe charts, diagrams, schematics, and screenshots embedded in PDFs/documents so visual knowledge becomes searchable via text and vector queries.
-- **Slide Description (`prompts/slide_descr.md`)**: Synthesizes slide visuals + bullet points + speaker notes into cohesive slide-level summaries.
-- **Language Detection (`utils/language_detector.py` & `prompts/lang_det.md`)**: Tags each document and section with ISO language codes (e.g., `en`, `it`, `zh`) for downstream filtering and tokenizer selection.
-- **Validation (`memory/manager.py` & `memory/validator.py`)**: Ensures generated Markdown conforms to `common/schema/documents.py` before persisting to S3 (`common/connectors/s3/manager.py`).
+- **Image Description (`core/prompts/img_descr.md`)**: Vision-Language Models (VLMs) describe charts, diagrams, schematics, and screenshots embedded in PDFs/documents so visual knowledge becomes searchable via text and vector queries.
+- **Slide Description (`core/prompts/slide_descr.md`)**: Synthesizes slide visuals + bullet points + speaker notes into cohesive slide-level summaries.
+- **Language Detection (`core/utils/language_detector.py` & `core/prompts/lang_det.md`)**: Tags each document and section with ISO language codes (e.g., `en`, `it`, `zh`) for downstream filtering and tokenizer selection.
+- **Validation (`core/memory/manager.py` & `core/memory/validator.py`)**: Ensures generated Markdown conforms to `server/src/shared/schema/documents.py` before persisting to S3 (`server/src/shared/connectors/s3/manager.py`).
 
 ---
 
-## Stage 2: Chunking & Dual Indexing (`services/md_ingestor/`)
+## Stage 2: Chunking & Vector Indexing (`server/src/features/md_ingestor/`)
 
 The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (directly via HTTP or orchestrated asynchronously via Temporal `activities.py`).
 
-1. **Structure-Aware Chunking (`pipeline/chunker.py`)**:
+1. **Structure-Aware Chunking (`core/chunker.py`)**:
    - Respects Markdown heading hierarchies (`#`, `##`, `###`), code fences, and table boundaries so tables and semantic sections are not arbitrarily severed mid-row.
    - Attaches rich provenance metadata to every chunk: `document_id`, `filename`, `page_number`, `section_title`, `language`, `source_type` (S3/SharePoint/Upload), and access-control tags.
-2. **Dense Vector Embedding (`pipeline/embedder.py`)**:
-   - Computes dense vector representations using the configured embedding model in `models.yaml` and `common/models/manager.py`.
-3. **Knowledge Graph Extraction & Dual Persistence (`pipeline/ingestor.py` & `src/knowledge/graph/`)**:
-   - Extracts domain entities (`entities.py`, `schema/knowledge_graph.py`) and semantic relationships (`MENTIONS`, `PART_OF`, `RELATES_TO`, `AUTHORED_BY`).
-   - Upserts nodes and edges into **Neo4j** via `knowledge/graph/manager.py` and `common/connectors/neo4j/manager.py`.
-   - Upserts chunk vectors and metadata payloads into the **Vector Store** via `knowledge/vector/manager.py`.
+2. **Dense Vector Embedding (`core/embedder.py`)**:
+   - Computes dense vector representations using the configured embedding model in `models.yaml` and `server/src/shared/models/manager.py`; cancellation checks stop further embedding work.
+3. **Vector Indexing (`core/ingestor.py` & `src/domain/knowledge/vector/`)**:
+   - Stages all pages for a document before converting its embedded chunks and metadata into vector-store records.
+   - Upserts chunk text, embeddings, and metadata into Neo4j via `server/src/domain/knowledge/vector/manager.py`.
 
----
+## Stage 3: Knowledge-Retrieval (`server/src/features/rag/knowledge/`)
 
-## Stage 3: Hybrid RAG Retrieval (`services/rag/`)
+When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 
-When a user or agent submits a query, `rag/app.py` delegates to `rag/orchestrator.py`, which coordinates four specialized components:
-
-### 1. Pre-Retrieval Metadata & Security Filtering (`filters.py`)
-- Translates user RBAC permissions, selected document IDs (from `Focus` workflow), date ranges, and language preferences into backend-native filter predicates for both the Vector Store and Neo4j.
+### 1. Pre-Retrieval Metadata & Security Filtering (`retrieval/filters.py`)
+- Translates user RBAC permissions and selected documents, pages, and chunks into backend-native predicates for the indexed chunks.
 - Verified by `server/tests/test_retriever_filters.py`.
 
-### 2. Dense Vector Retrieval (`vector_rag.py`)
-- Encodes the user query (and optional multi-query expansions) into dense vectors.
-- Performs top-$k$ approximate nearest neighbor (ANN) search constrained by `RetrieverFilters`.
-
-### 3. Knowledge Graph Retrieval (`graph_rag.py`)
-- Identifies key entities in the user query and matches them against Neo4j nodes (`knowledge/graph/manager.py`).
-- Traverses $n$-hop subgraphs to retrieve multi-hop relational facts that pure cosine similarity often misses (e.g., cross-document dependencies, component hierarchies, organizational relationships).
-
-### 4. Fusion & Neural/LLM Reranking (`orchestrator.py` & `reranker.py`)
-- Deduplicates and merges candidate chunks from `VectorRAG` and `GraphRAG` using Reciprocal Rank Fusion (RRF) or weighted score normalization.
-- Passes the merged top-$N$ candidates through `reranker.py` (Cross-Encoder or LLM relevance scorer) to select the highest-precision top-$k$ context passages returned to the chat agent's document-search tool.
+### 2. Hybrid Vector and Full-Text Retrieval (`retrieval/retriever.py`)
+- Encodes the user query and searches the vector index for semantically similar chunks.
+- Searches the full-text index for keyword matches, combines the candidate rankings, and returns the top results.
+- Applies the same visibility and selection filters to both searches.

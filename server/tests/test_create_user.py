@@ -1,21 +1,25 @@
 import sys
 
 from scripts import create_user
-from src.services.authentication.hashing import PasswordHasher
+from src.features.authentication.hashing import PasswordHasher
 
 
 def test_create_user_hashes_password_before_saving(monkeypatch):
+    """Test that create user hashes password before saving."""
     saved = {}
 
     class FakeManager:
         def initialize(self):
+            """Initialize the fake service manager."""
             pass
 
     class FakeUserRepo:
         def __init__(self, _manager):
+            """Initialize this test helper."""
             pass
 
         def save(self, user):
+            """Save the user in the fake repository."""
             saved["user"] = user
 
     monkeypatch.setattr(
@@ -37,17 +41,21 @@ def test_create_user_hashes_password_before_saving(monkeypatch):
 
 
 def test_create_user_can_grant_upload_permissions(monkeypatch):
+    """Test that create user can grant upload permissions."""
     saved = {}
 
     class FakeManager:
         def initialize(self):
+            """Initialize the fake service manager."""
             pass
 
     class FakeUserRepo:
         def __init__(self, _manager):
+            """Initialize this test helper."""
             pass
 
         def save(self, user):
+            """Save the user in the fake repository."""
             saved["user"] = user
 
     monkeypatch.setattr(

@@ -27,7 +27,7 @@ flowchart TB
         MsgList["ChatMessages + StyledMarkdown"]
         Trace["PersistentTraceBlock & AgentActionRow"]
         Textbox["ChatTextbox + file attachments"]
-        Dialogs["MessageInfoDialog | TokenUsageDialog | ChatFeedbackDialog"]
+        Dialogs["MessageInfoDialog | TokenUsageDialog"]
     end
 
     Chats --> ChatUI
@@ -45,19 +45,19 @@ flowchart TB
 - **`ThemeProvider.tsx`**: Controls light/dark/system theme modes and applies tenant-specific CSS custom properties.
 
 ### 2. Multi-Agent & Chat Experience (`client/src/components/sections/`)
-- **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations.
+- **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations. User-message attachments use the same file-type icons as the composer and stay in a single horizontally scrollable row; filenames are truncated visually and shown in full on hover.
 - **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing concise tool/progress summaries and execution durations without exposing private chain-of-thought.
 - **`ChatDocuments.tsx`**: Displays documents cited in answers. Document search is scoped by server-side user permissions; users do not select search documents in the chat box.
-- **`ChatTextbox.tsx`**: Supports file attachments for the file-reading specialist.
+- **`ChatTextbox.tsx`**: Supports file attachments for the file-reading specialist. The filename and bounded content summary are persisted on the corresponding user message; raw chat-upload bytes are not retained after request processing.
 - **`document-viewer.tsx` & `pdf-viewer.tsx`**: Built-in document and PDF previewer powered by `pdf.worker.min`, allowing users to inspect cited pages directly inside the app.
 - **`TokenUsageDialog.tsx` & `lib/tokens/forecast.ts`**: Visualizes per-message and historical token consumption alongside predictive usage forecasting.
-- **`ChatFeedbackDialog.tsx` & `MessageInfoDialog.tsx`**: Captures user quality ratings and exposes detailed message telemetry (model name, latency, token breakdown, trace ID).
+- **`MessageInfoDialog.tsx`**: Exposes detailed message telemetry (model name, latency, token breakdown, trace ID). `ChatMessages.tsx` provides per-assistant-message thumbs-up/down ratings.
 
 ### 3. Typed API Layer (`client/src/api/`)
 - `apps.ts`: Tenant/application configuration metadata.
-- `chat.ts`: Conversation CRUD, message submission, and feedback endpoints.
+- `chat.ts`: Conversation CRUD, message submission, and per-message rating endpoints.
 - `document.ts`: Document upload (`styled-dropzone.tsx`), listing (`DocumentsTableCard.tsx`), and deletion.
-- `featureFlags.ts`: Dynamic feature toggles (`useFeatureFlags.ts`) controlling experimental agents, GraphRAG visibility, or SharePoint sync UI.
+- `featureFlags.ts`: Dynamic feature toggles (`useFeatureFlags.ts`) controlling experimental agents or SharePoint sync UI.
 - `model.ts`: Available LLM/agent profile discovery.
 - `usage.ts`: Token usage metrics and forecasting queries.
 
@@ -71,9 +71,10 @@ The client supports full multi-language localization configured in `client/lingu
   - `it` — Italian (`client/src/locales/it/messages.po`)
   - `zh` — Chinese (`client/src/locales/zh/messages.po`)
 - **Localized In-App Documentation (`client/src/docs/`)**:
-  - User Manuals: `manual.en.md`, `manual.it.md`, `manual.zh.md` (`ManualPage.tsx`)
-  - Changelogs: `changelog.en.md`, `changelog.it.md`, `changelog.zh.md` (`ChangelogsPage.tsx`)
-  - Privacy Policies: `privacy.en.md`, `privacy.it.md`, `privacy.zh.md` (`PrivacyPage.tsx`)
+  - User Manuals: `manual.en.md`, `manual.it.md` (`ManualPage.tsx`)
+  - Changelogs: `changelog.en.md`, `changelog.it.md` (`ChangelogsPage.tsx`)
+  - Privacy Policies: `privacy.en.md`, `privacy.it.md` (`PrivacyPage.tsx`)
+  - The `zh` locale is supplied by Lingui translation catalogs; it does not currently have separate Markdown copies of these pages.
 
 ---
 
@@ -84,7 +85,6 @@ The client supports full multi-language localization configured in `client/lingu
 | Tenant Profile | Directory | Customizations Included |
 | :--- | :--- | :--- |
 | **Default** | `client/config/default/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
-| **AskMe** | `client/config/askme/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 | **AskMe** | `client/config/askme/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 | **Necto** | `client/config/necto/` | `.env`, `nginx.conf`, `public/icon.svg`, `public/logo.svg`, `src/index.css` |
 

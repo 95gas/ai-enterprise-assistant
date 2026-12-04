@@ -1,0 +1,9 @@
+{{- if and .Values.frontend.enabled (not .Values.services.gateway.enabled) }}
+{{- fail "frontend.enabled requires services.gateway.enabled" }}
+{{- end }}
+{{- if and .Values.services.gateway.enabled (not .Values.backend.existingSecret) }}
+{{- fail "backend.existingSecret is required for a stable Flask session key" }}
+{{- end }}
+{{- if and .Values.codeSandbox.enabled (or (not .Values.services.gateway.enabled) (not (index (index .Values.services "chat-service") "enabled"))) }}
+{{- fail "codeSandbox.enabled requires both gateway and chat-service workloads" }}
+{{- end }}

@@ -1,0 +1,333 @@
+import asyncio
+from collections.abc import AsyncGenerator
+from pathlib import PurePath
+from typing import Any
+
+from config.settings import SettingsManager
+from features.rag.chat.core.chat_history import ChatHistoryManager
+from src.domain.knowledge.nodes import RelativeScorePostprocessor
+from src.domain.knowledge.source import Source
+from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInput
+from src.features.rag.chat.agents.orchestrator import OrchestratorAgent
+from src.features.rag.chat.schemas.schemas import AgentProgress, Metadata
+from src.features.rag.chat.shared.agent_runtime.events import (
+    AnswerChunkEvent,
+    ContextProgressReporter,
+    ProgressEvent,
+)
+from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
+from src.features.rag.chat.shared.agent_runtime.runtime import Context
+from src.features.rag.chat.shared.hitl.gate import default_hitl_gate
+from src.features.rag.chat.tools.attachments import (
+    ChatAttachment,
+    code_workspace_from_attachments,
+    decode_chat_attachments,
+    extract_chat_attachment,
+)
+from src.features.rag.chat.tools.code_sandbox import (
+    CodeSandboxTool,
+    validate_workspace_files,
+)
+from src.features.rag.chat.tools.doc_search import DocSearchTool
+from src.features.rag.chat.tools.web_search import WebSearchTool
+from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
+from src.shared.connectors.postgres.chat import ChatRepo
+from src.shared.connectors.postgres.token import TokenRepo
+from src.shared.document_processing.services.llm_service import LLMService
+from src.shared.logging.logger import DebugLogger
+from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
+from src.shared.privacy.pii_redactor import redact_document_sources
+
+settings = SettingsManager.get_instance().get_settings()
+logger = DebugLogger(class_name="ChatService", main_feature="CHAT")
+ATTACHMENT_SUMMARY_MAX_CHARS = 6_000
+
+
+class ChatService:
+    def __init__(
+        self,
+        main_agent: Any,
+        pii_redactor: Any,
+        nemo_guardrails: NemoGuardrailsService,
+    ) -> None:
+        """Store the shared agent and privacy services used for chat requests."""
+        self.main_agent = main_agent
+        self.pii_redactor = pii_redactor
+        self.nemo_guardrails = nemo_guardrails
+
+    async def invoke(
+        self,
+        *,
+        chat_id: str,
+        user: Any,
+        request: Any,
+        llm: Any,
+        vision_llm: Any,
+        provider: str,
+        doc_search_allowed: bool,
+        web_search_allowed: bool,
+        internal_knowledge: bool = True,
+    ) -> AsyncGenerator[Any, None]:
+        """Run a chat turn and yield progress, answer chunks, and its final response."""
+        workspace_files = validate_workspace_files(request.workspace_files)
+        query = await self.nemo_guardrails.check_input(request.user_question)
+
+        db_manager = self.main_agent.get_postgres_connection()
+        chat_repo = ChatRepo(db_manager=db_manager)
+        conversation = chat_repo.get(user_email=user.email, chat_id=chat_id)
+        conversation = redact_document_sources(conversation, self.pii_redactor)
+        messages = conversation.get("messages", [])
+        if request.checkpoint:
+            messages = messages[: request.checkpoint]
+
+        decoded_attachments = decode_chat_attachments(request.uploaded_files)
+        attachments = [
+            ChatAttachment(
+                attachment.filename,
+                attachment.content,
+                extract_chat_attachment(attachment),
+            )
+            for attachment in decoded_attachments
+        ]
+        attachment_metadata = [
+            {
+                "filename": attachment.filename,
+                "summary": self._attachment_summary(attachment),
+            }
+            for attachment in attachments
+        ]
+        workspace_files.update(code_workspace_from_attachments(attachments))
+
+        history_manager = ChatHistoryManager(
+            buffer_size=settings.CHAT_HISTORY_BUFFER_SIZE, user=user.email
+        )
+        history_manager.initialize_history(messages)
+        chat_history = history_manager.get_history()
+        chat_history.append(history_manager._create_user_message(query))
+        history_manager.set_history(chat_history)
+
+        token_repo = TokenRepo(db_manager=db_manager)
+        model_configs = {
+            "IntentRouter": settings.llm_intent,
+            "WebResearcher": settings.llm_searchweb,
+            "WebResearch": settings.llm_searchweb,
+            "DocumentResearcher": settings.llm_searchdocs,
+            "DocumentSearch": settings.llm_searchdocs,
+            "FileReader": settings.llm_readfiles,
+            "CodeSpecialist": settings.llm_code,
+            "MarkdownWriter": settings.llm_markdown,
+            "AnswerSynthesizer": settings.llm_synthesis,
+            "ChatTitle": settings.llm_chat_name,
+        }
+
+        def record_tokens(
+            input_tokens: int,
+            output_tokens: int,
+            model_name: str,
+            label: str,
+        ) -> None:
+            """Persist model usage with the provider and model matching its label."""
+            config = model_configs.get(label)
+            model_provider = config.provider if config else None
+            configured_name = config.model_name if config else model_name
+            if ":" in configured_name:
+                configured_provider, configured_name = configured_name.split(":", 1)
+                model_provider = model_provider or configured_provider
+            model_provider = model_provider or provider
+            token_repo.save(
+                user=user.email,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                llm_model=configured_name or model_name,
+                provider=model_provider,
+                label=label,
+            )
+
+        factory = AgentFactory(
+            llm=llm,
+            provider=provider,
+            token_recorder=record_tokens,
+        )
+        # Fused RRF scores are relative, so filtering uses a ratio of the best
+        # hit instead of the old absolute 0.8 cutoff.
+        document_search_enabled = bool(doc_search_allowed and internal_knowledge)
+        retriever = CustomRetriever(
+            database_manager=self.main_agent.get_neo4j_connection(),
+            llm=llm,
+            node_postprocessors=[
+                RelativeScorePostprocessor(
+                    min_ratio=settings.RERANKER_MIN_SCORE_RATIO, max_nodes=20
+                )
+            ],
+            user=user.email,
+        )
+        retriever.set_groups(user.groups)
+        document_catalog = (
+            retriever.get_document_catalog() if document_search_enabled else []
+        )
+        doc_search = (
+            DocSearchTool(
+                retriever=retriever,
+                max_context_window=settings.llm_synthesis.context_window or 128_000,
+            )
+            if document_search_enabled
+            else None
+        )
+        web_search = WebSearchTool(user=user.email) if web_search_allowed else None
+
+        async def vision_runner(**kwargs: Any) -> Any:
+            """Run an uploaded-image prompt through the configured vision model."""
+            return await LLMService(db_manager=db_manager).arun(
+                prompt=kwargs["prompt"],
+                system_prompt=kwargs["system_prompt"],
+                client=vision_llm,
+                image=kwargs["image"],
+                label=kwargs["label"],
+            )
+
+        context = Context(asyncio.Queue())
+        reporter = ContextProgressReporter(context)
+        deps = OrchestratorDeps(
+            agent_factory=factory,
+            web_search=web_search,
+            doc_search=doc_search,
+            code_sandbox=CodeSandboxTool(hitl_gate=default_hitl_gate),
+            vision_runner=vision_runner,
+            reporter=reporter,
+            user=user.email,
+            session_id=chat_id,
+        )
+        input_data = OrchestratorInput(
+            query=query,
+            history=chat_history[:-1],
+            attachments=attachments,
+            workspace_files=workspace_files,
+            document_catalog=document_catalog,
+            generate_title=(
+                not request.chat_name
+                or request.chat_name.strip().casefold()
+                == "conversation title generation request"
+            ),
+            title_source=query,
+            approval_id=request.approval_id,
+        )
+        orchestrator = OrchestratorAgent(deps, input_data)
+        run = orchestrator.run(context=context)
+
+        async for event in run.stream_events():
+            if isinstance(event, ProgressEvent):
+                yield (
+                    AgentProgress(
+                        id=event.id,
+                        phase=event.phase,
+                        tool_name=event.tool_name,
+                        label=event.label,
+                        message=event.message,
+                        language=request.selected_language,
+                        duration_ms=event.duration_ms,
+                        detail=event.detail,
+                    ),
+                    200,
+                )
+            elif isinstance(event, AnswerChunkEvent):
+                yield event.text
+
+        result = await run
+        uploaded_summaries = {
+            source.get("filename"): source.get("text")
+            for source_model in result.sources
+            if (source := source_model.model_dump(exclude_none=True)).get("type")
+            in {"provided", "image"}
+            and source.get("text")
+        }
+        for metadata in attachment_metadata:
+            extracted_summary = uploaded_summaries.get(metadata["filename"])
+            if extracted_summary:
+                candidate = self._bounded_content_summary(extracted_summary)
+                if len(candidate) > len(metadata["summary"]):
+                    metadata["summary"] = candidate
+        answer = result.response
+        if result.generated_files:
+            links = [
+                f"[Preview {filename}](/api/general/v0/chats/{chat_id}/files/{filename})"
+                for filename in result.generated_files
+            ]
+            answer = f"{answer.rstrip()}\n\n" + "\n".join(links)
+        guarded_answer = await self.nemo_guardrails.check_output(query, answer)
+        if not guarded_answer.strip():
+            logger.warning(
+                f"Output guardrails returned an empty answer for chat {chat_id}; "
+                "using the generic fallback."
+            )
+            guarded_answer = (
+                "I couldn't generate a complete answer this time. Please try again."
+            )
+        response = {
+            "answer": guarded_answer,
+            "sources": self.format_sources(result.sources),
+            "attachments": attachment_metadata,
+            "metadata": Metadata(
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                llm_model=result.llm_model,
+                chat_name=result.chat_name,
+            ).model_dump(),
+        }
+        response = redact_document_sources(response, self.pii_redactor)
+        response["answer"] = guarded_answer
+        self._persist_generated_files(chat_id, result.generated_files)
+        yield response, 200
+
+    @staticmethod
+    def _attachment_summary(attachment: Any) -> str:
+        """Return a bounded, readable content preview for chat history."""
+        extracted = extract_chat_attachment(attachment)
+        return ChatService._bounded_content_summary(extracted.text)
+
+    @staticmethod
+    def _bounded_content_summary(content: str) -> str:
+        """Normalize and truncate extracted content before storing it in chat JSON."""
+        summary = " ".join(content.split())
+        if not summary:
+            return "No readable text extracted."
+        if len(summary) > ATTACHMENT_SUMMARY_MAX_CHARS:
+            return f"{summary[:ATTACHMENT_SUMMARY_MAX_CHARS].rstrip()}…"
+        return summary
+
+    @staticmethod
+    def format_sources(sources: list[Source]) -> list[dict[str, Any]]:
+        """Group source references by filename and omit passage text."""
+        grouped_sources: dict[str, dict[str, Any]] = {}
+        for source_model in sources:
+            source = source_model.model_dump(exclude_none=True)
+            filename = source.pop("filename")
+            source_type = source["type"]
+            source.pop("text", None)
+            if filename not in grouped_sources:
+                grouped_sources[filename] = {
+                    "type": source_type,
+                    "filename": filename,
+                    "references": [],
+                }
+            grouped_sources[filename]["references"].append(source)
+        result = sorted(
+            grouped_sources.values(),
+            key=lambda item: (item["type"].lower(), item["filename"].lower()),
+        )
+        for item in result:
+            item["references"] = sorted(
+                item["references"], key=lambda reference: reference["reference_id"]
+            )
+        return result
+
+    @staticmethod
+    def _persist_generated_files(chat_id: str, generated_files: dict[str, str]) -> None:
+        """Persist validated generated files in the chat's storage directory."""
+        if not generated_files:
+            return
+        chat_folder = settings.STORAGE_CHATS / chat_id
+        chat_folder.mkdir(parents=True, exist_ok=True)
+        for filename, content in generated_files.items():
+            if PurePath(filename).name != filename:
+                raise ValueError(f"Invalid generated filename: {filename}")
+            (chat_folder / filename).write_text(content, encoding="utf-8")

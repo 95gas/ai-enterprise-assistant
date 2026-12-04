@@ -1,0 +1,307 @@
+# Production Deployment Guide
+
+This guide covers production deployment on Google Cloud, AWS, and Microsoft
+Azure, plus the Docker image and Kubernetes workflow used by all three. The
+repository includes a Helm chart at
+[`deploy/helm/ai-enterprise-assistant`](../deploy/helm/ai-enterprise-assistant);
+use it to deploy the application workloads to a managed Kubernetes cluster.
+
+> **Production boundary:** Docker Compose is intended for local development
+> and single-host use, not as a highly available production platform. The Helm
+> chart deploys application workloads only. It does not install or operate the
+> databases, object storage, Redis, or Temporal. Provision and operate those
+> dependencies separately, preferably as managed services.
+
+## 1. Production architecture and prerequisites
+
+The chart deploys the frontend, Flask/Socket.IO gateway, API microservices,
+and a Temporal worker. Before installing it, provide:
+
+- A supported Kubernetes cluster and an ingress controller/load balancer with
+  a DNS name and TLS certificate.
+- A container registry reachable by the cluster.
+- Durable PostgreSQL, Redis, Neo4j, S3-compatible object storage, and a
+  production Temporal cluster or Temporal Cloud namespace.
+- A Kubernetes namespace and a private Helm values file containing the
+  environment-specific image names/tags, service endpoints, ingress host/TLS
+  settings, and resource sizing.
+
+The application currently expects PostgreSQL, Redis, Neo4j, and an
+**S3-compatible** object-storage API. Do not assume that a provider's native
+blob/object service is API-compatible just because it stores objects. Use a
+compatible endpoint or a verified adapter, and test upload, download, and
+deletion before production. Temporal is a separate dependency; the chart does
+not deploy a Temporal server.
+
+### Local Kubernetes smoke test
+
+You can test the Helm deployment locally with a single-node Kubernetes
+environment such as Kubernetes in Docker Desktop. Enable Kubernetes in Docker
+Desktop, then confirm that the cluster is selected and ready:
+
+```bash
+kubectl config get-contexts
+kubectl config use-context docker-desktop
+kubectl get nodes
+```
+
+Install Helm if it is not already available. Build or publish the backend,
+frontend, and (if needed) code-sandbox images as described below, and make
+their repositories and tags available in a local values file. Docker Desktop
+clusters can use locally built images depending on the cluster/image-store
+configuration; otherwise push the images to a registry accessible from the
+cluster.
+
+The chart still requires reachable PostgreSQL, Redis, Neo4j, S3-compatible
+storage, and Temporal services for a functional test. These can be temporary
+local services or test instances; configure their reachable addresses in the
+values file. Create a test Secret in the cluster namespace, as described in
+[Configure secrets and Helm values](#4-configure-secrets-and-helm-values), and
+do not reuse production credentials.
+
+Validate and install the chart:
+
+```bash
+helm lint deploy/helm/ai-enterprise-assistant \
+  --values path/to/local-values.yaml
+helm upgrade --install askme deploy/helm/ai-enterprise-assistant \
+  --namespace askme --create-namespace \
+  --values path/to/local-values.yaml
+kubectl --namespace askme get deployments,pods,services
+```
+
+The chart does not install its infrastructure dependencies, so application
+pods may remain unhealthy until their endpoints and credentials are configured
+and reachable. This smoke test is for development only; it does not validate
+production capacity, availability, or security.
+
+## 2. Build and publish Docker images
+
+Build immutable, versioned images from the repository root. Prefer a release
+version or commit SHA rather than `latest`:
+
+```bash
+docker build -f docker/services/Dockerfile \
+  -t REGISTRY/ai-enterprise-assistant-backend:TAG .
+docker build -f docker/client/Dockerfile.production \
+  -t REGISTRY/ai-enterprise-assistant-frontend:TAG .
+docker build -f docker/code-sandbox/Dockerfile \
+  -t REGISTRY/ai-enterprise-assistant-code-sandbox:TAG docker/code-sandbox
+
+docker push REGISTRY/ai-enterprise-assistant-backend:TAG
+docker push REGISTRY/ai-enterprise-assistant-frontend:TAG
+docker push REGISTRY/ai-enterprise-assistant-code-sandbox:TAG
+```
+
+The code-sandbox image is only required when enabling that optional feature.
+Use your cloud registry's authentication method; prefer workload/managed
+identity for the cluster's image pulls rather than long-lived registry
+passwords. If the cluster cannot use identity-based pulls, configure
+`backend.imagePullSecrets` in the Helm values and rotate the credential.
+
+### Registry login examples
+
+These commands assume that the registry and repositories already exist. Follow
+the provider documentation to create them and grant least-privilege push and
+pull access.
+
+**Google Artifact Registry**
+
+```bash
+gcloud auth configure-docker REGION-docker.pkg.dev
+```
+
+Use an image name such as
+`REGION-docker.pkg.dev/PROJECT/REPOSITORY/ai-enterprise-assistant-backend:TAG`.
+
+**Amazon Elastic Container Registry (ECR)**
+
+```bash
+aws ecr get-login-password --region REGION |
+  docker login --username AWS --password-stdin ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com
+```
+
+Use an image name such as
+`ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/ai-enterprise-assistant-backend:TAG`.
+
+**Azure Container Registry (ACR)**
+
+```bash
+az acr login --name REGISTRY_NAME
+```
+
+Use an image name such as
+`REGISTRY_NAME.azurecr.io/ai-enterprise-assistant-backend:TAG`.
+
+## 3. Connect to the managed Kubernetes cluster
+
+Create the cluster using your organization's reviewed infrastructure-as-code
+or cloud console process. Configure private networking, identity/RBAC, node
+capacity, upgrades, and availability zones to match your availability and
+compliance requirements. Then obtain cluster credentials:
+
+**Google Kubernetes Engine (GKE)**
+
+```bash
+gcloud container clusters get-credentials CLUSTER_NAME \
+  --region REGION --project PROJECT_ID
+```
+
+**Amazon Elastic Kubernetes Service (EKS)**
+
+```bash
+aws eks update-kubeconfig --region REGION --name CLUSTER_NAME
+```
+
+**Azure Kubernetes Service (AKS)**
+
+```bash
+az aks get-credentials --resource-group RESOURCE_GROUP \
+  --name CLUSTER_NAME
+```
+
+Check that `kubectl` is pointed at the intended production cluster before
+creating resources:
+
+```bash
+kubectl config current-context
+kubectl get nodes
+```
+
+Use the cloud provider's supported ingress/load-balancer and certificate
+integration, or an approved ingress controller with cert-manager. Configure
+the chart's `ingress.className`, `ingress.hosts`, `ingress.tls`, and any
+controller-specific annotations in the private values file. The chart routes
+web traffic through its frontend service, which proxies API and Socket.IO
+requests to the gateway.
+
+## 4. Configure secrets and Helm values
+
+Create the namespace and a Kubernetes Secret before installation. The Secret
+must include `FLASK_SECRET_KEY`, `JWT_SECRET`, and `SECRET`, plus the passwords,
+provider API keys, and other credential variables required by the enabled
+services. Keep `FLASK_SECRET_KEY` stable across gateway replicas and
+deployments. Example (replace the placeholder values locally; do not commit
+the resulting command or secret file):
+
+```bash
+kubectl create namespace askme
+kubectl --namespace askme create secret generic ai-enterprise-assistant-secrets \
+  --from-env-file=path/to/private-secrets.env
+```
+
+Use a cloud secret manager and an approved Kubernetes secret integration when
+available. Kubernetes Secrets are not automatically encrypted merely because
+they are base64-encoded; enable encryption at rest and restrict access with
+RBAC. Never put secrets in Helm values committed to Git, image layers, shell
+history, or CI logs.
+
+Set `backend.existingSecret` to the Secret name. Put non-secret connection
+settings under `backend.env`, including the external service hostnames and
+ports, `TEMPORAL_ENABLED`, and any service-specific settings. Configure the
+Temporal address and namespace under `temporal`. Set the backend, frontend,
+and (if enabled) code-sandbox image repositories and immutable tags in the
+private values file. The chart's defaults are examples, not production
+credentials or sizing.
+
+The chart's optional document-staging and code-sandbox volumes use existing
+PVCs. A claim mounted by multiple pods/nodes must support the required
+ReadWriteMany access mode. Prefer durable object storage for documents rather
+than pod-local storage.
+
+## 5. Install and verify
+
+From the repository root, render and lint the chart before deploying:
+
+```bash
+helm lint deploy/helm/ai-enterprise-assistant \
+  --values path/to/private-values.yaml
+helm template askme deploy/helm/ai-enterprise-assistant \
+  --namespace askme --values path/to/private-values.yaml
+```
+
+Then install or upgrade:
+
+```bash
+helm upgrade --install askme deploy/helm/ai-enterprise-assistant \
+  --namespace askme --create-namespace \
+  --values path/to/private-values.yaml
+```
+
+Check the rollout and application logs, then test the public HTTPS endpoint,
+login, a representative chat request, document upload/ingestion, and WebSocket
+updates:
+
+```bash
+kubectl --namespace askme get deployments,pods,services,ingress
+kubectl --namespace askme rollout status deployment/askme-ai-enterprise-assistant-gateway
+kubectl --namespace askme logs deployment/askme-ai-enterprise-assistant-gateway
+```
+
+The command above uses the chart's default release and chart names; if you set
+`fullnameOverride` or use another Helm release name, use the generated gateway
+Deployment name shown by `kubectl get deployments`.
+
+The Helm pre-install/pre-upgrade hook initializes SQLAlchemy tables. This is
+not a versioned database migration system; back up the database and review
+schema changes before upgrades. Roll back application releases with Helm only
+after confirming database compatibility.
+
+## 6. Provider service mapping
+
+Use the provider's managed services where they satisfy the application's
+protocol and operational requirements. Names below are examples; availability
+and feature compatibility vary by region and service tier.
+
+| Requirement | Google Cloud | AWS | Microsoft Azure |
+| --- | --- | --- | --- |
+| Kubernetes | Google Kubernetes Engine (GKE) | Elastic Kubernetes Service (EKS) | Azure Kubernetes Service (AKS) |
+| Container registry | Artifact Registry | Elastic Container Registry (ECR) | Azure Container Registry (ACR) |
+| PostgreSQL | Cloud SQL for PostgreSQL | RDS for PostgreSQL | Azure Database for PostgreSQL |
+| Redis-compatible cache | Memorystore for Redis | ElastiCache for Redis/Valkey | Azure Managed Redis or another supported Redis-compatible service |
+| Neo4j | Neo4j Aura or a separately operated compatible service | Neo4j Aura or a separately operated compatible service | Neo4j Aura or a separately operated compatible service |
+| S3-compatible object storage | A verified S3-compatible endpoint/service | Amazon S3 | A verified S3-compatible endpoint/service |
+| Temporal | Temporal Cloud or a separately operated production cluster | Temporal Cloud or a separately operated production cluster | Temporal Cloud or a separately operated production cluster |
+| Secrets | Secret Manager with an approved Kubernetes integration | Secrets Manager with an approved Kubernetes integration | Key Vault with an approved Kubernetes integration |
+
+Review network routes, TLS, identity, connection limits, backups, restore
+procedures, encryption, and regional availability for every managed dependency.
+Do not expose database, cache, graph, or Temporal ports publicly unless a
+specific, secured connectivity design requires it.
+
+## 7. Operations and production readiness
+
+- Enable TLS and secure DNS; restrict cluster and service access to the
+  required networks and identities.
+- Configure database backups and regularly test restores. Set connection
+  limits and pool sizes to account for every backend replica.
+- Monitor workload health, latency, errors, resource use, queue depth, and
+  dependency availability. Set alerts and test incident/restore procedures.
+- Set resource requests and limits for each workload. Scale the gateway and
+  stateless API services only after validating their replica-safety and
+  external dependency capacity. The chart provides an optional CPU HPA for the
+  gateway; it does not configure worker autoscaling from Temporal backlog.
+- A restarted pod can interrupt work that still uses process-local FastAPI
+  `BackgroundTasks`. Do not treat an HTTP 202 response as durable acceptance
+  unless that execution path has been moved to Temporal.
+- Keep the optional code-execution sandbox disabled until cluster
+  NetworkPolicy enforcement and shared-storage isolation have been validated.
+  When enabled, verify that the CNI enforces the chart's deny-all policy.
+- Pin and scan base images and dependencies, use a controlled release process,
+  and test upgrades in a staging environment before production.
+
+For chart-specific configuration and remaining application caveats, see the
+[Helm deployment README](../deploy/helm/ai-enterprise-assistant/README.md).
+For the implemented runtime model, scaling behavior, and unresolved production
+work, see [Architecture and Scalability](scalability_and_architecture.md).
+For local Docker Compose operations, see
+[Deployment, Observability & Testing](deployment_observability_testing.md).
+
+## Provider documentation
+
+- [Google Kubernetes Engine](https://cloud.google.com/kubernetes-engine/docs)
+- [Google Artifact Registry Docker authentication](https://cloud.google.com/artifact-registry/docs/docker/authentication)
+- [Amazon EKS](https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html)
+- [Amazon ECR authentication](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html)
+- [Azure Kubernetes Service](https://learn.microsoft.com/azure/aks/)
+- [Azure Container Registry authentication](https://learn.microsoft.com/azure/container-registry/container-registry-authentication)

@@ -1,4 +1,0 @@
-- sort out config: set all guardarail config in a single file
-- remove llamaindex framework and llm_chat
-- set a llm_chat_name
-- add indentity to the llm

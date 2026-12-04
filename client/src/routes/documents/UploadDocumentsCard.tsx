@@ -1,4 +1,4 @@
-import { processDocuments } from "@/api/document"
+import { cancelDocumentProcessing, processDocuments } from "@/api/document"
 import { Button } from "@/components/ui/button"
 import ErrorAlert, { BasicError } from "@/components/ui/custom/error-alert"
 import LoadingButton from "@/components/ui/custom/loading-button"
@@ -12,12 +12,13 @@ import useAuth from "@/lib/hooks/useAuth"
 import useSocket from "@/lib/hooks/useSocket"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Trans } from "@lingui/react/macro"
-import { LoaderCircle, Plus } from "lucide-react"
-import { useEffect, useState } from "react"
+import { LoaderCircle, Plus, Square } from "lucide-react"
+import { PropsWithChildren, useContext, useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
-import { useRevalidator } from "react-router-dom"
+import { useLocation, useRevalidator } from "react-router-dom"
 import { z } from "zod"
 import { t } from "@lingui/core/macro";
+import { UploadDialogContext } from "./UploadDocumentsContext"
 
 // Carrara-specific complete org-group catalogue. Previously the
 // MultiSelect rendered every entry and disabled the ones the user
@@ -64,10 +65,12 @@ const FALLBACK_VISIBILITY_GROUPS = [
 
 
 type ProgressEvent = {
-  stage: "queued" | "extracting" | "converting" | "analyzing_tables" | "describing_tables" | "chunking" | "embedding" | "stored" | "indexing" | "ready" | "failed"
+  stage: "queued" | "extracting" | "converting" | "analyzing_tables" | "describing_tables" | "chunking" | "embedding" | "stored" | "indexing" | "ready" | "failed" | "cancelled"
   source_id?: string
   filename?: string
   chunks_count?: number | null
+  page_index?: number | null
+  page_count?: number | null
   error?: string
 }
 
@@ -83,16 +86,61 @@ const STAGE_PROGRESS: Record<ProgressEvent["stage"], number> = {
   indexing: 92,
   ready: 100,
   failed: 100,
+  cancelled: 100,
+}
+
+export function UploadDocumentsProvider({ children }: PropsWithChildren) {
+  const location = useLocation()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [uploading, setUploading] = useState(false)
+
+  useEffect(() => {
+    setDialogOpen(false)
+  }, [location.pathname])
+
+  return (
+    <UploadDialogContext.Provider value={{ openUploadDialog: () => setDialogOpen(true), uploading, setUploading }}>
+      {children}
+      <UploadDocumentsDialog
+        dialogOpen={dialogOpen}
+        setDialogOpen={setDialogOpen}
+        setUploading={setUploading}
+      />
+    </UploadDialogContext.Provider>
+  )
 }
 
 function UploadDocumentsCard() {
+  const context = useContext(UploadDialogContext)
+  if (!context) throw new Error("UploadDocumentsCard must be used within UploadDocumentsProvider")
+
+  return (
+    <Button onClick={context.openUploadDialog}>
+      {context.uploading
+        ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+        : <Plus className="h-4 w-4" />}
+      {context.uploading ? <Trans>Upload in progress</Trans> : <Trans>Upload New</Trans>}
+    </Button>
+  )
+}
+
+function UploadDocumentsDialog({
+  dialogOpen,
+  setDialogOpen,
+  setUploading,
+}: {
+  dialogOpen: boolean
+  setDialogOpen: (open: boolean) => void
+  setUploading: (uploading: boolean) => void
+}) {
   const { user } = useAuth()
   const socket = useSocket()
   const revalidator = useRevalidator()
   const [loading, setLoading] = useState(false)
-  const [dialogOpen, setDialogOpen] = useState(false)
   const [error, setError] = useState<BasicError>()
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [stoppingSourceIds, setStoppingSourceIds] = useState<Set<string>>(new Set())
+  const cancelledFilenames = useRef(new Set<string>())
   // Latest stage event per file, streamed while the upload request waits
   // for extraction, enrichment, chunking, embedding, and indexing.
   const [progressByFile, setProgressByFile] = useState<Record<string, ProgressEvent>>({})
@@ -100,6 +148,17 @@ function UploadDocumentsCard() {
   useEffect(() => {
     const onProgress = (data: ProgressEvent) => {
       const key = data.source_id ?? data.filename ?? "unknown"
+      if (data.stage === "cancelled") {
+        if (data.filename) cancelledFilenames.current.add(data.filename)
+        const sourceId = data.source_id
+        if (sourceId) {
+          setStoppingSourceIds((previous) => {
+            const next = new Set(previous)
+            next.delete(sourceId)
+            return next
+          })
+        }
+      }
       setProgressByFile((prev) => ({
         ...prev,
         [key]: data,
@@ -131,19 +190,48 @@ function UploadDocumentsCard() {
   })
 
   function closeDialog() {
-    if (loading) return
     setDialogOpen(false)
+    if (loading) return
     form.reset()
     setError(undefined)
     setProgressByFile({})
+    setStoppingSourceIds(new Set())
+    cancelledFilenames.current.clear()
     setUploadSuccess(false)
+  }
+
+  async function stopDocument(sourceId: string) {
+    setStoppingSourceIds((previous) => new Set(previous).add(sourceId))
+    try {
+      const accepted = await cancelDocumentProcessing(sourceId)
+      if (!accepted) {
+        setStoppingSourceIds((previous) => {
+          const next = new Set(previous)
+          next.delete(sourceId)
+          return next
+        })
+      }
+    } catch (requestError) {
+      setStoppingSourceIds((previous) => {
+        const next = new Set(previous)
+        next.delete(sourceId)
+        return next
+      })
+      setError({
+        code: undefined,
+        message: requestError instanceof Error ? requestError.message : t`Unable to stop document processing`,
+      })
+    }
   }
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setLoading(true)
+    setUploading(true)
     setError(undefined)
     setUploadSuccess(false)
     setProgressByFile({})
+    setStoppingSourceIds(new Set())
+    cancelledFilenames.current.clear()
 
     try {
       const req = await processDocuments(values.documents, socket.id)
@@ -166,23 +254,45 @@ function UploadDocumentsCard() {
       const failedDocuments: string[] = Array.isArray(body?.data?.docs_failed)
         ? body.data.docs_failed
         : []
+      const reportedFailures = [
+        ...(Array.isArray(body?.data?.failed?.processment) ? body.data.failed.processment : []),
+        ...(Array.isArray(body?.data?.failed?.ingestion) ? body.data.failed.ingestion : []),
+      ]
+      if (Array.isArray(body?.data?.cancelled)) {
+        body.data.cancelled.forEach((name: unknown) => {
+          if (typeof name === "string") cancelledFilenames.current.add(name)
+        })
+      }
+      const cancelledNames = cancelledFilenames.current
+      const unhandledFailures = [...new Set([...failedDocuments, ...reportedFailures])]
+        .filter((name) => !cancelledNames.has(name))
       const skippedDocuments = body?.data?.skipped && typeof body.data.skipped === "object"
         ? Object.keys(body.data.skipped)
         : []
 
-      if (failedDocuments.length > 0 || skippedDocuments.length > 0) {
-        const failedNames = [...new Set([...failedDocuments, ...skippedDocuments])]
+      if (unhandledFailures.length > 0 || skippedDocuments.length > 0) {
+        const failedNames = [...new Set([...unhandledFailures, ...skippedDocuments])]
         setError({
           code: undefined,
           message: t`Processing failed for: ${failedNames.join(", ")}`,
         })
+        if (cancelledNames.size > 0) {
+          form.setValue(
+            "documents",
+            form.getValues("documents").filter((document) => !cancelledNames.has(document.file.name)),
+          )
+        }
         revalidator.revalidate()
         return
       }
 
       revalidator.revalidate()
-      setUploadSuccess(true)
-      form.reset()
+      if (cancelledNames.size > 0) {
+        form.reset()
+      } else {
+        setUploadSuccess(true)
+        form.reset()
+      }
     } catch (requestError) {
       setError({
         code: undefined,
@@ -190,6 +300,7 @@ function UploadDocumentsCard() {
       })
     } finally {
       setLoading(false)
+      setUploading(false)
     }
   }
 
@@ -206,6 +317,7 @@ function UploadDocumentsCard() {
       case "indexing": return t`Indexing document…`
       case "ready": return t`Ready`
       case "failed": return t`Failed`
+      case "cancelled": return t`Stopped`
     }
   }
 
@@ -214,8 +326,16 @@ function UploadDocumentsCard() {
   const documentProgress = values.documents.map((document) =>
     Object.values(progressByFile).find((progress) => progress.filename === document.file.name)
   )
+  const progressPercent = (progress?: ProgressEvent) => {
+    if (!progress) return 0
+    if (progress.page_index != null && progress.page_count != null && progress.page_count > 0) {
+      const pageProgress = (progress.page_index + STAGE_PROGRESS[progress.stage] / 100) / progress.page_count
+      return Math.round(30 + pageProgress * 62)
+    }
+    return STAGE_PROGRESS[progress.stage]
+  }
   const totalProgress = values.documents.length > 0
-    ? Math.round(documentProgress.reduce((total, progress) => total + (progress ? STAGE_PROGRESS[progress.stage] : 0), 0) / values.documents.length)
+    ? Math.round(documentProgress.reduce((total, progress) => total + progressPercent(progress), 0) / values.documents.length)
     : 0
   const queuedCount = documentProgress.filter(Boolean).length
 
@@ -226,6 +346,7 @@ function UploadDocumentsCard() {
   return (
     <Dialog
       open={dialogOpen}
+      modal={!loading}
       onOpenChange={(open) => {
         if (!open) {
           closeDialog()
@@ -234,11 +355,10 @@ function UploadDocumentsCard() {
         setDialogOpen(true)
       }}
     >
-      <Button onClick={() => setDialogOpen(true)}>
-        <Plus className="h-4 w-4" />
-        <Trans>Upload New</Trans>
-      </Button>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent
+        overlayClassName={loading ? "pointer-events-none" : undefined}
+        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+      >
         <DialogHeader className="shrink-0 border-b px-6 py-5 text-left">
           <DialogTitle><Trans>Upload documents</Trans></DialogTitle>
           <DialogDescription><Trans>Add documents to your knowledge base.</Trans></DialogDescription>
@@ -266,6 +386,9 @@ function UploadDocumentsCard() {
               <p className="text-xs text-muted-foreground">
                 <Trans>{queuedCount} of {values.documents.length} documents queued</Trans>
               </p>
+              <p className="text-xs text-muted-foreground">
+                <Trans>You can switch to Chat or Documents while processing continues.</Trans>
+              </p>
             </div>
           )}
           <Form {...form}>
@@ -280,23 +403,34 @@ function UploadDocumentsCard() {
                         value={field.value.map(v => v.file)}
                         disabled={loading}
                         showDropzone={!loading}
-                        onDrop={(files) => field.onChange(files.map(file => ({
-                          file,
-                          visibility_groups: form.getValues("documents").find(document => document.file.name === file.name)?.visibility_groups ?? [],
-                          s3_bucket: "",
-                          s3_path: "",
-                          method: [
-                            "application/pdf",
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                            "application/msword",
-                            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                            "application/vnd.ms-powerpoint",
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/vnd.ms-excel",
-                          ].includes(file.type) ? "fast" : "full",
-                          tables: true,
-                          images: true,
-                        })))}
+                        onDrop={(files) => {
+                          const currentDocuments = form.getValues("documents")
+                          const existingNames = new Set(currentDocuments.map(document => document.file.name))
+                          const newDocuments = files
+                            .filter(file => {
+                              if (existingNames.has(file.name)) return false
+                              existingNames.add(file.name)
+                              return true
+                            })
+                            .map(file => ({
+                              file,
+                              visibility_groups: [],
+                              s3_bucket: "",
+                              s3_path: "",
+                              method: [
+                                "application/pdf",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "application/msword",
+                                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                "application/vnd.ms-powerpoint",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.ms-excel",
+                              ].includes(file.type) ? "fast" : "full",
+                              tables: true,
+                              images: true,
+                            }))
+                          field.onChange([...currentDocuments, ...newDocuments])
+                        }}
                         accept={{
                         // pdf
                         "application/pdf": [],
@@ -326,6 +460,8 @@ function UploadDocumentsCard() {
                       }}
                       renderFile={(file, index) => {
                         const progress = documentProgress[index]
+                        const sourceId = progress?.source_id
+                        const percentage = progressPercent(progress)
                         return (
                         <div className={values.documents[index].s3_bucket === "shared"
                           ? "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]"
@@ -348,6 +484,7 @@ function UploadDocumentsCard() {
                                     <FormControl>
                                       <Select
                                         value={field.value}
+                                        disabled={loading}
                                         onValueChange={(newValue) => {
                                           field.onChange(newValue)
                                           if (newValue === "users") {
@@ -359,15 +496,15 @@ function UploadDocumentsCard() {
                                           }
                                         }}
                                       >
-                                        <SelectTrigger className="h-8 w-full">
+                                        <SelectTrigger className="h-8 w-full cursor-pointer">
                                           <SelectValue placeholder={t`Select access`} />
                                         </SelectTrigger>
                                         <SelectContent>
                                           {user?.permissions?.upload_private && (
-                                            <SelectItem value="users"><Trans>Private</Trans></SelectItem>
+                                            <SelectItem value="users" className="cursor-pointer"><Trans>Private</Trans></SelectItem>
                                           )}
                                           {user?.permissions?.upload_common && (
-                                            <SelectItem value="shared"><Trans>Common</Trans></SelectItem>
+                                            <SelectItem value="shared" className="cursor-pointer"><Trans>Common</Trans></SelectItem>
                                           )}
                                         </SelectContent>
                                       </Select>
@@ -390,15 +527,16 @@ function UploadDocumentsCard() {
                                       items={((user?.groups?.length ?? 0) > 0
                                         ? (user?.groups ?? [])
                                         : FALLBACK_VISIBILITY_GROUPS
-                                      ).map(group => ({
+                                      ).filter(group => group.toLowerCase() !== user?.email?.toLowerCase()).map(group => ({
                                         id: group,
                                         label: group,
                                         disabled: false,
                                       }))}
                                       objectName="visibility_group"
                                       values={field.value.map(value => ({ id: value, label: value }))}
+                                      disabled={loading}
                                       onValuesChange={(selected) => field.onChange(selected.map(value => value.id))}
-                                      buttonClassName="h-8 w-full"
+                                      buttonClassName="h-8 w-full cursor-pointer"
                                       popoverClassName="w-56"
                                     />
                                   </FormControl>
@@ -408,25 +546,43 @@ function UploadDocumentsCard() {
                             />
                           )}
                           {loading && (
-                            <div className="w-full space-y-1">
-                              <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400" role="status">
-                                {progress?.stage !== "ready" && progress?.stage !== "failed" && (
+                            <div className="col-span-full min-w-0 w-full space-y-1">
+                              <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                                {progress?.stage !== "ready" && progress?.stage !== "failed" && progress?.stage !== "cancelled" && (
                                   <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                                 )}
-                                <span>{progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}</span>
+                                <span className="min-w-0 flex-1 truncate">
+                                  {progress?.source_id && stoppingSourceIds.has(progress.source_id)
+                                    ? <Trans>Stopping…</Trans>
+                                    : progress ? stageLabel(progress.stage) : <Trans>Queued for processing…</Trans>}
+                                </span>
+                                {progress && sourceId &&
+                                  !["ready", "failed", "cancelled"].includes(progress.stage) && (
+                                  <Button
+                                    type="button"
+                                    variant="destructive"
+                                    size="sm"
+                                    className="ml-auto h-6 shrink-0 px-2"
+                                    disabled={stoppingSourceIds.has(sourceId)}
+                                    onClick={() => stopDocument(sourceId)}
+                                  >
+                                    <Square className="mr-1 h-3 w-3" aria-hidden="true" />
+                                    <Trans>Stop</Trans>
+                                  </Button>
+                                )}
                               </div>
-                              {progress && (
+                              {progress && progress.stage !== "cancelled" && (
                                 <div
                                   className="h-1 overflow-hidden rounded-full bg-muted"
                                   role="progressbar"
                                   aria-label={progress.filename ?? file.name}
                                   aria-valuemin={0}
                                   aria-valuemax={100}
-                                  aria-valuenow={STAGE_PROGRESS[progress.stage]}
+                                  aria-valuenow={percentage}
                                 >
                                   <div
-                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-primary"}`}
-                                    style={{ width: `${STAGE_PROGRESS[progress.stage]}%` }}
+                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-yellow-400"}`}
+                                    style={{ width: `${percentage}%` }}
                                   />
                                 </div>
                               )}
@@ -449,8 +605,8 @@ function UploadDocumentsCard() {
           <ErrorAlert error={error} />
         </div>
         <DialogFooter className="shrink-0 border-t bg-muted/20 px-6 py-4">
-          <Button type="button" variant="outline" onClick={closeDialog} disabled={loading}>
-            <Trans>Cancel</Trans>
+          <Button type="button" variant="outline" onClick={closeDialog}>
+            {loading ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
           </Button>
           <LoadingButton loading={loading} form="upload_documents" type="submit">
             <Trans>Process &amp; Index</Trans>

@@ -1,15 +1,17 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.common.telemetry import configure_fastapi_metrics
+from src.shared.telemetry import configure_fastapi_metrics
 
 
 def test_fastapi_metrics_expose_request_count_and_route():
+    """Test that fastapi metrics expose request count and route."""
     app = FastAPI()
     configure_fastapi_metrics(app, "test-service")
 
     @app.get("/items/{item_id}")
     async def get_item(item_id: str):
+        """Return the test route response."""
         return {"id": item_id}
 
     with TestClient(app) as client:

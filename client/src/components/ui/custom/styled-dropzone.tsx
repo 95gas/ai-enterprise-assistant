@@ -1,7 +1,7 @@
 import Dropzone, { DropzoneProps } from 'react-dropzone';
 import {File, FileText, FileUp } from 'lucide-react';
 import { ReactNode } from 'react';
-import { Plural, Trans } from '@lingui/react/macro';
+import { Trans } from '@lingui/react/macro';
 
 export function FiletypeIcon({ type }: { type: string }) {
   switch (type) {
@@ -44,11 +44,6 @@ export function StyledDropzone({ value, onDrop, accept, renderFile, disabled = f
                     ? <Trans>Processing your documents…</Trans>
                     : <Trans>
                         Upload your files by dragging them here or clicking to browse your files.
-                        <Plural
-                          value={value.length}
-                          _0={""}
-                          other={". Will reset the current selection"}
-                        />
                       </Trans>}
                 </p>
               </div>

@@ -2,7 +2,7 @@
 name = "server"
 version = "0.1.0"
 description = "AskMe RAG application server"
-requires-python = ">=3.10,<3.11"
+requires-python = ">=3.11,<3.12"
 dependencies = [
     "accelerate==1.11.0",
     "aiofiles==25.1.0",
@@ -18,6 +18,7 @@ dependencies = [
     "anyio==4.9.0",
     "asgiref==3.10.0",
     "asttokens==3.0.1",
+    "attachments[csv-pandas,html,image,ocr,pdf,xls,xlsx]==1.1.0",
     "async-timeout==5.0.1",
     "attrs==25.4.0",
     "audio-extract==0.7.0",
@@ -82,7 +83,6 @@ dependencies = [
     "exceptiongroup==1.3.0",
     "executing==2.2.1",
     "fake-useragent==2.2.0",
-    "fakeredis==2.33.0",
     "fastapi==0.128.0",
     "fastapi-cli==0.0.20",
     "fastapi-cloud-cli==0.11.0",
@@ -118,6 +118,7 @@ dependencies = [
     "google-crc32c==1.7.1",
     "google-genai==1.51.0",
     "google-generativeai==0.8.5",
+    "gunicorn==23.0.0",
     "google-resumable-media==2.8.0",
     "googleapis-common-protos==1.72.0",
     "greenlet==3.2.4",
@@ -172,29 +173,6 @@ dependencies = [
     "langdetect==1.0.9",
     "langsmith==0.4.43",
     "language-data==1.3.0",
-    "llama-cloud==0.1.35",
-    "llama-cloud-services==0.6.54",
-    "llama-index==0.14.8",
-    "llama-index-cli==0.5.3",
-    "llama-index-core==0.14.8",
-    "llama-index-embeddings-azure-openai==0.4.1",
-    "llama-index-embeddings-huggingface==0.6.1",
-    "llama-index-embeddings-openai==0.5.1",
-    "llama-index-embeddings-vertex==0.4.1",
-    "llama-index-extractors-entity==0.4.1",
-    "llama-index-graph-stores-neo4j==0.5.1",
-    "llama-index-indices-managed-llama-cloud==0.9.4",
-    "llama-index-instrumentation==0.4.2",
-    "llama-index-llms-azure-openai==0.4.2",
-    "llama-index-llms-google-genai==0.7.3",
-    "llama-index-llms-huggingface==0.6.1",
-    "llama-index-llms-openai==0.6.9",
-    "llama-index-readers-file==0.5.4",
-    "llama-index-readers-llama-parse==0.5.1",
-    "llama-index-tools-neo4j==0.4.1",
-    "llama-index-vector-stores-neo4jvector==0.5.1",
-    "llama-index-workflows==2.11.2",
-    "llama-parse==0.6.54",
     "lxml==6.0.2",
     "magika==0.6.3",
     "mammoth==1.10.0",
@@ -224,9 +202,7 @@ dependencies = [
     "narwhals==2.15.0",
     "nemoguardrails>=0.15,<1.0",
     "neo4j==5.28.2",
-    "neo4j-graphrag==1.7.0",
     "nest-asyncio==1.6.0",
-    "networkx==3.4.2",
     "nh3==0.3.2",
     "nltk==3.9.2",
     "nodeenv==1.9.1",
@@ -290,7 +266,7 @@ dependencies = [
     "pymsalruntime==0.18.1",
     "pymupdf==1.26.6",
     "pyparsing==3.2.5",
-    "pypdf==5.9.0",
+    "pypdf==6.21.4",
     "pypdfium2==4.30.0",
     "pyreadline3==3.5.4",
     "pytesseract==0.3.13",
@@ -413,4 +389,12 @@ dev = [
     "pytest==8.3.5",
     "pytest-asyncio==1.3.0",
     "pytest-cov>=7.1.0",
+    "ruff>=0.14.0",
 ]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.format]
+quote-style = "double"

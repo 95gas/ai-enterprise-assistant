@@ -1,0 +1,369 @@
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import os
+import re
+import uuid
+from collections.abc import Callable
+from datetime import datetime, timezone
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, Field
+
+WRITE_TOOL_NAMES: set[str] = {"run_code"}
+_MUTATING_TOOL_PATTERN = re.compile(
+    r"(?:^|_)(write|save|create|update|delete|remove|send|post|put|patch|compile|record|confirm)(?:_|$)",
+    re.IGNORECASE,
+)
+
+
+class HITLRequest(BaseModel):
+    approval_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    tool_name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    args_hash: str
+    user: str | None = None
+    chat_id: str | None = None
+    status: Literal["pending", "approved", "rejected", "consumed"] = "pending"
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    decided_by: str | None = None
+    decided_at: str | None = None
+    reason: str | None = None
+
+
+class HITLStore(Protocol):
+    def get(self, approval_id: str) -> HITLRequest | None:
+        """Load an approval request by ID, or return None when absent."""
+        ...
+
+    def save(self, request: HITLRequest) -> None:
+        """Persist an approval request."""
+        ...
+
+    def consume_approved(
+        self,
+        approval_id: str,
+        tool_name: str,
+        args_hash: str,
+        user: str | None,
+        chat_id: str | None,
+    ) -> HITLRequest | None:
+        """Atomically consume a matching approved request, if available."""
+        ...
+
+    def list_pending(
+        self, user: str | None = None, chat_id: str | None = None
+    ) -> list[HITLRequest]:
+        """List pending requests optionally filtered by user and chat."""
+        ...
+
+
+class InMemoryHITLStore:
+    def __init__(self) -> None:
+        """Create an in-memory store for approval requests."""
+        self._requests: dict[str, HITLRequest] = {}
+
+    def get(self, approval_id: str) -> HITLRequest | None:
+        """Return the request with this ID, if present."""
+        return self._requests.get(approval_id)
+
+    def save(self, request: HITLRequest) -> None:
+        """Store or replace an approval request by its ID."""
+        self._requests[request.approval_id] = request
+
+    def consume_approved(
+        self,
+        approval_id: str,
+        tool_name: str,
+        args_hash: str,
+        user: str | None,
+        chat_id: str | None,
+    ) -> HITLRequest | None:
+        """Consume the request only if its approval and context still match."""
+        request = self.get(approval_id)
+        if (
+            request is None
+            or request.status != "approved"
+            or request.tool_name != tool_name
+            or request.args_hash != args_hash
+            or request.user != user
+            or request.chat_id != chat_id
+        ):
+            return None
+        request.status = "consumed"
+        self.save(request)
+        return request
+
+    def list_pending(
+        self, user: str | None = None, chat_id: str | None = None
+    ) -> list[HITLRequest]:
+        """Return pending requests matching the optional user and chat filters."""
+        return [
+            request
+            for request in self._requests.values()
+            if request.status == "pending"
+            and (user is None or request.user == user)
+            and (chat_id is None or request.chat_id == chat_id)
+        ]
+
+
+class RedisHITLStore:
+    """Redis-backed approval store for deployments with multiple workers."""
+
+    def __init__(self, client: Any, key_prefix: str = "hitl:") -> None:
+        """Configure Redis storage and the key prefix used for approval records."""
+        self._client = client
+        self._key_prefix = key_prefix
+
+    def get(self, approval_id: str) -> HITLRequest | None:
+        """Load and validate an approval request from Redis."""
+        payload = self._client.get(f"{self._key_prefix}{approval_id}")
+        return HITLRequest.model_validate_json(payload) if payload else None
+
+    def save(self, request: HITLRequest) -> None:
+        """Serialize and save an approval request in Redis."""
+        self._client.set(
+            f"{self._key_prefix}{request.approval_id}",
+            request.model_dump_json(),
+        )
+
+    def consume_approved(
+        self,
+        approval_id: str,
+        tool_name: str,
+        args_hash: str,
+        user: str | None,
+        chat_id: str | None,
+    ) -> HITLRequest | None:
+        """Atomically consume a matching approved request using Redis transactions."""
+        from redis.exceptions import WatchError
+
+        key = f"{self._key_prefix}{approval_id}"
+        with self._client.pipeline() as transaction:
+            while True:
+                try:
+                    transaction.watch(key)
+                    payload = transaction.get(key)
+                    if not payload:
+                        transaction.unwatch()
+                        return None
+                    request = HITLRequest.model_validate_json(payload)
+                    if (
+                        request.status != "approved"
+                        or request.tool_name != tool_name
+                        or request.args_hash != args_hash
+                        or request.user != user
+                        or request.chat_id != chat_id
+                    ):
+                        transaction.unwatch()
+                        return None
+                    request.status = "consumed"
+                    transaction.multi()
+                    transaction.set(key, request.model_dump_json())
+                    transaction.execute()
+                    return request
+                except WatchError:
+                    continue
+                finally:
+                    transaction.reset()
+
+    def list_pending(
+        self, user: str | None = None, chat_id: str | None = None
+    ) -> list[HITLRequest]:
+        """List pending Redis requests matching the optional user and chat filters."""
+        requests = []
+        for key in self._client.scan_iter(f"{self._key_prefix}*"):
+            payload = self._client.get(key)
+            if not payload:
+                continue
+            request = HITLRequest.model_validate_json(payload)
+            if (
+                request.status == "pending"
+                and (user is None or request.user == user)
+                and (chat_id is None or request.chat_id == chat_id)
+            ):
+                requests.append(request)
+        return requests
+
+
+class HITLApprovalRequired(PermissionError):
+    def __init__(self, request: HITLRequest) -> None:
+        """Create an exception carrying the request that needs user approval."""
+        self.request = request
+        self.approval_id = request.approval_id
+        super().__init__(
+            f"Human approval required for write tool '{request.tool_name}' "
+            f"(approval_id={request.approval_id})."
+        )
+
+
+class HITLRejectedError(PermissionError):
+    def __init__(self, request: HITLRequest) -> None:
+        """Create an exception carrying the rejected approval request."""
+        self.request = request
+        self.approval_id = request.approval_id
+        reason_suffix = f": {request.reason}" if request.reason else ""
+        super().__init__(
+            f"Write tool '{request.tool_name}' was rejected "
+            f"(approval_id={request.approval_id}){reason_suffix}."
+        )
+
+
+ApprovalCallback = Callable[[HITLRequest], Any]
+
+
+class HITLGate:
+    def __init__(
+        self,
+        approval_callback: ApprovalCallback | None = None,
+        auto_approve: bool | None = None,
+        store: HITLStore | None = None,
+    ) -> None:
+        """Configure approval callbacks, automatic approval, and request storage."""
+        self.store = store or InMemoryHITLStore()
+        self._approval_callback = approval_callback
+        self._auto_approve = auto_approve
+
+    @staticmethod
+    def is_write_tool(
+        tool_name: str, explicit_write_tools: set[str] | None = None
+    ) -> bool:
+        """Identify tools that mutate data and therefore require approval."""
+        normalized = (tool_name or "").strip().lower()
+        if normalized in WRITE_TOOL_NAMES:
+            return True
+        if explicit_write_tools and normalized in {
+            t.lower() for t in explicit_write_tools
+        }:
+            return True
+        return bool(_MUTATING_TOOL_PATTERN.search(normalized))
+
+    @staticmethod
+    def _hash_args(arguments: dict[str, Any]) -> str:
+        """Create a stable digest used to bind approvals to tool arguments."""
+        serialized = json.dumps(arguments, sort_keys=True, default=str)
+        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
+
+    def _is_auto_approve_enabled(self) -> bool:
+        """Resolve the auto-approval setting from configuration or environment."""
+        if self._auto_approve is not None:
+            return self._auto_approve
+        return os.getenv("HITL_AUTO_APPROVE", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+
+    async def require_approval(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        user: str | None = None,
+        chat_id: str | None = None,
+        approval_id: str | None = None,
+        explicit_user_approval: bool = False,
+    ) -> HITLRequest:
+        """Validate or create approval for a tool invocation and its arguments."""
+        safe_args = arguments or {}
+        args_hash = self._hash_args(safe_args)
+        if approval_id:
+            consumed = self.store.consume_approved(
+                approval_id, tool_name, args_hash, user, chat_id
+            )
+            if consumed is not None:
+                return consumed
+        existing = self.store.get(approval_id) if approval_id else None
+        if existing is not None and (
+            existing.tool_name != tool_name
+            or existing.args_hash != args_hash
+            or existing.user != user
+            or existing.chat_id != chat_id
+        ):
+            existing = None
+        if existing is not None and existing.status == "rejected":
+            raise HITLRejectedError(existing)
+
+        request = HITLRequest(
+            tool_name=tool_name,
+            arguments=safe_args,
+            args_hash=args_hash,
+            user=user,
+            chat_id=chat_id,
+        )
+        self.store.save(request)
+
+        if not explicit_user_approval and self._is_auto_approve_enabled():
+            request.status = "consumed"
+            request.decided_by = "auto_approve"
+            request.decided_at = datetime.now(timezone.utc).isoformat()
+            self.store.save(request)
+            return request
+        if not explicit_user_approval and self._approval_callback is not None:
+            decision = self._approval_callback(request)
+            if inspect.isawaitable(decision):
+                decision = await decision
+            request.status = "consumed" if decision else "rejected"
+            request.decided_by = user or "callback"
+            request.decided_at = datetime.now(timezone.utc).isoformat()
+            self.store.save(request)
+            if decision:
+                return request
+            raise HITLRejectedError(request)
+        raise HITLApprovalRequired(request)
+
+    def approve(self, approval_id: str, decided_by: str = "human") -> HITLRequest:
+        """Mark an existing approval request as approved."""
+        request = self.get_request(approval_id)
+        if request is None:
+            raise KeyError(f"Unknown HITL approval_id: {approval_id}")
+        request.status = "approved"
+        request.decided_by = decided_by
+        request.decided_at = datetime.now(timezone.utc).isoformat()
+        self.store.save(request)
+        return request
+
+    def reject(
+        self,
+        approval_id: str,
+        decided_by: str = "human",
+        reason: str | None = None,
+    ) -> HITLRequest:
+        """Mark an existing approval request as rejected with an optional reason."""
+        request = self.get_request(approval_id)
+        if request is None:
+            raise KeyError(f"Unknown HITL approval_id: {approval_id}")
+        request.status = "rejected"
+        request.decided_by = decided_by
+        request.decided_at = datetime.now(timezone.utc).isoformat()
+        request.reason = reason
+        self.store.save(request)
+        return request
+
+    def get_request(self, approval_id: str) -> HITLRequest | None:
+        """Retrieve an approval request by ID."""
+        return self.store.get(approval_id)
+
+    def list_pending(
+        self, user: str | None = None, chat_id: str | None = None
+    ) -> list[HITLRequest]:
+        """List pending requests for an optional user and chat."""
+        return self.store.list_pending(user=user, chat_id=chat_id)
+
+
+def _default_hitl_gate() -> HITLGate:
+    """Create the configured approval gate, using Redis when configured."""
+    redis_url = os.getenv("HITL_REDIS_URL")
+    if not redis_url:
+        return HITLGate()
+    import redis
+
+    client = redis.Redis.from_url(redis_url, decode_responses=True)
+    return HITLGate(store=RedisHITLStore(client))
+
+
+default_hitl_gate = _default_hitl_gate()

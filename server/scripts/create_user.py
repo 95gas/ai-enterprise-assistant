@@ -2,17 +2,20 @@ import argparse
 from datetime import datetime, timezone
 from getpass import getpass
 
-from src.common.connectors.postgres.base import get_postgres_manager
-from src.common.connectors.postgres.user import UserRepo
-from src.schema.user import User, UserPermissions
-from src.services.authentication.hashing import PasswordHasher
+from src.shared.connectors.postgres.base import get_postgres_manager
+from src.shared.connectors.postgres.user import UserRepo
+from src.domain.schema.user import User, UserPermissions
+from src.features.authentication.hashing import PasswordHasher
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create or update a PostgreSQL-backed application user.")
+    """Run the application entry point."""
+    parser = argparse.ArgumentParser(
+        description="Create or update a PostgreSQL-backed application user."
+    )
     parser.add_argument("--email", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--domain", default="")

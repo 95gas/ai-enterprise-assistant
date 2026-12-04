@@ -29,7 +29,7 @@ The Chat Box provides multiple functionalities for streamlining chat sessions. B
     - **Chat**: Suited for general conversation and queries.
     - **Focus**: Ideal for interactions centered around a single document.
 - **Document Search**: The assistant searches documents the user is authorized to access when relevant; documents are not selected manually in the chat box.
-- **File Attachments**: Add supported files to a message for the file-reading specialist to analyze.
+- **File Attachments**: Add supported files to a message for the file-reading specialist to analyze. Attachments appear in a compact, horizontally scrollable row with the same file-type icons used in the composer. Long names are truncated visually and can be read in full by hovering over them. The filename and a short content summary remain with that user message in chat history. The original uploaded file itself is not retained for later download.
 - **Sources**: The orchestrator selects document or web research when relevant. Rego policies and document visibility groups control access; users do not enable these tools from the chat box.
 
 ### Messages
@@ -47,7 +47,7 @@ When a message is submitted, it appears in the chat interface with accompanying 
         - **Mode**: Active chat mode.
         - **Used Tokens**: Token consumption (divided by input and output).
         - **LLM model**: Model used for answer generation.
-    - **Feedback**: Opens a form for submitting feedback to developers.
+    - **Rate the answer**: Select thumbs up or thumbs down to rate this assistant response. You can change your rating at any time.
     - **Copy**: Copies the assistant’s answer to the clipboard.
     - **Expand**: Regenerates the answer from the current point.
     - **Regenerate**: Reproduces the answer anew.
@@ -59,7 +59,7 @@ Depending on answer content, citations may be displayed as IDs within brackets. 
 The Chats section presents a chronological listing of past chat conversations sorted by last edit.
 
 - It's possible to create a new chat deciding its name.
-- The search bar aids in locating previous chats by entering any part of the chat name, returning all relevant matches regardless of position.
+- Use the sidebar's **Search chats** control to find conversations by a part of the chat name or message content. Matching chats are listed without highlighting the query.
 - Deletion of past chats is accomplished by clicking the corresponding trashcan icon.
 
 ## Documents
@@ -70,8 +70,9 @@ The Documents section displays all uploaded documents accessible to the user, ba
 - Document inspection is performed by clicking on a document, which opens a rendered Markdown view.
 
 Enhanced options are available based on permissions (see *Settings > User Data > Permissions*):
-- **Upload common**: Allows uploading documents to a shared area. Visibility is determined by assigned groups. Only users permitted to upload common documents can delete them.
+- **Upload common**: Allows uploading documents to a shared area. Visibility is determined by assigned groups; the uploader's email is not a visibility group. Only users permitted to upload common documents can delete them.
 - **Upload private**: Permits uploading documents for private access. Only the uploader can view and delete these documents.
+- **Upload documents**: Add files to the upload list; adding more files keeps the files already selected. During processing, each document shows its own progress and can be stopped without stopping the other documents. A stop request takes effect after any in-flight processing operation finishes, and the cancelled document is removed from the upload's stored data. You can close the upload dialog and switch between Chat and Documents while processing continues. On the Documents page, select **Upload in progress** to reopen the dialog and check progress.
 - **Delete document**: Executed by clicking the trashcan icon next to the desired document.
 
 # Information

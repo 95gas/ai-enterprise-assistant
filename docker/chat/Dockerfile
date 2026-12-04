@@ -1,6 +1,6 @@
 # Chat Microservice Dockerfile
 # Shares the same base as the monolith but runs the chat-only FastAPI entry point.
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 # Install pinned uv.
 COPY --from=ghcr.io/astral-sh/uv:0.11.10 /uv /uvx /bin/
@@ -17,11 +17,12 @@ RUN apt-get -y update && apt-get upgrade -y && apt-get install -y build-essentia
 lcov valgrind
 
 # install the cv2 dependencies
-RUN apt-get -y update && apt-get install -y ffmpeg libsm6 libxext6
+RUN apt-get -y update && apt-get install -y ffmpeg libsm6 libxext6 tesseract-ocr
 
 # Keeps Python from generating .pyc files in the container
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH="/demo/server/src"
 ENV PATH="/demo/server/.venv/bin:$PATH"
 
 # Install locked server dependencies.

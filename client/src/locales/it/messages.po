@@ -131,7 +131,6 @@ msgstr "Conversazioni"
 #: src/components/ui/custom/confirm-dialog.tsx:100
 #: src/components/sections/UserProfileDialog.tsx:360
 #: src/components/sections/DocumentSelectorDialog.tsx:154
-#: src/components/sections/ChatFeedbackDialog.tsx:169
 msgid "Continue"
 msgstr "Continua"
 
@@ -165,10 +164,6 @@ msgstr "{objectName} eliminato correttamente"
 #: src/components/sections/TokenUsageDialog.tsx:81
 msgid "Details on the usage of tokens"
 msgstr "Dettagli sull'utilizzo dei token"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:100
-msgid "Did the message answer your question in a complete and informative way?"
-msgstr "Il messaggio ha risposto alla tua domanda in modo completo e informativo?"
 
 #: src/components/sections/ChatTextbox.tsx:153
 msgid "Docs"
@@ -245,18 +240,13 @@ msgstr "Errore 404: Pagina non trovata"
 msgid "Error loading the document"
 msgstr "Errore nel caricamento del documento"
 
+#: src/components/ui/custom/document-viewer.tsx
+msgid "Deleted from the knowledge base"
+msgstr "Eliminato dalla knowledge base"
+
 #: src/components/sections/ChatMessages.tsx:155
 msgid "Expand"
 msgstr "Espandi"
-
-#: src/components/sections/ChatMessages.tsx:141
-#: src/components/sections/ChatFeedbackDialog.tsx:88
-msgid "Feedback"
-msgstr "Feedback"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:165
-msgid "Feedback correctly submitted"
-msgstr "Feedback inviato correttamente"
 
 #: src/components/sections/DocumentSelectorDialog.tsx:49
 #: src/components/sections/DocumentSelectorDialog.tsx:90
@@ -404,16 +394,6 @@ msgstr "Informazioni del messaggio"
 msgid "Message is over the maximum allowed length"
 msgstr "Il messaggio supera la lunghezza massima consentita"
 
-#. placeholder {0}: "500"
-#: src/components/sections/ChatFeedbackDialog.tsx:41
-msgid "Message is over the maximum allowed length ({0} characters)"
-msgstr "Il messaggio supera la lunghezza massima consentita ({0} caratteri)"
-
-#. placeholder {0}: userMessage.mode
-#: src/components/sections/MessageInfoDialog.tsx:21
-msgid "Mode: {0, select, chat {Chat} search {Search} focus {Focus} other {Unknown}}"
-msgstr "Modalità: {0, select, chat {Chat} search {Ricerca} focus {Focus} other {Unknown}}"
-
 #: src/components/sections/TokenUsageDialog.tsx:28
 #: src/components/sections/ChatTextbox.tsx:146
 msgid "Model"
@@ -449,18 +429,9 @@ msgstr "Prossimo reset"
 msgid "No results."
 msgstr "Nessun risultato."
 
-#: src/components/sections/DocumentSelectorDialog.tsx:110
-msgid "No selected documents, focus mode requires at least one selected document"
-msgstr "Nessun documento selezionato, la modalità focus richiede almeno un documento"
-
 #: src/components/sections/DocumentSelectorDialog.tsx:112
 msgid "No selected documents, the search will consider all documents available"
 msgstr "Nessun documento selezionato, la ricerca considererà tutti i documenti"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:155
-#: src/components/sections/ChatFeedbackDialog.tsx:157
-msgid "Other comments"
-msgstr "Altri commenti"
 
 #. placeholder {0}: table.getState().pagination.pageIndex + 1
 #. placeholder {1}: table.getPageCount()
@@ -496,10 +467,6 @@ msgstr "Profilo"
 msgid "Profile correctly updated"
 msgstr "Profilo aggiornato correttamente"
 
-#: src/components/sections/ChatFeedbackDialog.tsx:89
-msgid "Provide a feedback to improve the conversation"
-msgstr "Fornisci un feedback per migliorare la conversazione"
-
 #: src/components/sections/TokenUsageDialog.tsx:31
 msgid "Provider"
 msgstr "Provider"
@@ -521,10 +488,6 @@ msgstr "Chat recenti"
 #: src/components/sections/ChatMessages.tsx:159
 msgid "Regenerate"
 msgstr "Rigenera"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:137
-msgid "Relevant sources"
-msgstr "Fonti rilevanti"
 
 #. placeholder {0}: userMessage.documents.length
 #. placeholder {1}: userMessage.documents.map(d => <li key={d.filename}>{ d.filename }</li>)
@@ -604,7 +567,6 @@ msgid "Something went wrong, retry or change question."
 msgstr "Qualcosa è andato storto, riprova o cambia domanda."
 
 #: src/components/sections/UserProfileDialog.tsx:361
-#: src/components/sections/ChatFeedbackDialog.tsx:170
 msgid "Submit"
 msgstr "Invia"
 
@@ -663,14 +625,6 @@ msgstr "Periodo di reset token totali"
 msgid "Trial expiry date"
 msgstr "Scadenza periodo di prova"
 
-#: src/components/sections/ChatFeedbackDialog.tsx:118
-msgid "Understandable answer"
-msgstr "Risposta comprensibile"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:118
-#~ msgid "Understandable answers"
-#~ msgstr "Risposte comprensibili"
-
 #: src/routes/documents/UploadDocumentsCard.tsx:181
 msgid "Upload"
 msgstr "Carica"
@@ -716,10 +670,6 @@ msgstr "Fonti utilizzate:<0>{0, plural, =0 {<1>Nessuna</1>} other {{1}}}</0>"
 msgid "Used tokens: {0} (input), {1} (output)"
 msgstr "Token usati: {0} (input), {1} (output)"
 
-#: src/components/sections/ChatFeedbackDialog.tsx:99
-msgid "Useful answer"
-msgstr "Risposta utile"
-
 #: src/routes/AppSidebar.tsx:207
 msgid "user"
 msgstr "utente"
@@ -727,10 +677,6 @@ msgstr "utente"
 #: src/routes/AppSidebar.tsx:197
 msgid "User Data"
 msgstr "Dati utente"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:119
-msgid "Was the provided answer easy to understand?"
-msgstr "La risposta fornita era facile da capire?"
 
 #: src/components/sections/ChatTextbox.tsx:160
 msgid "Web"
@@ -743,10 +689,6 @@ msgstr "Ricerca web"
 #: src/components/sections/ChatMessages.tsx:105
 msgid "Web sources:"
 msgstr "Fonti web:"
-
-#: src/components/sections/ChatFeedbackDialog.tsx:138
-msgid "Were the sources found relevant to your questions?"
-msgstr "Le fonti trovate erano rilevanti per le tue domande?"
 
 #: src/components/sections/ChatTextbox.tsx:75
 msgid "You are editing a message, any following messages from the selected will be deleted."

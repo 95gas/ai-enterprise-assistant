@@ -65,4 +65,23 @@ async function deleteDocument(document: Document) {
   return response
 }
 
-export { getDocuments, processDocuments, deleteDocument }
+async function cancelDocumentProcessing(sourceId: string): Promise<boolean> {
+  const response = await fetch(
+    `/api/general/v0/docs/process/${encodeURIComponent(sourceId)}/cancel`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+    },
+  )
+
+  if (response.status === 409) {
+    return false
+  }
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+
+  return true
+}
+
+export { getDocuments, processDocuments, deleteDocument, cancelDocumentProcessing }

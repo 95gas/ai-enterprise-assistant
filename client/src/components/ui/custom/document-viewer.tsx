@@ -28,41 +28,77 @@ function MarkdownRenderer({ s3Bucket, s3Path, filename, pages, setPages, pageNum
   scrollAreaRef: React.RefObject<HTMLDivElement>
 }) {
   const [markdownContent, setMarkdownContent] = useState("")
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<"deleted" | "error" | null>(null)
 
   useEffect(() => {
+    let active = true
     const loadPages = async () => {
-      setLoading(true) 
-      const response = await fetch(`/api/general/v0/docs/${s3Bucket}/${encodeURIComponent(s3Path)}/${encodeURIComponent(filename)}`)
-      if (response.ok) {
-        const body = await response.json()
-        setPages(Object.values(body))
-      } else {
-        setMarkdownContent(t`Error loading the document`)
+      setLoading(true)
+      setLoadError(null)
+      setPages([])
+      try {
+        const response = await fetch(`/api/general/v0/docs/${s3Bucket}/${encodeURIComponent(s3Path)}/${encodeURIComponent(filename)}`)
+        if (!active) return
+        if (response.ok) {
+          const body = await response.json()
+          if (active) {
+            const availablePages = Object.values(body) as string[]
+            if (availablePages.length === 0) {
+              setLoadError("deleted")
+              setLoading(false)
+            } else {
+              setPages(availablePages)
+            }
+          }
+        } else {
+          setLoadError(response.status === 404 ? "deleted" : "error")
+          setMarkdownContent(t`Error loading the document`)
+          setLoading(false)
+        }
+      } catch {
+        if (active) {
+          setLoadError("error")
+          setMarkdownContent(t`Error loading the document`)
+          setLoading(false)
+        }
       }
-      setLoading(false)
     }
 
     loadPages()
+    return () => { active = false }
   }, [s3Bucket, s3Path, filename, setPages])
 
   useEffect(() => {
+    let active = true
     const loadPage = async () => {
       setLoading(true)
-      const params = new URLSearchParams({s3_page: pages[pageNumber - 1]})
-      const response = await fetch(`/api/general/v0/docs/${s3Bucket}/${encodeURIComponent(s3Path)}/${encodeURIComponent(filename)}?${params.toString()}`)
-      if (response.ok) {
-        const text = await response.text()
-        setMarkdownContent(text)
-      } else {
-        setMarkdownContent(t`Error loading the document`)
+      setLoadError(null)
+      try {
+        const params = new URLSearchParams({s3_page: pages[pageNumber - 1]})
+        const response = await fetch(`/api/general/v0/docs/${s3Bucket}/${encodeURIComponent(s3Path)}/${encodeURIComponent(filename)}?${params.toString()}`)
+        if (!active) return
+        if (response.ok) {
+          const text = await response.text()
+          if (active) setMarkdownContent(text)
+        } else {
+          setLoadError(response.status === 404 ? "deleted" : "error")
+          setMarkdownContent(t`Error loading the document`)
+        }
+      } catch {
+        if (active) {
+          setLoadError("error")
+          setMarkdownContent(t`Error loading the document`)
+        }
+      } finally {
+        if (active) setLoading(false)
       }
-      setLoading(false)
     }
 
     if (pages.length >= 1) {
       loadPage()
     }
+    return () => { active = false }
   }, [s3Bucket, s3Path, filename, pages, pageNumber])
 
   useEffect(() => {
@@ -76,6 +112,12 @@ function MarkdownRenderer({ s3Bucket, s3Path, filename, pages, setPages, pageNum
 
   if (loading) {
     return <Skeleton className="h-10" />
+  } else if (loadError === "deleted") {
+    return (
+      <div className="flex min-h-full w-full items-center justify-center px-6 py-12 text-center text-muted-foreground">
+        <p><Trans>Deleted from the knowledge base</Trans></p>
+      </div>
+    )
   } else {
     return <StyledMarkdown highlight={highlight}>{markdownContent}</StyledMarkdown>
   }
@@ -128,9 +170,9 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
   }, [initialReferenceId, pages, references])
 
   return (
-    <div className="flex flex-col items-center overflow-hidden space-y-4">
-      <ScrollArea className="w-full h-full border rounded-md">
-        <div ref={scrollAreaRef} className="p-4 grid grid-cols-1">
+    <div className="flex h-full min-h-0 flex-1 flex-col items-center overflow-hidden space-y-4">
+      <ScrollArea className="w-full min-h-0 flex-1 border rounded-md">
+        <div ref={scrollAreaRef} className="grid min-h-full grid-cols-1 p-4">
           <MarkdownRenderer s3Bucket={s3Bucket} s3Path={s3Path} filename={filename} pages={pages} setPages={setPages} pageNumber={pageNumber} highlight={references?.find(r => r.reference_id === referenceId)?.reference_index} scrollAreaRef={scrollAreaRef}/>
         </div>
         <ScrollBar orientation="vertical" />

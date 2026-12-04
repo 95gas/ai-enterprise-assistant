@@ -1,12 +1,12 @@
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
 import { Route } from "@/lib/types/Route"
 import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
-import { Link, NavLink, useLocation, useNavigate, useRevalidator } from "react-router-dom"
+import { Link, NavLink, useNavigate, useRevalidator } from "react-router-dom"
 import { AppSummary, getVisibleApps } from "@/api/apps"
 import { getChats } from "@/api/chat"
 import { Chat } from "@/lib/types/Chat"
-import { BookOpen, LayoutGrid, Settings, ShieldUser } from "lucide-react"
+import { BookOpen, LayoutGrid, LoaderCircle, Settings, ShieldUser } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import useAuth from "@/lib/hooks/useAuth"
 import { ChevronsUpDown, Fuel, Languages, Laptop, LogOut, Moon, Sun, SunMoon, User } from "lucide-react"
@@ -20,6 +20,7 @@ import { t } from "@lingui/core/macro"
 import { dynamicActivate } from "@/i18n"
 import TokenUsageDialog from "@/components/sections/TokenUsageDialog"
 import RecentChatsGroup from "./chats/RecentChatsGroup"
+import { useDocumentsUploading } from "./documents/UploadDocumentsContext"
 
 function getRouteLiks(routes: Route[]): {
   path: string,
@@ -42,14 +43,11 @@ function getRouteLiks(routes: Route[]): {
 
 function AppSidebar() {
   const { user, logout } = useAuth()
+  const documentsUploading = useDocumentsUploading()
   const { setTheme } = useTheme()
-  const visibleGroups = user?.groups.filter(
-    (group) => group.toLowerCase() !== user.email.toLowerCase(),
-  ) ?? []
 
   const revalidator = useRevalidator()
   const navigate = useNavigate()
-  const location = useLocation()
   const { isMobile } = useSidebar()
 
   const [logoutOpen, setLogoutOpen] = useState(false)
@@ -61,12 +59,10 @@ function AppSidebar() {
     if (revalidator.state === "idle") {
       setRecentChats(getChats())
     }
-  }, [location.pathname, revalidator.state])
+  }, [revalidator.state])
 
-  // Phase 59.G — Apps sidebar: fetch vertical-app manifests visible
-  // to the caller. The /apps endpoint is gated by visibility_groups
-  // + app_specific, so this only renders tiles the user can actually
-  // open. Empty list = no Apps section.
+  // The /apps endpoint is gated by visibility_groups + app_specific.
+  // Empty list = no Apps section.
   const [apps, setApps] = useState<AppSummary[]>([])
   useEffect(() => {
     let cancelled = false
@@ -122,10 +118,16 @@ function AppSidebar() {
               <SidebarMenu>
                 {links.get(key)?.map((route, index) => (
                   <SidebarMenuItem key={"nav" + index}>
-                    <NavLink to={route.path} className={({ isActive }) => isActive && route.path !== "ask" ? "pointer-events-none" : ""}>
+                    <NavLink to={route.path}>
                       {({ isActive }) => (
                         <SidebarMenuButton isActive={isActive}>
                           {route.sidebar.icon} <span>{route.name}</span>
+                          {route.path === "documents" && documentsUploading && (
+                            <SidebarMenuBadge className="static ml-auto h-5 w-auto shrink-0 gap-1 rounded-full bg-primary/10 px-2 text-primary">
+                              <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                              <Trans>Processing</Trans>
+                            </SidebarMenuBadge>
+                          )}
                         </SidebarMenuButton>
                       )}
                     </NavLink>
@@ -135,9 +137,7 @@ function AppSidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
-        {/* Phase 59.G — Apps sidebar group. Each tile opens a chat
-            session bound to the app's workflow via a search param;
-            AskPage reads it on mount + sets the workflow state. */}
+        {/* Apps tiles open a standard chat session. */}
         {apps.length > 0 && (
           <SidebarGroup key="apps">
             <SidebarGroupLabel>
@@ -148,7 +148,7 @@ function AppSidebar() {
                 {apps.map((app) => (
                   <SidebarMenuItem key={"app-" + app.id}>
                     <SidebarMenuButton
-                      onClick={() => navigate(`/ask?app=${encodeURIComponent(app.workflow)}`)}
+                      onClick={() => navigate("/ask")}
                       title={app.description}
                     >
                       <LayoutGrid className="size-4" />
@@ -177,18 +177,6 @@ function AppSidebar() {
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">{user?.name}</span>
                     <span className="truncate text-xs">{user?.email}</span>
-                    {/* Phase 59.G — surface the user's visibility
-                        groups so a user can self-diagnose "why
-                        don't I see app X?" — the orchestrator + the
-                        apps list both filter by these. */}
-                    {visibleGroups.length > 0 && (
-                      <span
-                        className="truncate text-[10px] opacity-60"
-                        title={visibleGroups.join(", ")}
-                      >
-                        {visibleGroups.join(", ")}
-                      </span>
-                    )}
                   </div>
                   <ChevronsUpDown className="ml-auto size-4" />
                 </SidebarMenuButton>
@@ -271,14 +259,13 @@ function AppSidebar() {
                   </DropdownMenuItem>
                 </TokenUsageDialog>
                 <DropdownMenuSeparator />
-                <ConfirmDialog action={"logout"} objectName={user?.name ?? t`user`} onSubmit={logout} open={logoutOpen} onOpenChange={setLogoutOpen}>
-                  <DropdownMenuItem onClick={(e) => { setLogoutOpen(!logoutOpen); e.preventDefault() }}>
-                    <LogOut className="mr-2 h-4 w-4" />
-                    <span><Trans>Logout</Trans></span>
-                  </DropdownMenuItem>
-                </ConfirmDialog>
+                <DropdownMenuItem onSelect={() => setLogoutOpen(true)}>
+                  <LogOut className="mr-2 h-4 w-4" />
+                  <span><Trans>Logout</Trans></span>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <ConfirmDialog action={"logout"} objectName={user?.name ?? t`user`} onSubmit={logout} open={logoutOpen} onOpenChange={setLogoutOpen} />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

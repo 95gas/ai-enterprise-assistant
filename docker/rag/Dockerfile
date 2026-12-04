@@ -1,6 +1,6 @@
 # RAG Microservice Dockerfile
 # Shares the same base as the monolith but runs the RAG-only FastAPI entry point.
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 # Install pinned uv.
 COPY --from=ghcr.io/astral-sh/uv:0.11.10 /uv /uvx /bin/
@@ -22,6 +22,7 @@ RUN apt-get -y update && apt-get install -y ffmpeg libsm6 libxext6
 # Keeps Python from generating .pyc files in the container
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH="/demo/server/src"
 ENV PATH="/demo/server/.venv/bin:$PATH"
 
 # Install locked server dependencies.
@@ -36,4 +37,4 @@ RUN apt install -y libtesseract-dev
 ENV RAG_SERVICE_PORT=8000
 EXPOSE 8000
 
-CMD ["python", "-m", "src.services.rag_service"]
+CMD ["python", "-m", "src.features.rag.knowledge.api.app"]

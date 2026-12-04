@@ -1,20 +1,21 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
-import { MutableRefObject, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Clock3, Copy, Download, FileText, LoaderCircle, User } from "lucide-react";
+import { Brain, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
+import ChatAttachmentCard from "./ChatAttachmentCard";
 import { Trans } from "@lingui/react/macro";
 import { toast } from "sonner";
 import { t } from "@lingui/core/macro";
 import copy from "copy-to-clipboard";
 import { Source } from "@/lib/types/Chat";
-import { getChatFile, getChatFileDownloadUrl } from "@/api/chat";
+import { getChatFile, getChatFileDownloadUrl, saveMessageFeedback } from "@/api/chat";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -23,19 +24,43 @@ function MessageTimestamp({ timestamp }: { timestamp?: string }) {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return null
 
-  const formatted = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
+  const now = new Date()
+  const isSameLocalDate = (first: Date, second: Date) =>
+    first.getFullYear() === second.getFullYear() &&
+    first.getMonth() === second.getMonth() &&
+    first.getDate() === second.getDate()
+  const time = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date)
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+
+  let label = time
+  if (isSameLocalDate(date, yesterday)) {
+    label = `${t`Yesterday`} · ${time}`
+  } else if (!isSameLocalDate(date, now)) {
+    const dateLabel = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" as const } : {}),
+    }).format(date)
+    label = `${dateLabel} · ${time}`
+  }
+
+  const fullDateTime = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "full",
     timeStyle: "short",
   }).format(date)
 
   return (
     <time
       dateTime={timestamp}
-      title={formatted}
-      aria-label={t`Message sent ${formatted}`}
-      className="inline-flex h-8 w-8 cursor-help items-center justify-center"
+      title={fullDateTime}
+      aria-label={t`Message sent ${fullDateTime}`}
+      className="whitespace-nowrap text-xs leading-5 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100"
     >
-      <Clock3 className="h-4 w-4" aria-hidden />
+      {label}
     </time>
   )
 }
@@ -43,22 +68,39 @@ function MessageTimestamp({ timestamp }: { timestamp?: string }) {
 function UserMessageComponent({ message }: { message: UserMessage }) {
   return (
     <div className="group/message w-full flex space-x-2">
-      <div className="max-w-full ml-auto flex flex-col  space-y-1">
+      <div className="max-w-full min-w-0 ml-auto flex flex-col space-y-1">
         <Card
           className="px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap"
           style={{ overflowWrap: "anywhere" }}
         >
           {message.content}
         </Card>
-        <div className="flex w-full items-center justify-end text-sm text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+        {message.attachments && message.attachments.length > 0 && (
+          <div
+            className="w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain"
+            aria-label="Message attachments"
+          >
+            <div className="flex w-max min-w-full flex-nowrap justify-start gap-2 pb-1">
+              {message.attachments.map((attachment, index) => (
+                <ChatAttachmentCard
+                  key={`${attachment.filename}-${index}`}
+                  filename={attachment.filename}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="flex w-full items-center justify-end gap-1">
           <MessageTimestamp timestamp={message.timestamp} />
-          <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
-            copy(message.content)
-            toast.info(t`Message copied to clipboard`)
-          }}>
-            <Copy className="w-4 h-4" aria-hidden />
-            <span className="sr-only"><Trans>Copy</Trans></span>
-          </Button>
+          <div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+            <Button variant={"ghost"} size={"icon"} className="h-8 w-8" aria-label="Copy message" title="Copy message" onClick={() => {
+              copy(message.content)
+              toast.info(t`Message copied to clipboard`)
+            }}>
+              <Copy className="w-4 h-4" aria-hidden />
+              <span className="sr-only"><Trans>Copy</Trans></span>
+            </Button>
+          </div>
         </div>
       </div>
       <Avatar className="bg-background">
@@ -71,8 +113,9 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
   )
 }
 
-function getGeneratedFiles(content: string, chatId: string) {
+function getGeneratedFiles(content: unknown, chatId: string) {
   const found: string[] = []
+  if (typeof content !== "string") return found
   const pattern = /\[Preview ([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:md|tex))\]\(([^)]+)\)/g
   for (const match of content.matchAll(pattern)) {
     const filename = match[1]
@@ -147,7 +190,10 @@ function AssistantMessageComponent(props: {
   chatId: string,
   fullChat: Message[],
   loading: boolean,
-  onSourceClick: (source: Source, referenceId?: number) => void
+  onSourceClick: (source: Source, referenceId?: number) => void,
+  messageRating?: 1 | -1,
+  feedbackPending?: boolean,
+  onFeedback?: (rating: 1 | -1) => void,
 } | {
   text: string,
   loading: boolean,
@@ -209,6 +255,7 @@ function AssistantMessageComponent(props: {
       )
     } else {
       const message = props.fullChat[props.messageIndex] as AssistantMessage
+      const messageContent = typeof message.content === "string" ? message.content : ""
       const hideCitations = Boolean(
         message.metadata?.hide_citations || message.sources?.some(
           (source) => source.type === "provided" || source.type === "image",
@@ -232,11 +279,11 @@ function AssistantMessageComponent(props: {
             : undefined,
         }))
       )
-      const generatedFiles = getGeneratedFiles(message.content, props.chatId)
+      const generatedFiles = getGeneratedFiles(messageContent, props.chatId)
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 hyphens-manual">
           <StyledMarkdown references={inlineCitations} hideCitations={hideCitations}>
-            {message.content}
+            {messageContent}
           </StyledMarkdown>
           {generatedFiles.map((filename) => (
             <GeneratedFilePreview
@@ -268,29 +315,62 @@ function AssistantMessageComponent(props: {
             const msg = props.fullChat[props.messageIndex] as AssistantMessage
             const actions = msg.metadata?.actions ?? []
             return (
-              <div className="mt-1 flex items-center justify-start gap-1 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
-                {actions.length > 0 && (
-                  <PersistentTraceBlock
-                    frames={actions}
-                    tokensIn={msg.metadata?.input_tokens ?? 0}
-                    tokensOut={msg.metadata?.output_tokens ?? 0}
-                  />
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label="Copy response"
-                  title="Copy response"
-                  onClick={() => {
-                    copy(msg.content)
-                    toast.info(t`Message copied to clipboard`)
-                  }}
-                >
-                  <Copy className="size-4" aria-hidden />
-                </Button>
+              <div className="mt-1 flex items-center justify-start gap-2">
                 <MessageTimestamp timestamp={msg.timestamp} />
+                <div className="flex items-center gap-1 text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
+                  {actions.length > 0 && (
+                    <PersistentTraceBlock
+                      frames={actions}
+                      tokensIn={msg.metadata?.input_tokens ?? 0}
+                      tokensOut={msg.metadata?.output_tokens ?? 0}
+                    />
+                  )}
+                  {props.messageIndex > 0 &&
+                    props.fullChat[props.messageIndex - 1]?.role === "user" && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className={`h-8 w-8 ${props.messageRating === 1 ? "bg-accent text-primary" : ""}`}
+                          aria-label={t`Good response`}
+                          title={t`Good response`}
+                          aria-pressed={props.messageRating === 1}
+                          disabled={props.feedbackPending}
+                          onClick={() => props.onFeedback?.(1)}
+                        >
+                          <ThumbsUp className="size-4" aria-hidden />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className={`h-8 w-8 ${props.messageRating === -1 ? "bg-accent text-primary" : ""}`}
+                          aria-label={t`Poor response`}
+                          title={t`Poor response`}
+                          aria-pressed={props.messageRating === -1}
+                          disabled={props.feedbackPending}
+                          onClick={() => props.onFeedback?.(-1)}
+                        >
+                          <ThumbsDown className="size-4" aria-hidden />
+                        </Button>
+                      </>
+                    )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    aria-label="Copy response"
+                    title="Copy response"
+                    onClick={() => {
+                      copy(typeof msg.content === "string" ? msg.content : "")
+                      toast.info(t`Message copied to clipboard`)
+                    }}
+                  >
+                    <Copy className="size-4" aria-hidden />
+                  </Button>
+                </div>
               </div>
             )
           })()}
@@ -301,22 +381,37 @@ function AssistantMessageComponent(props: {
   )
 }
 
-function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
+function ChatMessages({messages, chatId, loading, onSourceClick}: {
   messages: Message[],
   chatId: string,
-  bottomRef: MutableRefObject<HTMLDivElement | null>,
   loading: boolean
-  onSourceClick: (source: Source, referenceId?: number) => void
+  onSourceClick: (source: Source, referenceId?: number) => void,
 }) {
+  const [messageRatings, setMessageRatings] = useState<Record<number, 1 | -1>>({})
+  const [pendingRatings, setPendingRatings] = useState<Record<number, boolean>>({})
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({behavior: 'smooth', block: 'end', inline: 'center'})
-  })
+    setMessageRatings({})
+    setPendingRatings({})
+  }, [chatId])
+
+  const submitRating = async (messageIndex: number, rating: 1 | -1) => {
+    setPendingRatings(current => ({ ...current, [messageIndex]: true }))
+    try {
+      const saved = await saveMessageFeedback(chatId, messageIndex, rating)
+      setMessageRatings(current => ({ ...current, [messageIndex]: saved.rating }))
+    } catch {
+      toast.error(t`Unable to save feedback. Please try again.`)
+    } finally {
+      setPendingRatings(current => ({ ...current, [messageIndex]: false }))
+    }
+  }
 
   return (
     <>
       {messages?.map((message, index) => {
-        if (message.role === "assistant") return <AssistantMessageComponent key={"message " + index} chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick}/>
-        if (message.role === "user") return <UserMessageComponent key={"message " + index} message={message} />
+        if (message.role === "assistant") return <div key={"message " + index}><AssistantMessageComponent chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick} messageRating={messageRatings[index]} feedbackPending={pendingRatings[index]} onFeedback={(rating) => submitRating(index, rating)}/></div>
+        if (message.role === "user") return <div key={"message " + index}><UserMessageComponent message={message} /></div>
         return <></>
       })}
     </>

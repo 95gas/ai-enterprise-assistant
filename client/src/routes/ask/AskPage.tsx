@@ -8,11 +8,11 @@ import Navigation from "@/components/ui/custom/navigation"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Toggle } from "@/components/ui/toggle"
 import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket"
-import { DEFAULT_WORKFLOW, Message, MessageRole, UserMessage, Workflow, workflowToMode } from "@/lib/types/Message"
+import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { defer, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom"
+import { defer, useLoaderData, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -38,24 +38,6 @@ function AskPage() {
 
   const [message, setMessage] = useState("")
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
-  const [workflow, setWorkflow] = useState<Workflow>(DEFAULT_WORKFLOW)
-
-  // Phase 59.G — Apps sidebar tiles navigate here with `?app={workflow}`;
-  // pick it up + set the workflow state once on mount. Cleared from the
-  // URL after read so a refresh doesn't re-pin the workflow on the next
-  // mount.
-  const [searchParams, setSearchParams] = useSearchParams()
-  useEffect(() => {
-    const appWorkflow = searchParams.get("app")
-    if (appWorkflow) {
-      setWorkflow(appWorkflow as Workflow)
-      setSearchParams((sp) => {
-        sp.delete("app")
-        return sp
-      }, { replace: true })
-    }
-  }, [searchParams, setSearchParams])
-  const mode = workflowToMode(workflow)
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
 
@@ -82,7 +64,12 @@ function AskPage() {
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
   const activeRequest = useRef<AbortController | null>(null)
+  const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
+  }, [messages, latestUserMessage, latestAssistantMessage, agentActions, loading])
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
@@ -107,6 +94,7 @@ function AskPage() {
       // chip row; strings feed the streaming text bubble; the closing
       // envelope is handled by `callChatCompletion`'s `.then(...)`.
       socket.on(`chat-${chat.id}`, (data) => {
+        if (stoppingRef.current) return
         if (isAgentActionFrame(data)) {
           setAgentActions(prev => [...prev, data])
           return
@@ -126,7 +114,6 @@ function AskPage() {
   const callChatCompletion = async (
     oldMessages: Message[],
     userMessage: UserMessage,
-    workflow: Workflow,
   ) => {
     let tmpChat = chat
     stoppingRef.current = false
@@ -137,15 +124,49 @@ function AskPage() {
     try {
       if (tmpChat === undefined) {
         const req = await newChat(null)
-        if (controller.signal.aborted) {
-          if (activeRequest.current === controller) activeRequest.current = null
-          setLoading(false)
-          return
-        }
         if (req.ok) {
           tmpChat = await req.json() as Chat
           setChat(tmpChat)
         }
+      }
+      if (controller.signal.aborted) {
+        if (stoppingRef.current && tmpChat) {
+          try {
+            const turn = activeTurn.current
+            if (turn) {
+              const updatedMessages: Message[] = [
+                ...turn.oldMessages,
+                turn.userMessage,
+                createStoppedAssistantMessage(),
+              ]
+              setMessages(updatedMessages)
+              setLatestUserMessage(undefined)
+              setLatestUserTimestamp(undefined)
+              const response = await saveChatWithMessages(tmpChat.id, updatedMessages)
+              if (!response.ok) {
+                throw new Error(`Failed to save stopped conversation (${response.status}).`)
+              }
+              activeTurn.current = null
+            }
+          } catch (error) {
+            console.error("Unable to save the stopped response:", error)
+            window.alert(t`The response was stopped, but the conversation could not be saved.`)
+          } finally {
+            if (activeRequest.current === controller) activeRequest.current = null
+            stoppingRef.current = false
+            setStopping(false)
+            setLoading(false)
+          }
+        } else {
+          if (stoppingRef.current) {
+            stoppingRef.current = false
+            setStopping(false)
+            window.alert(t`The response could not be saved because the chat could not be created.`)
+          }
+          if (activeRequest.current === controller) activeRequest.current = null
+          setLoading(false)
+        }
+        return
       }
 
       if (tmpChat && !controller.signal.aborted) {
@@ -160,7 +181,6 @@ function AskPage() {
           chatForRequest.id,
           "chat",
           userMessage,
-          workflow,
           true,
           oldMessages.length,
           null,
@@ -172,12 +192,23 @@ function AskPage() {
         ).then((res) => {
           if (controller.signal.aborted || stoppingRef.current) return
           notifyTokenUsageUpdated()
+          const responseAnswer = typeof res.answer === "string" ? res.answer : ""
+          if (!responseAnswer.trim()) {
+            console.warn("Chat API returned a missing or empty answer; showing fallback.")
+          }
+          const answer = responseAnswer.trim()
+            ? responseAnswer
+            : "I couldn't generate a complete answer this time. Please try again."
+          const persistedUserMessage: UserMessage = {
+            ...userMessage,
+            attachments: res.attachments ?? userMessage.attachments,
+          }
           const updatedMessages: Message[] = [
             ...oldMessages,
-            userMessage,
+            persistedUserMessage,
             {
               role: MessageRole.Assistant,
-              content: res.answer,
+              content: answer,
               timestamp: new Date().toISOString(),
               sources: res.sources,
               metadata: {
@@ -201,7 +232,7 @@ function AskPage() {
             }
           })
 
-          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata.chat_name : undefined
+          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
           saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
           if (generatedChatName) {
             setChat({...chatForRequest, name: generatedChatName})
@@ -226,6 +257,10 @@ function AskPage() {
       if (!controller.signal.aborted) {
         setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
         console.error("Something went wrong:", error)
+      } else if (stoppingRef.current && !tmpChat) {
+        stoppingRef.current = false
+        setStopping(false)
+        window.alert(t`The response could not be saved because the chat could not be created.`)
       }
       if (activeRequest.current === controller) activeRequest.current = null
       setLoading(false)
@@ -241,15 +276,36 @@ function AskPage() {
     setAgentActions([])
     const cancellation = chat?.id ? cancelChatAnswer(chat.id) : Promise.resolve()
     controller.abort()
+    if (!chat?.id) return
+    let serverStopped = false
     try {
       await cancellation
+      serverStopped = true
+      const turn = activeTurn.current
+      if (turn) {
+        const updatedMessages: Message[] = [
+          ...turn.oldMessages,
+          turn.userMessage,
+          createStoppedAssistantMessage(),
+        ]
+        setMessages(updatedMessages)
+        setLatestUserMessage(undefined)
+        setLatestUserTimestamp(undefined)
+        const response = await saveChatWithMessages(chat.id, updatedMessages)
+        if (!response.ok) {
+          throw new Error(`Failed to save stopped conversation (${response.status}).`)
+        }
+        activeTurn.current = null
+      }
       if (activeRequest.current === controller) activeRequest.current = null
       stoppingRef.current = false
       setLoading(false)
     } catch (error) {
-      stoppingRef.current = false
+      setLoading(false)
       console.error("Unable to stop the response:", error)
-      window.alert(t`Unable to stop the response on the server. It may continue running.`)
+      window.alert(serverStopped
+        ? t`The response was stopped, but the conversation could not be saved.`
+        : t`Unable to stop the response on the server. It may continue running.`)
     } finally {
       setStopping(false)
     }
@@ -267,9 +323,18 @@ function AskPage() {
     setMessage("")
 
     const oldMessages = messages
+    const userMessage: UserMessage = {
+      role: MessageRole.User,
+      llm_model: chatModel.model,
+      provider: chatModel.provider,
+      content: userQuestion,
+      timestamp,
+      attachments: uploadedFiles.map(({ name }) => ({ filename: name })),
+    }
+    activeTurn.current = { oldMessages, userMessage }
     setUploadedFiles([])
     setWorkspaceFiles({})
-    await callChatCompletion(oldMessages, {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: userQuestion, timestamp}, workflow)
+    await callChatCompletion(oldMessages, userMessage)
   }
 
   const onSourceClick = (source: Source, referenceId?: number) => {
@@ -295,9 +360,9 @@ function AskPage() {
             <div className="flex justify-center pt-4">
               <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
                 <ChatHeader/>
-                {chat && <ChatMessages messages={messages} chatId={chat.id} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, mode: mode, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
-                {(loading || latestAssistantMessage !== undefined) && (
+                {chat && <ChatMessages messages={messages} chatId={chat.id} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
+                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurn.current?.userMessage.attachments}} />}
+                {(loading || latestAssistantMessage !== undefined) && !stopping && (
                   <AssistantMessageComponent
                     text={latestAssistantMessage ?? ""}
                     loading={loading && !stopping}

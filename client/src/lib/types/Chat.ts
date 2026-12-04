@@ -1,4 +1,4 @@
-import { Message } from "./Message"
+import { Message, UserMessageAttachment } from "./Message"
 
 export type Chat = {
   id: string
@@ -75,6 +75,7 @@ export type Source = WebSource | DocumentSource | UploadedFileSource
 export type Invoke = {
     answer: string
     sources: Source[]
+    attachments?: UserMessageAttachment[]
     metadata: {
       input_tokens: number
       output_tokens: number

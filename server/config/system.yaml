@@ -7,3 +7,10 @@ system:
     - http://localhost:5173
     - http://172.26.255.2:5173
     - http://172.26.255.3:5173
+
+microservices:
+  task_ttl: 86400
+
+s3:
+  shared_structure:
+    - common

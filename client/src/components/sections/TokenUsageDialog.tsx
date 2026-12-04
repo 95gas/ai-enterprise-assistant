@@ -9,36 +9,58 @@ import { Progress } from "../ui/progress"
 import useAuth from "@/lib/hooks/useAuth"
 import { t } from "@lingui/core/macro"
 import { TOKEN_USAGE_UPDATED_EVENT } from "@/api/usage"
+import ErrorAlert, { BasicError } from "../ui/custom/error-alert"
 
 function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & {
   open?: boolean,
   onOpenChange?: (open: boolean) => void
 }) {
   const { i18n } = useLingui()
-  const { user } = useAuth()
+  const { user, refresh: refreshUser } = useAuth()
   const [usage, setUsage] = useState<ModelUsage[]>([])
-  const totalUsage = usage.reduce((a, b) => a + b.tot_tokens_timeframe, 0)
-  const totalUsagePercentage = user && user.tot_token_limit > 0
-    ? Math.min(Math.ceil((totalUsage / user.tot_token_limit) * 100), 100)
+  const [serverTotalUsage, setServerTotalUsage] = useState<number | null>(null)
+  const [error, setError] = useState<BasicError | undefined>()
+  // Prefer the account total computed by the server (the value used to enforce
+  // the limit), falling back to the sum of the models while it is loading.
+  const totalUsage = serverTotalUsage ?? usage.reduce((a, b) => a + b.tot_tokens_timeframe, 0)
+  const totalTokensLimit = user?.tot_token_limit ?? 0
+  const displayedTotalUsage = totalTokensLimit > 0
+    ? Math.min(totalUsage, totalTokensLimit)
+    : totalUsage
+  const totalUsagePercentage = totalTokensLimit > 0
+    ? Math.min(Math.ceil((totalUsage / totalTokensLimit) * 100), 100)
     : 0
 
   useEffect(() => {
     if (!open) return
 
     let active = true
+    let refreshVersion = 0
     const refreshUsage = () => {
+      const currentVersion = ++refreshVersion
       getChatModelStatus().then(status => {
-        if (active) setUsage(status.models)
+        if (active && currentVersion === refreshVersion) {
+          setUsage(status.models)
+          setServerTotalUsage(status.total_tokens_timeframe ?? null)
+          setError(undefined)
+        }
+      }).catch(error => {
+        console.error("Failed to refresh token usage", error)
+        if (active && currentVersion === refreshVersion) {
+          setError({ code: undefined, message: t`Unable to load the latest token usage. The values shown may be out of date.` })
+        }
       })
     }
 
     refreshUsage()
+    // Also reload the user so the account limit isn't stuck at its login-time value
+    void refreshUser()
     window.addEventListener(TOKEN_USAGE_UPDATED_EVENT, refreshUsage)
     return () => {
       active = false
       window.removeEventListener(TOKEN_USAGE_UPDATED_EVENT, refreshUsage)
     }
-  }, [open])
+  }, [open, refreshUser])
 
   const columns: ColumnDef<ModelUsage>[] = [{
     accessorKey: "model",
@@ -69,12 +91,15 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
       const percentage = model.tokens_limit > 0
         ? Math.min(Math.ceil((model.tot_tokens_timeframe / model.tokens_limit) * 100), 100)
         : 0
+      const displayedUsage = model.tokens_limit > 0
+        ? Math.min(model.tot_tokens_timeframe, model.tokens_limit)
+        : model.tot_tokens_timeframe
       return (
         <div className="w-56 space-y-1">
           <Progress value={percentage} className="h-2"/>
           <div className="flex justify-between text-xs text-muted-foreground">
             <Trans>
-              <span>{model.tot_tokens_timeframe} of {model.tokens_limit} tokens</span>
+              <span>{displayedUsage} of {model.tokens_limit} tokens</span>
               <span>{percentage}%</span>
             </Trans>
           </div>
@@ -99,6 +124,7 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
           <DialogTitle><Trans>Tokens Consumption</Trans></DialogTitle>
           <DialogDescription><Trans>Details on the usage of tokens</Trans></DialogDescription>
         </DialogHeader>
+        <ErrorAlert error={error} />
         <div className="space-y-1">
           <div className="font-medium"><Trans>Account tokens usage</Trans></div>
           {user?.email && <div className="text-sm text-muted-foreground">{user.email}</div>}
@@ -107,7 +133,7 @@ function TokenUsageDialog({ children, open, onOpenChange }: PropsWithChildren & 
           <Progress value={totalUsagePercentage} className="h-2"/>
           <div className="flex justify-between text-xs text-muted-foreground">
             <Trans>
-              <span>{totalUsage} of {user?.tot_token_limit} tokens</span>
+              <span>{displayedTotalUsage} of {user?.tot_token_limit} tokens</span>
               <span>{totalUsagePercentage}%</span>
             </Trans>
           </div>

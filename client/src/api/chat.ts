@@ -10,10 +10,6 @@ async function chatCompletion(
   chatId: string,
   action: "regenerate" | "expand" | "chat",
   userMessage: UserMessage,
-  // Phase 51.B — `DeepResearch` is the canonical name (was `AllForOne`).
-  // The alias stays in the union for one phase of soft-deprecation.
-  // Phase 59.C — `General` is the new default (user-scoped orchestrator).
-  workflow: "ExampleQuestions" | "FocusMode" | "UserSupport" | "QA" | "Report" | "DeepResearch" | "AllForOne" | "AdminAssistant" | "General",
   internal_knowledge: boolean,
   checkpoint: number | null,
   assistantAnswer: AssistantMessage | null,
@@ -45,7 +41,6 @@ async function chatCompletion(
     body: JSON.stringify({
       invoke: action,
       selected_language: locale,
-      workflow: workflow,
       user_question: userMessage.content,
       internal_knowledge: internal_knowledge,
       checkpoint: checkpoint,
@@ -62,7 +57,14 @@ async function chatCompletion(
     },
   })
 
-  const valueResponse = await response.json()
+  let valueResponse: any
+  try {
+    valueResponse = await response.json()
+  } catch {
+    throw new Error(
+      `The chat server returned an invalid response (${response.status}).`,
+    )
+  }
 
   if (response.status === 202 && valueResponse.status === "approval_required") {
     if (approvalAttempts >= 3) {
@@ -105,7 +107,6 @@ async function chatCompletion(
       chatId,
       action,
       userMessage,
-      workflow,
       internal_knowledge,
       checkpoint,
       assistantAnswer,
@@ -120,8 +121,12 @@ async function chatCompletion(
   }
   
   if (!response.ok) {
+    const errorMessage =
+      valueResponse?.error?.message ||
+      valueResponse?.detail ||
+      `The request failed (${response.status}).`
     return {
-      answer: valueResponse.error.message,
+      answer: typeof errorMessage === "string" ? errorMessage : String(errorMessage),
       sources: [],
       metadata: {
         input_tokens: 0,
@@ -271,24 +276,29 @@ async function renameChat(chatId: string, chatName: string) {
   })
 }
 
-async function chatFeedback(chatId: string, feedBack: {
-  useful_answers: boolean,
-  understandable_answers: boolean,
-  relevant_sources: boolean,
-  other_comments: string,
-  message_index: number,
-  conversation: Message[]
-}) {
-  const payload = {"feedback":feedBack}
-  const response = fetch(`/api/general/v0/chats/${chatId}/feedback`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    body: JSON.stringify(payload),
-    headers: {
-      'Content-Type': "application/json; charset=UTF-8",
+type MessageFeedback = {
+  rating: 1 | -1
+  timestamp: string
+}
+
+async function saveMessageFeedback(
+  chatId: string,
+  messageIndex: number,
+  rating: 1 | -1,
+): Promise<MessageFeedback> {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/message-feedback`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: JSON.stringify({ message_index: messageIndex, rating }),
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
     },
-  })
-  return response
+  )
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+  return response.json() as Promise<MessageFeedback>
 }
 
 /**
@@ -348,7 +358,7 @@ export {
   saveChatWithMessages,
   deleteChat,
   renameChat,
-  chatFeedback,
+  saveMessageFeedback,
   resolveApproval,
   cancelChatAnswer,
 }
