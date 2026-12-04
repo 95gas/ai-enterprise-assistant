@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Copy, Download, FileText, LoaderCircle, Paperclip, ThumbsDown, ThumbsUp, User } from "lucide-react";
+import { Brain, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
+import ChatAttachmentIcon from "./ChatAttachmentIcon";
 import { Trans } from "@lingui/react/macro";
 import { toast } from "sonner";
 import { t } from "@lingui/core/macro";
@@ -67,7 +68,7 @@ function MessageTimestamp({ timestamp }: { timestamp?: string }) {
 function UserMessageComponent({ message }: { message: UserMessage }) {
   return (
     <div className="group/message w-full flex space-x-2">
-      <div className="max-w-full ml-auto flex flex-col  space-y-1">
+      <div className="max-w-full min-w-0 ml-auto flex flex-col space-y-1">
         <Card
           className="px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap"
           style={{ overflowWrap: "anywhere" }}
@@ -75,17 +76,22 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
           {message.content}
         </Card>
         {message.attachments && message.attachments.length > 0 && (
-          <div className="flex max-w-full flex-wrap justify-end gap-2" aria-label="Message attachments">
-            {message.attachments.map((attachment, index) => (
-              <div
-                key={`${attachment.filename}-${index}`}
-                className="flex min-w-0 max-w-56 items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 text-xs"
-                title={attachment.filename}
-              >
-                <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{attachment.filename}</span>
-              </div>
-            ))}
+          <div
+            className="w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain"
+            aria-label="Message attachments"
+          >
+            <div className="flex w-max min-w-full flex-nowrap justify-start gap-2 pb-1">
+              {message.attachments.map((attachment, index) => (
+                <div
+                  key={`${attachment.filename}-${index}`}
+                  className="flex max-w-56 shrink-0 items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 text-xs"
+                  title={attachment.filename}
+                >
+                  <ChatAttachmentIcon filename={attachment.filename} className="h-4 w-4" />
+                  <span className="min-w-0 truncate">{attachment.filename}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
         <div className="flex w-full items-center justify-end gap-1">

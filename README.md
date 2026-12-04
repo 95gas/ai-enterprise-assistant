@@ -298,7 +298,7 @@ ai-enterprise-assistant/
 ├── docker/                     # Dockerfiles, docker-compose.yml & observability stack
 │   └── observability/          # OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana
 ├── docs/                       # Detailed architecture, API, RAG, security & ops documentation
-├── server/                     # Python 3.10+ FastAPI backend & microservices
+├── server/                     # Python 3.11 FastAPI backend & microservices
 │   ├── config/                 # YAML service configs, prompts, guardrails & secrets templates
 │   ├── scripts/                # Administrative utilities (create_user.py)
 │   ├── src/

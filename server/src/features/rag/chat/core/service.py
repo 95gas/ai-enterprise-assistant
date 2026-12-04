@@ -19,6 +19,7 @@ from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.features.rag.chat.shared.agent_runtime.runtime import Context
 from src.features.rag.chat.shared.hitl.gate import default_hitl_gate
 from src.features.rag.chat.tools.attachments import (
+    ChatAttachment,
     code_workspace_from_attachments,
     decode_chat_attachments,
     extract_chat_attachment,
@@ -69,15 +70,6 @@ class ChatService:
     ) -> AsyncGenerator[Any, None]:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
         workspace_files = validate_workspace_files(request.workspace_files)
-        attachments = decode_chat_attachments(request.uploaded_files)
-        attachment_metadata = [
-            {
-                "filename": attachment.filename,
-                "summary": self._attachment_summary(attachment),
-            }
-            for attachment in attachments
-        ]
-        workspace_files.update(code_workspace_from_attachments(attachments))
         query = await self.nemo_guardrails.check_input(request.user_question)
 
         db_manager = self.main_agent.get_postgres_connection()
@@ -87,6 +79,24 @@ class ChatService:
         messages = conversation.get("messages", [])
         if request.checkpoint:
             messages = messages[: request.checkpoint]
+
+        decoded_attachments = decode_chat_attachments(request.uploaded_files)
+        attachments = [
+            ChatAttachment(
+                attachment.filename,
+                attachment.content,
+                extract_chat_attachment(attachment),
+            )
+            for attachment in decoded_attachments
+        ]
+        attachment_metadata = [
+            {
+                "filename": attachment.filename,
+                "summary": self._attachment_summary(attachment),
+            }
+            for attachment in attachments
+        ]
+        workspace_files.update(code_workspace_from_attachments(attachments))
 
         history_manager = ChatHistoryManager(
             buffer_size=settings.CHAT_HISTORY_BUFFER_SIZE, user=user.email

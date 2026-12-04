@@ -30,7 +30,7 @@ The root [README](../README.md) provides the system overview. The documents belo
 | Layer | Technologies & Frameworks |
 | :--- | :--- |
 | **Frontend Client** | React, TypeScript, Vite, Tailwind CSS, Shadcn/Radix UI, Lingui (`en`, `it`, `zh`), PDF.js, WebSockets |
-| **API Gateway & Services** | Python 3.10+, Flask/Flask-SocketIO gateway, FastAPI internal services, Pydantic, `uv` dependency management |
+| **API Gateway & Services** | Python 3.11, Flask/Flask-SocketIO gateway, FastAPI internal services, Pydantic, `uv` dependency management |
 | **Chat Agent & Tooling** | PydanticAI orchestrator and specialists, document/web/file retrieval, Markdown generation, approval-gated code sandbox |
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
 | **Retrieval & Knowledge** | Hybrid vector/full-text search over Neo4j, UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
@@ -60,7 +60,7 @@ ai-enterprise-assistant/
 │   ├── observability/          # OpenTelemetry, Prometheus, Loki, Tempo, and Grafana provisioning/dashboards
 │   └── {chat,client,rag,server,services}/  # Service-specific Dockerfiles & DB bootstrap scripts
 ├── docs/                       # Architectural & operational Markdown documentation
-└── server/                     # Python 3.10+ backend monorepo
+└── server/                     # Python 3.11 backend monorepo
     ├── config/                 # YAML service configs, prompts, guardrails, and secrets templates
     ├── scripts/                # Administrative utilities (create_user)
     ├── src/

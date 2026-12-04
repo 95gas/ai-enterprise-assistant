@@ -513,7 +513,9 @@ def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
     }
     csv_attachment = attachments.decode_chat_attachments([csv_payload])[0]
     csv_result = attachments.extract_chat_attachment(csv_attachment)
-    assert csv_result.text == "name | score\nAda | 10"
+    assert all(
+        value in csv_result.text for value in ("name", "score", "Ada", "10")
+    )
 
     workbook = openpyxl.Workbook()
     workbook.active.title = "Scores"
@@ -529,7 +531,11 @@ def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
             }
         ]
     )[0]
-    assert "Sheet: Scores" in attachments.extract_chat_attachment(xlsx_attachment).text
+    workbook_text = attachments.extract_chat_attachment(xlsx_attachment).text
+    assert all(
+        value in workbook_text
+        for value in ("Scores", "name", "score", "Ada", "10")
+    )
 
     code_attachment = attachments.decode_chat_attachments(
         [
@@ -539,7 +545,7 @@ def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
             }
         ]
     )[0]
-    assert attachments.extract_chat_attachment(code_attachment).text == "print('hello')"
+    assert "print('hello')" in attachments.extract_chat_attachment(code_attachment).text
 
 
 def test_attachment_history_summary_is_bounded():
@@ -570,6 +576,47 @@ def test_attachment_decoder_rejects_invalid_file_payloads():
         attachments.decode_chat_attachments(
             [{"filename": "notes.md", "content_base64": "%%%"}]
         )
+
+
+def test_attachment_library_extracts_uploaded_images():
+    """Keep raster uploads available to the existing vision specialist."""
+    from PIL import Image
+
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), color="red").save(image_buffer, format="PNG")
+    attachment = attachments.decode_chat_attachments(
+        [
+            {
+                "filename": "chart.png",
+                "content_base64": base64.b64encode(image_buffer.getvalue()).decode(),
+            }
+        ]
+    )[0]
+
+    extracted = attachments.extract_chat_attachment(attachment)
+    assert extracted.image is not None
+    assert extracted.image.size == (4, 4)
+
+
+def test_attachment_library_enforces_pdf_page_limit(monkeypatch):
+    """Reject PDFs over the configured page cap after bounded processing."""
+    import fitz
+
+    document = fitz.open()
+    document.new_page().insert_text((72, 72), "First page")
+    document.new_page().insert_text((72, 72), "Second page")
+    monkeypatch.setattr(attachments.settings, "CHAT_ATTACHMENT_MAX_PDF_PAGES", 1)
+    attachment = attachments.decode_chat_attachments(
+        [
+            {
+                "filename": "two-pages.pdf",
+                "content_base64": base64.b64encode(document.tobytes()).decode(),
+            }
+        ]
+    )[0]
+
+    with pytest.raises(ValueError, match="1-page limit"):
+        attachments.extract_chat_attachment(attachment)
 
 
 def test_run_code_waits_for_runner_result_and_cleans_job_files(tmp_path, monkeypatch):

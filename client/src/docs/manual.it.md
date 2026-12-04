@@ -29,7 +29,7 @@ La Chat Box offre molteplici funzionalità per semplificare le sessioni di chat.
     - **Chat**: Adatta per conversazioni e domande generali.
     - **Focus**: Ideale per interazioni centrate su un singolo documento.
 - **Selettore Documenti**: Permette di filtrare i documenti accessibili. Di default, tutti i documenti che l’utente può visualizzare sono disponibili. La funzione di ricerca facilita la selezione rapida di qualsiasi documento o cartella.
-- **Allegati**: Aggiungi file supportati al messaggio perché l’assistente li analizzi. Il nome del file viene mostrato con un’icona sotto il messaggio; se è lungo viene abbreviato, ma passando il puntatore sopra è possibile leggerlo per intero. Il nome e un breve riepilogo del contenuto restano nella cronologia della chat. Il file originale non viene conservato per un download successivo.
+- **Allegati**: Aggiungi file supportati al messaggio perché l’assistente li analizzi. Gli allegati compaiono in una riga compatta e scorrevole in orizzontale, con le stesse icone per tipo di file usate nella casella di composizione. I nomi lunghi vengono abbreviati, ma passando il puntatore sopra è possibile leggerli per intero. Il nome e un breve riepilogo del contenuto restano nella cronologia della chat. Il file originale non viene conservato per un download successivo.
 - **Fonti**: Permette di specificare la Knowledge Base da cui attingere per rispondere:
     - **Modello**: Utilizza la Conoscenza Interna del LLM selezionato.
     - **Docs**: Incorpora contenuti dai documenti selezionati.

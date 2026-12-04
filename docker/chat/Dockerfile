@@ -1,6 +1,6 @@
 # Chat Microservice Dockerfile
 # Shares the same base as the monolith but runs the chat-only FastAPI entry point.
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 # Install pinned uv.
 COPY --from=ghcr.io/astral-sh/uv:0.11.10 /uv /uvx /bin/

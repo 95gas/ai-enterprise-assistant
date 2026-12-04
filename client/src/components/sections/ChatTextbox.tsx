@@ -1,33 +1,17 @@
-import { FileCode2, FileImage, FileJson2, FileSpreadsheet, FileText, Maximize2, Minimize2, Plus, Send, Square, Trash2 } from "lucide-react";
+import { Maximize2, Minimize2, Plus, Send, Square, Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { useRef, useState } from "react";
 import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
 import { ModelUsage } from "@/lib/types/ChatModelStatus";
+import ChatAttachmentIcon from "./ChatAttachmentIcon";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
 const MAX_UPLOAD_FILES = 5
 const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
-
-function WorkspaceFileIcon({ filename }: { filename: string }) {
-  const extension = filename.split(".").pop()?.toLowerCase()
-  if (["png", "jpg", "jpeg", "webp", "bmp"].includes(extension ?? "")) {
-    return <FileImage className="h-7 w-7" aria-hidden="true" />
-  }
-  if (["xlsx", "xls", "csv"].includes(extension ?? "")) {
-    return <FileSpreadsheet className="h-7 w-7" aria-hidden="true" />
-  }
-  if (["py", "js", "ts", "tsx", "jsx", "html", "css"].includes(extension ?? "")) {
-    return <FileCode2 className="h-7 w-7" aria-hidden="true" />
-  }
-  if (["json", "toml", "yaml", "yml"].includes(extension ?? "")) {
-    return <FileJson2 className="h-7 w-7" aria-hidden="true" />
-  }
-  return <FileText className="h-7 w-7" aria-hidden="true" />
-}
 
 // NOTE: this must be used inside a relative ScrollArea
 function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false}: {
@@ -140,7 +124,7 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
                 <Trash2 className="h-3 w-3" />
               </Button>
               <div className="flex items-center gap-1">
-                <WorkspaceFileIcon filename={file.name} />
+                <ChatAttachmentIcon filename={file.name} />
                 <span className="text-[10px] font-medium uppercase text-muted-foreground">
                   {file.name.split(".").pop()}
                 </span>

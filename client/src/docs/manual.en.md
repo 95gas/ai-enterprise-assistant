@@ -29,7 +29,7 @@ The Chat Box provides multiple functionalities for streamlining chat sessions. B
     - **Chat**: Suited for general conversation and queries.
     - **Focus**: Ideal for interactions centered around a single document.
 - **Document Search**: The assistant searches documents the user is authorized to access when relevant; documents are not selected manually in the chat box.
-- **File Attachments**: Add supported files to a message for the file-reading specialist to analyze. Attached filenames appear with an icon below the message; long names are truncated visually and can be read in full by hovering over them. The filename and a short content summary remain with that user message in chat history. The original uploaded file itself is not retained for later download.
+- **File Attachments**: Add supported files to a message for the file-reading specialist to analyze. Attachments appear in a compact, horizontally scrollable row with the same file-type icons used in the composer. Long names are truncated visually and can be read in full by hovering over them. The filename and a short content summary remain with that user message in chat history. The original uploaded file itself is not retained for later download.
 - **Sources**: The orchestrator selects document or web research when relevant. Rego policies and document visibility groups control access; users do not enable these tools from the chat box.
 
 ### Messages

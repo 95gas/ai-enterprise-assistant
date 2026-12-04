@@ -45,7 +45,7 @@ flowchart TB
 - **`ThemeProvider.tsx`**: Controls light/dark/system theme modes and applies tenant-specific CSS custom properties.
 
 ### 2. Multi-Agent & Chat Experience (`client/src/components/sections/`)
-- **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations. User-message attachment chips retain the filename and show its full value on hover.
+- **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations. User-message attachments use the same file-type icons as the composer and stay in a single horizontally scrollable row; filenames are truncated visually and shown in full on hover.
 - **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing concise tool/progress summaries and execution durations without exposing private chain-of-thought.
 - **`ChatDocuments.tsx`**: Displays documents cited in answers. Document search is scoped by server-side user permissions; users do not select search documents in the chat box.
 - **`ChatTextbox.tsx`**: Supports file attachments for the file-reading specialist. The filename and bounded content summary are persisted on the corresponding user message; raw chat-upload bytes are not retained after request processing.
