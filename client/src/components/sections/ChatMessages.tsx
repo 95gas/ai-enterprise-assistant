@@ -9,7 +9,7 @@ import { Brain, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, Us
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
-import ChatAttachmentIcon from "./ChatAttachmentIcon";
+import ChatAttachmentCard from "./ChatAttachmentCard";
 import { Trans } from "@lingui/react/macro";
 import { toast } from "sonner";
 import { t } from "@lingui/core/macro";
@@ -82,14 +82,10 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
           >
             <div className="flex w-max min-w-full flex-nowrap justify-start gap-2 pb-1">
               {message.attachments.map((attachment, index) => (
-                <div
+                <ChatAttachmentCard
                   key={`${attachment.filename}-${index}`}
-                  className="flex max-w-56 shrink-0 items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 text-xs"
-                  title={attachment.filename}
-                >
-                  <ChatAttachmentIcon filename={attachment.filename} className="h-4 w-4" />
-                  <span className="min-w-0 truncate">{attachment.filename}</span>
-                </div>
+                  filename={attachment.filename}
+                />
               ))}
             </div>
           </div>

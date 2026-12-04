@@ -29,21 +29,23 @@
 | `[DONE]` | **Study better the code (conversation) and improve it. I think the retry is already built it Agent** |  |
 | `[DONE]` | **Fix citation case when a doc is deleted** |  |
 | `[DONE]` | **the the input doc icon attached appear attached on the message** |  |
+| `[DONE]` | **What if we upload the same common doc from two different users?** | The first upload to the same bucket/path with that filename is stored; later uploads are skipped as “File already stored” and don’t change its uploader or visibility. |
+| `[ ]` | **Add the user the option to decide if to use the google workspace or not** | hitl for reading email |
+| `[ ]` | **For google workspace, the user should log in ** |  |
+| `[ ]` | **Add a config option for enabling the workspace or not** |  |
+| `[ ]` | **Integrate email connectors** |  |
+| `[ ]` | **Integrate google drive connectors** |  |
+| `[ ]` | **Integrate google calendar connectors** |  |
+| `[OPTIONAL]` | **Add file reader in the your pc** | https://github.com/cursortouch/windows-mcp |
 | `[ ]` | **Activate opa with container and delete the hardcoded local simluation** |  |
 | `[ ]` | **Add config for choosing btw react and planner-execute** |  |
 | `[ ]` | **Check grafana if it is working** |  |
 | `[ ]` | **Apply the new ui** |  |
-| `[ ]` | **What if we upload the same common doc from two different users?** |  |
-| `[ ]` | **Integrate email connectors** |  |
-| `[ ]` | **Integrate google drive connectors** |  |
-| `[ ]` | **Integrate google calendar connectors** |  |
-| `[ ]` | **Integrate slack connectors** |  |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
 | `[ ]` | **add generation images (if enabled) and add to the obserbabiliy. Make enable/disable in a file for cost management** |  |
-| `[ ]` | **add the chance to allow the use of internet or the docs through the interface** |  |
 | `[ ]` | **add graphrag** |  |
 | `[ ]` | **add an automatic way to create tools on the fly and store them** |  |
-| `[ ]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
+| `[OPTIONAL]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
 | `[ ]` | **Implement react instead of plan-execute** |  |
 
 

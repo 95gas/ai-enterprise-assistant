@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
 import { ModelUsage } from "@/lib/types/ChatModelStatus";
-import ChatAttachmentIcon from "./ChatAttachmentIcon";
+import ChatAttachmentCard from "./ChatAttachmentCard";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -100,10 +100,9 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
       {uploadedFiles.length > 0 && (
         <div className="flex flex-wrap gap-3" aria-label="Attached files">
           {uploadedFiles.map((file) => (
-            <div
+            <ChatAttachmentCard
               key={file.name}
-              className="relative flex w-20 flex-col items-center gap-1 rounded-md border border-border bg-muted/40 p-2 text-center"
-              title={file.name}
+              filename={file.name}
             >
               <Button
                 type="button"
@@ -123,14 +122,7 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
               >
                 <Trash2 className="h-3 w-3" />
               </Button>
-              <div className="flex items-center gap-1">
-                <ChatAttachmentIcon filename={file.name} />
-                <span className="text-[10px] font-medium uppercase text-muted-foreground">
-                  {file.name.split(".").pop()}
-                </span>
-              </div>
-              <span className="w-full truncate text-xs" title={file.name}>{file.name}</span>
-            </div>
+            </ChatAttachmentCard>
           ))}
         </div>
       )}
