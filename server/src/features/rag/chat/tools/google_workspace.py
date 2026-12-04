@@ -19,6 +19,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import delete
 
 from config.settings import SettingsManager
 from src.features.rag.chat.shared.hitl.gate import (
@@ -430,7 +431,7 @@ async def finish_google_oauth(
 
 
 async def disconnect_google_account(db_manager: Any, user_email: str) -> None:
-    """Revoke the account's access token and delete its encrypted grant."""
+    """Revoke the grant and delete account and pending OAuth state for this user."""
     try:
         _google_email, credentials = _get_credentials(db_manager, user_email)
     except WorkspaceNotConfigured:
@@ -448,6 +449,11 @@ async def disconnect_google_account(db_manager: Any, user_email: str) -> None:
         record = session.get(GoogleWorkspaceAccountRecord, user_email)
         if record is not None:
             session.delete(record)
+        session.execute(
+            delete(GoogleWorkspaceOAuthStateRecord).where(
+                GoogleWorkspaceOAuthStateRecord.user_email == user_email
+            )
+        )
 
 
 def workspace_tool_requires_approval(
@@ -558,6 +564,9 @@ class GoogleWorkspaceMCPClient:
                         "USER_GOOGLE_EMAIL": google_email,
                     }
                 )
+                for name in ("GOOGLE_PSE_API_KEY", "GOOGLE_PSE_ENGINE_ID"):
+                    if os.getenv(name):
+                        env[name] = os.environ[name]
                 server_params = StdioServerParameters(
                     command=command[0],
                     args=[*command[1:], "--single-user"],

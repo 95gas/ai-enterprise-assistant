@@ -1,5 +1,6 @@
 """Tests for Workspace preferences, credential encryption, and HITL policy."""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 
@@ -13,12 +14,14 @@ from src.api.conversation import _parse_chat_interaction_request
 from src.features.rag.chat.tools.google_workspace import (
     WorkspaceNotConfigured,
     _get_credentials,
+    disconnect_google_account,
     get_user_preferences,
     save_user_preferences,
     workspace_tool_requires_approval,
 )
 from src.shared.connectors.postgres.models import (
     GoogleWorkspaceAccountRecord,
+    GoogleWorkspaceOAuthStateRecord,
     UserPreferencesRecord,
 )
 
@@ -31,6 +34,7 @@ class SQLiteDatabase:
         )
         UserPreferencesRecord.__table__.create(self.engine)
         GoogleWorkspaceAccountRecord.__table__.create(self.engine)
+        GoogleWorkspaceOAuthStateRecord.__table__.create(self.engine)
 
     def session(self):
         class SessionContext:
@@ -123,6 +127,48 @@ def test_workspace_credentials_are_encrypted_per_application_user(monkeypatch):
         assert "refresh-token-private" not in stored.encrypted_credentials
     with pytest.raises(WorkspaceNotConfigured):
         _get_credentials(db, "other@example.com")
+
+
+def test_disconnect_deletes_account_and_only_that_users_pending_oauth_states(
+    monkeypatch,
+):
+    """Disconnect removes the user's grant and cancels their pending OAuth flows."""
+    db = SQLiteDatabase()
+    monkeypatch.delenv("GOOGLE_WORKSPACE_TOKEN_ENCRYPTION_KEY", raising=False)
+    with db.session() as session:
+        session.add(
+            GoogleWorkspaceAccountRecord(
+                user_email="person@example.com",
+                google_email="workspace@example.com",
+                encrypted_credentials="encrypted-grant",
+                connected_at=datetime.now(UTC),
+            )
+        )
+        session.add_all(
+            [
+                GoogleWorkspaceOAuthStateRecord(
+                    state="person-state",
+                    user_email="person@example.com",
+                    code_verifier="person-verifier",
+                    return_to="/settings",
+                    created_at=datetime.now(UTC),
+                ),
+                GoogleWorkspaceOAuthStateRecord(
+                    state="other-state",
+                    user_email="other@example.com",
+                    code_verifier="other-verifier",
+                    return_to="/settings",
+                    created_at=datetime.now(UTC),
+                ),
+            ]
+        )
+
+    asyncio.run(disconnect_google_account(db, "person@example.com"))
+
+    with db.session() as session:
+        assert session.get(GoogleWorkspaceAccountRecord, "person@example.com") is None
+        assert session.get(GoogleWorkspaceOAuthStateRecord, "person-state") is None
+        assert session.get(GoogleWorkspaceOAuthStateRecord, "other-state") is not None
 
 
 @pytest.mark.parametrize(

@@ -37,16 +37,15 @@
 | `[DONE]` | **Integrate google drive connectors** |  |
 | `[DONE]` | **Integrate google calendar connectors** |  |
 | `[OPTIONAL]` | **Add file reader in the your pc** | |
-| `[ ]` | **Activate opa with container and delete the hardcoded local simluation** |  |
+| `[DONE]` | **Check grafana if it is working** |  |
+| `[OPTIONAL]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
 | `[ ]` | **Add config for choosing btw react and planner-execute** |  |
-| `[ ]` | **Check grafana if it is working** |  |
 | `[ ]` | **Apply the new ui** |  |
+| `[ ]` | **Activate opa with container and delete the hardcoded local simluation** |  |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
 | `[ ]` | **add generation images (if enabled) and add to the obserbabiliy. Make enable/disable in a file for cost management** |  |
 | `[ ]` | **add graphrag** |  |
 | `[ ]` | **add an automatic way to create tools on the fly and store them** |  |
-| `[OPTIONAL]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
-| `[ ]` | **Implement react instead of plan-execute** |  |
 
 
 

@@ -12,7 +12,7 @@ import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { defer, useLoaderData, useRevalidator } from "react-router-dom"
+import { defer, useLoaderData, useNavigate, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -34,6 +34,7 @@ function AskPage() {
   // would still see the literal "New chat" placeholder; schedule
   // a single delayed revalidation 3 s after the closing envelope.
   const revalidator = useRevalidator()
+  const navigate = useNavigate()
 
   const [openDocuments, setOpenDocuments] = useState(false)
   const socket = useSocket()
@@ -223,7 +224,7 @@ function AskPage() {
           0,
           useGoogleWorkspace,
           waitForApproval,
-        ).then((res) => {
+        ).then(async (res) => {
           if (controller.signal.aborted || stoppingRef.current) return
           notifyTokenUsageUpdated()
           const responseAnswer = typeof res.answer === "string" ? res.answer : ""
@@ -267,9 +268,12 @@ function AskPage() {
           })
 
           const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
-          saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
+          const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
           if (generatedChatName) {
             setChat({...chatForRequest, name: generatedChatName})
+          }
+          if (oldMessages.length === 0 && saveResponse.ok) {
+            navigate(`/chats/${chatForRequest.id}`)
           }
         }).catch((error) => {
           if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
@@ -329,6 +333,9 @@ function AskPage() {
         const response = await saveChatWithMessages(chat.id, updatedMessages)
         if (!response.ok) {
           throw new Error(`Failed to save stopped conversation (${response.status}).`)
+        }
+        if (turn.oldMessages.length === 0) {
+          navigate(`/chats/${chat.id}`)
         }
         activeTurn.current = null
       }
