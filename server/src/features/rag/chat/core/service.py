@@ -4,11 +4,11 @@ from pathlib import PurePath
 from typing import Any
 
 from config.settings import SettingsManager
+from features.rag.chat.core.chat_history import ChatHistoryManager
 from src.domain.knowledge.nodes import RelativeScorePostprocessor
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInput
 from src.features.rag.chat.agents.orchestrator import OrchestratorAgent
-from features.rag.chat.core.chat_history import ChatHistoryManager
 from src.features.rag.chat.schemas.schemas import AgentProgress, Metadata
 from src.features.rag.chat.shared.agent_runtime.events import (
     AnswerChunkEvent,
@@ -21,6 +21,7 @@ from src.features.rag.chat.shared.hitl.gate import default_hitl_gate
 from src.features.rag.chat.tools.attachments import (
     code_workspace_from_attachments,
     decode_chat_attachments,
+    extract_chat_attachment,
 )
 from src.features.rag.chat.tools.code_sandbox import (
     CodeSandboxTool,
@@ -38,6 +39,7 @@ from src.shared.privacy.pii_redactor import redact_document_sources
 
 settings = SettingsManager.get_instance().get_settings()
 logger = DebugLogger(class_name="ChatService", main_feature="CHAT")
+ATTACHMENT_SUMMARY_MAX_CHARS = 6_000
 
 
 class ChatService:
@@ -68,6 +70,13 @@ class ChatService:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
         workspace_files = validate_workspace_files(request.workspace_files)
         attachments = decode_chat_attachments(request.uploaded_files)
+        attachment_metadata = [
+            {
+                "filename": attachment.filename,
+                "summary": self._attachment_summary(attachment),
+            }
+            for attachment in attachments
+        ]
         workspace_files.update(code_workspace_from_attachments(attachments))
         query = await self.nemo_guardrails.check_input(request.user_question)
 
@@ -214,6 +223,19 @@ class ChatService:
                 yield event.text
 
         result = await run
+        uploaded_summaries = {
+            source.get("filename"): source.get("text")
+            for source_model in result.sources
+            if (source := source_model.model_dump(exclude_none=True)).get("type")
+            in {"provided", "image"}
+            and source.get("text")
+        }
+        for metadata in attachment_metadata:
+            extracted_summary = uploaded_summaries.get(metadata["filename"])
+            if extracted_summary:
+                candidate = self._bounded_content_summary(extracted_summary)
+                if len(candidate) > len(metadata["summary"]):
+                    metadata["summary"] = candidate
         answer = result.response
         if result.generated_files:
             links = [
@@ -233,6 +255,7 @@ class ChatService:
         response = {
             "answer": guarded_answer,
             "sources": self.format_sources(result.sources),
+            "attachments": attachment_metadata,
             "metadata": Metadata(
                 input_tokens=result.input_tokens,
                 output_tokens=result.output_tokens,
@@ -244,6 +267,22 @@ class ChatService:
         response["answer"] = guarded_answer
         self._persist_generated_files(chat_id, result.generated_files)
         yield response, 200
+
+    @staticmethod
+    def _attachment_summary(attachment: Any) -> str:
+        """Return a bounded, readable content preview for chat history."""
+        extracted = extract_chat_attachment(attachment)
+        return ChatService._bounded_content_summary(extracted.text)
+
+    @staticmethod
+    def _bounded_content_summary(content: str) -> str:
+        """Normalize and truncate extracted content before storing it in chat JSON."""
+        summary = " ".join(content.split())
+        if not summary:
+            return "No readable text extracted."
+        if len(summary) > ATTACHMENT_SUMMARY_MAX_CHARS:
+            return f"{summary[:ATTACHMENT_SUMMARY_MAX_CHARS].rstrip()}…"
+        return summary
 
     @staticmethod
     def format_sources(sources: list[Source]) -> list[dict[str, Any]]:

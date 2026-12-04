@@ -531,6 +531,34 @@ def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
     )[0]
     assert "Sheet: Scores" in attachments.extract_chat_attachment(xlsx_attachment).text
 
+    code_attachment = attachments.decode_chat_attachments(
+        [
+            {
+                "filename": "analysis.py",
+                "content_base64": base64.b64encode(b"print('hello')").decode(),
+            }
+        ]
+    )[0]
+    assert attachments.extract_chat_attachment(code_attachment).text == "print('hello')"
+
+
+def test_attachment_history_summary_is_bounded():
+    """Keep attachment content previews small enough for persisted chat JSON."""
+    from features.rag.chat.core.service import ChatService
+
+    attachment = attachments.decode_chat_attachments(
+        [
+            {
+                "filename": "notes.txt",
+                "content_base64": base64.b64encode(b"x" * 8_000).decode(),
+            }
+        ]
+    )[0]
+
+    summary = ChatService._attachment_summary(attachment)
+    assert len(summary) == 6_001
+    assert summary.endswith("…")
+
 
 def test_attachment_decoder_rejects_invalid_file_payloads():
     """Reject unsupported extensions and malformed base64 uploads."""

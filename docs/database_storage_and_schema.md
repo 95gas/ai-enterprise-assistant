@@ -21,12 +21,28 @@ Temporal is used to orchestrate ingestion workflows. Its workflow history is man
 | Table | Columns (type; `*` = primary key) | Constraints and indexes |
 | --- | --- | --- |
 | `users` | `id` VARCHAR(255)*, `email` VARCHAR(320), `password` TEXT, `name` VARCHAR(255), `groups` JSON, `domain` VARCHAR(255), `permissions` JSON, `last_login` TEXT, `tot_token_limit` INTEGER, `tot_limit_reset_period` VARCHAR(32), `expiring_date_trial` TEXT | `email` is unique and indexed. Collection fields default to empty JSON values; other model defaults are empty strings, zero, or `"day"` as applicable. |
-| `chats` | `id` VARCHAR(255)*, `user_email` VARCHAR(320), `chat_name` TEXT, `conversation` JSON, `creation_date` TEXT, `last_edit` TEXT | Indexes on `user_email` and `(user_email, last_edit)`. `conversation` stores the message list as JSON. |
+| `chats` | `id` VARCHAR(255)*, `user_email` VARCHAR(320), `chat_name` TEXT, `conversation` JSON, `creation_date` TEXT, `last_edit` TEXT | Indexes on `user_email` and `(user_email, last_edit)`. `conversation` stores the message list as JSON, including optional attachment metadata on user messages. |
 | `anonymous_message_feedback` | `user_message` TEXT, `assistant_message` TEXT, `rating` INTEGER, `timestamp` TIMESTAMPTZ | Contains no user ID, chat ID, message index, or row ID. Each submission is appended; submissions cannot be retrieved or updated by chat after saving. |
 | `token_usage` | `id` VARCHAR(255)*, `timestamp` TIMESTAMPTZ, `user` VARCHAR(320), `input` INTEGER, `output` INTEGER, `total` INTEGER, `model` VARCHAR(255), `provider` VARCHAR(100), `label` VARCHAR(255) | Indexes on `timestamp`, `user`, `model`, `provider`, and `label`. `total` is recorded as input plus output tokens. |
 | `model_limits` | `id` VARCHAR(255)*, `user_email` VARCHAR(320), `provider` VARCHAR(100), `model` VARCHAR(255), `tokens_limit` INTEGER, `limit_reset_period` VARCHAR(32), `resetting_datetime` TEXT | Unique `(user_email, provider, model)`; index on `user_email`. |
 
 The ORM does not declare foreign keys between these tables. Chat ownership is enforced in repository queries, and feedback submissions are checked against the authenticated user's chat before insertion. The application creates the relational schema through `docker/server/DB_initialization.py` or its startup initialization path.
+
+### Chat attachment metadata
+
+Chat uploads are linked to the user message that sent them. The JSON conversation may contain an optional `attachments` array on a user message:
+
+```json
+{
+  "role": "user",
+  "content": "Please review this file",
+  "attachments": [
+    { "filename": "report.pdf", "summary": "Extracted content preview…" }
+  ]
+}
+```
+
+The summary is normalized and bounded to 6,000 characters—roughly two single-spaced A4 pages, depending on formatting. When the file-reading specialist extracts or describes an attachment during the turn, the longer available extracted description is used; otherwise the summary is a bounded text preview (or a short fallback for content without readable text). This metadata is saved as part of `chats.conversation`, not in a new table or column, so existing databases need no migration. The original bytes of chat-message uploads are processed for the request and are **not** retained in the chat record or object storage. This is distinct from documents uploaded to the knowledge base, whose originals are stored in S3-compatible storage.
 
 Feedback submission still requires an authenticated user and verifies that the referenced chat belongs to them before reading the message text. Only the two message texts, rating, and timestamp are written to `anonymous_message_feedback`. Since the text is retained verbatim, it may itself contain identifying information; this storage design removes account/chat linkage but cannot guarantee that message contents are non-identifying.
 

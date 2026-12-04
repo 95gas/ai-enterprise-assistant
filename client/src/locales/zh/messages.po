@@ -233,6 +233,10 @@ msgstr "错误 404：页面未找到"
 msgid "Error loading the document"
 msgstr "加载文档时出错"
 
+#: src/components/ui/custom/document-viewer.tsx
+msgid "Deleted from the knowledge base"
+msgstr "已从知识库中删除"
+
 #: src/components/sections/ChatMessages.tsx:155
 msgid "Expand"
 msgstr "展开"

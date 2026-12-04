@@ -11,6 +11,12 @@ export type UserMessage = {
   timestamp?: string
   llm_model: string,
   provider: string,
+  attachments?: UserMessageAttachment[]
+}
+
+export type UserMessageAttachment = {
+  filename: string
+  summary?: string
 }
 
 /**

@@ -1,11 +1,11 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
-import { MutableRefObject, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
+import { Brain, Copy, Download, FileText, LoaderCircle, Paperclip, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
@@ -74,6 +74,20 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
         >
           {message.content}
         </Card>
+        {message.attachments && message.attachments.length > 0 && (
+          <div className="flex max-w-full flex-wrap justify-end gap-2" aria-label="Message attachments">
+            {message.attachments.map((attachment, index) => (
+              <div
+                key={`${attachment.filename}-${index}`}
+                className="flex min-w-0 max-w-56 items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 text-xs"
+                title={attachment.filename}
+              >
+                <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{attachment.filename}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="flex w-full items-center justify-end gap-1">
           <MessageTimestamp timestamp={message.timestamp} />
           <div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100">
@@ -365,10 +379,9 @@ function AssistantMessageComponent(props: {
   )
 }
 
-function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
+function ChatMessages({messages, chatId, loading, onSourceClick}: {
   messages: Message[],
   chatId: string,
-  bottomRef: MutableRefObject<HTMLDivElement | null>,
   loading: boolean
   onSourceClick: (source: Source, referenceId?: number) => void,
 }) {
@@ -391,10 +404,6 @@ function ChatMessages({messages, chatId, bottomRef, loading, onSourceClick}: {
       setPendingRatings(current => ({ ...current, [messageIndex]: false }))
     }
   }
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({behavior: 'smooth', block: 'end', inline: 'center'})
-  })
 
   return (
     <>

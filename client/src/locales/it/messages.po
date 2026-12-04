@@ -240,6 +240,10 @@ msgstr "Errore 404: Pagina non trovata"
 msgid "Error loading the document"
 msgstr "Errore nel caricamento del documento"
 
+#: src/components/ui/custom/document-viewer.tsx
+msgid "Deleted from the knowledge base"
+msgstr "Eliminato dalla knowledge base"
+
 #: src/components/sections/ChatMessages.tsx:155
 msgid "Expand"
 msgstr "Espandi"

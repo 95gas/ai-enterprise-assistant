@@ -84,8 +84,8 @@ function DocumentPreview({ document, onClose, initialReferenceId }: {
   initialReferenceId?: number
 }) {
   return (
-    <div className="h-full flex flex-col p-6 pt-0 space-y-2">
-      <div className="flex space-x-2">
+    <div className="h-full min-h-0 flex flex-col p-6 pt-0 space-y-2">
+      <div className="flex flex-none space-x-2">
         <Button variant="outline" size="icon" className="flex-none" onClick={onClose}>
           <ChevronsLeft className="h-4 w-4" />
         </Button>
@@ -132,12 +132,12 @@ function ChatDocuments({ messages, openDocument, setOpenDocument, initialReferen
   if (!hasDocumentSources(messages)) return null
 
   return (
-    <Card className="w-[calc(100%-2rem)] h-[calc(100%-2rem)] max-w-full m-4 absolute right-0 lg:static lg:max-w-[40rem]">
-      <CardHeader>
+    <Card className="w-[calc(100%-2rem)] h-[calc(100%-2rem)] max-w-full m-4 absolute right-0 flex flex-col overflow-hidden lg:static lg:max-w-[40rem]">
+      <CardHeader className="flex-none">
         <CardTitle><Trans>Documents list</Trans></CardTitle>
         <CardDescription><Trans>List of documents referenced in the conversation</Trans></CardDescription>
       </CardHeader>
-      <div className="overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {openDocument
           ? (
             <DocumentPreview

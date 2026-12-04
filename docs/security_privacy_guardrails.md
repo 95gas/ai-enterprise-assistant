@@ -39,6 +39,7 @@ flowchart TD
 - **Detected Entities**: Email addresses, phone numbers, Social Security / national ID numbers, credit card numbers, IP addresses, and custom enterprise identifiers.
 - **Redaction Strategy**: Replaces detected sensitive spans with the configured replacement text (by default, `[PII REDACTED]`).
 - **Chat content**: Chat questions, conversation history, generated answers, and chat titles are not masked by this layer. Guardrails and access controls continue to apply independently.
+- **Chat attachment summaries**: Attachment metadata returned by the chat service is passed through response PII redaction before the client saves it with the user message. Chat upload bytes are request-scoped and are not retained in chat storage; knowledge-base document uploads have separate persistence rules.
 - **Verification**: Covered by unit tests in `server/tests/test_pii_redactor.py`.
 
 ---

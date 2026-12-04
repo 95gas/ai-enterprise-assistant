@@ -17,6 +17,17 @@ from config.settings import SettingsManager
 settings = SettingsManager.get_instance().get_settings()
 
 SUPPORTED_EXTENSIONS = {
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".json",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".html",
+    ".css",
     ".pdf",
     ".txt",
     ".md",
@@ -103,7 +114,22 @@ def extract_chat_attachment(attachment: ChatAttachment) -> ExtractedAttachment:
     suffix = PurePath(attachment.filename).suffix.lower()
     digest = hashlib.sha256(attachment.content).hexdigest()
 
-    if suffix in {".txt", ".md", ".csv"}:
+    if suffix in {
+        ".py",
+        ".js",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".json",
+        ".toml",
+        ".yaml",
+        ".yml",
+        ".html",
+        ".css",
+        ".txt",
+        ".md",
+        ".csv",
+    }:
         text = attachment.content.decode("utf-8-sig")
         if suffix == ".csv":
             rows = csv.reader(io.StringIO(text))

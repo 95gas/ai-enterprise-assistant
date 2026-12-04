@@ -69,6 +69,10 @@ function ChatPage() {
   const stoppingRef = useRef(false)
 
   useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
+  }, [messages, latestUserMessage, latestAssistantMessage, agentActions, loading])
+
+  useEffect(() => {
     const hasSources = hasDocumentSources(messages)
     setHasCitedDocuments(hasSources)
     if (!hasSources) setOpenDocuments(false)
@@ -164,9 +168,13 @@ function ChatPage() {
         const answer = responseAnswer.trim()
           ? responseAnswer
           : "I couldn't generate a complete answer this time. Please try again."
+        const persistedUserMessage: UserMessage = {
+          ...userMessage,
+          attachments: res.attachments ?? userMessage.attachments,
+        }
         const updatedMessages: Message[] = [
           ...oldMessages,
-          userMessage,
+          persistedUserMessage,
           {
             role: MessageRole.Assistant,
             content: answer,
@@ -277,7 +285,14 @@ function ChatPage() {
     setMessage("")
 
     const oldMessages = messages
-    const userMessage: UserMessage = {role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: userQuestion, timestamp}
+    const userMessage: UserMessage = {
+      role: MessageRole.User,
+      llm_model: chatModel.model,
+      provider: chatModel.provider,
+      content: userQuestion,
+      timestamp,
+      attachments: uploadedFiles.map(({ name }) => ({ filename: name })),
+    }
     activeTurn.current = { oldMessages, userMessage }
     callChatCompletion(oldMessages, userMessage)
     setUploadedFiles([])
@@ -313,11 +328,11 @@ function ChatPage() {
               )}
             >
               <Await resolve={data.chatWithMessages}>
-                {() => <ChatMessages messages={messages} chatId={chatId} bottomRef={bottomRef} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
+                {() => <ChatMessages messages={messages} chatId={chatId} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp}} />}
+            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurn.current?.userMessage.attachments}} />}
             {(loading || latestAssistantMessage !== undefined) && !stopping && (
               <AssistantMessageComponent
                 text={latestAssistantMessage ?? ""}

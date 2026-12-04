@@ -53,7 +53,7 @@ The checked-in routes use `/general/v0/chats` as the conversation namespace:
 - `GET /general/v0/chats/{chat_id}/files/{filename}` — downloads a generated Markdown file owned by that chat.
 - `GET /general/v0/user_token` — returns the authenticated user's model/token status.
 
-The invoke route runs input through PII and guardrail handling, applies OPA authorization to tool actions, executes specialists through `pydantic_ai`, and streams moderated answer prefixes plus `AgentAction` progress frames over Socket.IO.
+The invoke route runs input through PII and guardrail handling, applies OPA authorization to tool actions, executes specialists through `pydantic_ai`, and streams moderated answer prefixes plus `AgentAction` progress frames over Socket.IO. Its final response includes an `attachments` array (`filename` and a bounded `summary`) for uploaded files. The client stores that metadata on the corresponding user-message object in the conversation JSON; the uploaded bytes are not persisted by chat storage.
 
 Feedback submission requires authentication and checks that the chat belongs to the caller. The referenced assistant message must have a preceding user message. Submit `{"message_index": 1, "rating": 1}` (or `-1` for thumbs down); the response contains the rating and UTC timestamp. PostgreSQL appends the two message texts, rating, and timestamp to `anonymous_message_feedback`; it stores no account, chat, message index, or row identifier. Ratings cannot be looked up or updated later, and retained message text may itself contain identifying information. Existing rows in the legacy `message_feedback` table are not migrated or deleted.
 
