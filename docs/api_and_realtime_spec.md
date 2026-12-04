@@ -49,9 +49,16 @@ The checked-in routes use `/general/v0/chats` as the conversation namespace:
 - `POST /general/v0/chats/{chat_id}/invoke` — runs chat orchestration for the submitted prompt and streams progress over Socket.IO.
 - `POST /general/v0/chats/{chat_id}/cancel` — cancels an active response for that chat.
 - `POST /general/v0/chats/{chat_id}/message-feedback` — stores an anonymous thumbs-up (`rating: 1`) or thumbs-down (`rating: -1`) rating for an assistant message and its preceding user message, with a timestamp.
-- `POST /general/v0/chats/{chat_id}/approvals/{approval_id}` — approves or rejects the exact code-execution request identified by the approval ID.
+- `POST /general/v0/chats/{chat_id}/approvals/{approval_id}` — approves or rejects the exact code, email-content-read, or Workspace-mutation request identified by the approval ID. The gateway checks both user and chat ownership.
 - `GET /general/v0/chats/{chat_id}/files/{filename}` — downloads a generated Markdown file owned by that chat.
 - `GET /general/v0/user_token` — returns the authenticated user's model/token status.
+- `POST /general/v0/chats/{chat_id}/invoke` accepts `use_google_workspace: true` to enable the Workspace specialist for that turn; it remains false by default.
+- `GET /general/v0/settings/preferences` and `PUT /general/v0/settings/preferences` load/save user preferences, including `google_workspace_enabled`.
+- `GET /general/v0/settings/google-workspace` returns deployment availability and the caller's account connection status.
+- `POST /general/v0/settings/google-workspace/oauth/start` returns a Google authorization URL; Google returns to `GET /general/v0/settings/google-workspace/oauth/callback`.
+- `DELETE /general/v0/settings/google-workspace` revokes and disconnects the caller's Google account.
+
+The standalone FastAPI chat service also exposes `/hitl/*` bearer-authenticated routes for internal clients; the browser-facing AskMe app uses the Flask gateway's chat-scoped approval route above.
 
 The invoke route runs input through PII and guardrail handling, applies OPA authorization to tool actions, executes specialists through `pydantic_ai`, and streams moderated answer prefixes plus `AgentAction` progress frames over Socket.IO. Its final response includes an `attachments` array (`filename` and a bounded `summary`) for uploaded files. The client stores that metadata on the corresponding user-message object in the conversation JSON; the uploaded bytes are not persisted by chat storage.
 

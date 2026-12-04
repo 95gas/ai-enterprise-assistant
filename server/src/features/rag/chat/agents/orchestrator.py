@@ -16,6 +16,7 @@ from src.features.rag.chat.agents.specialists import (
     generate_markdown_doc,
     read_attachments,
     run_code_specialist,
+    run_workspace_specialist,
     summarize_sources,
 )
 from src.features.rag.chat.agents.synthesizer import (
@@ -177,6 +178,23 @@ class OrchestratorAgent(AgentRuntime):
             raise errors[0]
 
         await self._retry_empty_search(pending, results, state, summaries)
+
+        workspace_task = next(
+            (task for task in tasks if task.action == "workspace"), None
+        )
+        if workspace_task is not None and self.deps.workspace_mcp is not None:
+            workspace_result = await run_workspace_specialist(
+                self.deps.agent_factory,
+                self.deps.workspace_mcp,
+                self.deps.workspace_tools,
+                workspace_task.sub_query.strip() or fallback_query,
+                request.history,
+                self.deps.user,
+                self.deps.session_id or "",
+                request.approval_id,
+                self.deps.reporter,
+            )
+            summaries.append(("Google Workspace", workspace_result))
 
         if code_tasks and read_tasks:
             context_text = self._specialist_context(summaries, state.sources)

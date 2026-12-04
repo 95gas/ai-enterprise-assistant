@@ -6,6 +6,9 @@ import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
 import { ModelUsage } from "@/lib/types/ChatModelStatus";
 import ChatAttachmentCard from "./ChatAttachmentCard";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -14,7 +17,7 @@ const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false}: {
+function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace}: {
   message: string
   setMessage: (message: string) => void
   chatModel: ModelUsage | undefined,
@@ -26,6 +29,12 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   onSend: () => Promise<void>
   disabled?: boolean
   centered?: boolean
+  useGoogleWorkspace: boolean
+  onUseGoogleWorkspaceChange: (enabled: boolean) => void
+  googleWorkspaceAvailable: boolean
+  googleWorkspaceEnabled: boolean
+  googleWorkspaceConnected: boolean
+  onConnectGoogleWorkspace: () => void
   onStop: () => void
 }) {
   const [maximize, setMaximize] = useState(false)
@@ -148,19 +157,51 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
               event.currentTarget.value = ""
             }}
           />
-          <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              type="button"
-              variant="outline"
-              disabled={disabled}
-              aria-label="Add files"
-              title={`Add files (${uploadedFiles.length}/${MAX_UPLOAD_FILES})`}
-              onClick={() => filesInput.current?.click()}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                size="icon"
+                type="button"
+                variant="outline"
+                disabled={disabled}
+                aria-label="Add files or tools"
+                title={`Add files (${uploadedFiles.length}/${MAX_UPLOAD_FILES})`}
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-80 space-y-4">
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Add to your message</p>
+                <Button type="button" variant="outline" className="w-full justify-start" onClick={() => filesInput.current?.click()}>
+                  Add files ({uploadedFiles.length}/{MAX_UPLOAD_FILES})
+                </Button>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t pt-3">
+                <div className="space-y-1">
+                  <Label htmlFor="use-google-workspace" className="text-sm font-medium">Use Google Workspace</Label>
+                  <p className="text-xs text-muted-foreground">
+                    {googleWorkspaceConnected ? "Allow this conversation to use Gmail, Drive, and more." : "Connect your Google account to continue."}
+                  </p>
+                </div>
+                <Switch
+                  id="use-google-workspace"
+                  checked={useGoogleWorkspace}
+                  disabled={!googleWorkspaceAvailable || !googleWorkspaceEnabled}
+                  onCheckedChange={(checked) => {
+                    if (checked && !googleWorkspaceConnected) onConnectGoogleWorkspace()
+                    else onUseGoogleWorkspaceChange(checked)
+                  }}
+                />
+              </div>
+              {!googleWorkspaceEnabled && googleWorkspaceAvailable && (
+                <p className="text-xs text-muted-foreground">Enable Google Workspace in Settings first.</p>
+              )}
+              {!googleWorkspaceAvailable && (
+                <p className="text-xs text-muted-foreground">Google Workspace is not configured for this deployment.</p>
+              )}
+            </PopoverContent>
+          </Popover>
           {(message.length >= 100 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
               {maximize ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}

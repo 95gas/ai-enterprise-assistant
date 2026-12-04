@@ -29,6 +29,11 @@ from src.features.rag.chat.tools.code_sandbox import (
     validate_workspace_files,
 )
 from src.features.rag.chat.tools.doc_search import DocSearchTool
+from src.features.rag.chat.tools.google_workspace import (
+    GoogleWorkspaceMCPClient,
+    WorkspaceNotConfigured,
+    get_google_workspace_status,
+)
 from src.features.rag.chat.tools.web_search import WebSearchTool
 from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 from src.shared.connectors.postgres.chat import ChatRepo
@@ -175,6 +180,31 @@ class ChatService:
         )
         web_search = WebSearchTool(user=user.email) if web_search_allowed else None
 
+        workspace_mcp = None
+        workspace_tools: list[dict[str, Any]] = []
+        if getattr(request, "use_google_workspace", False):
+            workspace_status = get_google_workspace_status(db_manager, user.email)
+            if not workspace_status["available"]:
+                raise WorkspaceNotConfigured(
+                    "Google Workspace is not available in this deployment."
+                )
+            if not workspace_status["enabled"]:
+                raise WorkspaceNotConfigured(
+                    "Enable Google Workspace in Settings before using it in chat."
+                )
+            if not workspace_status["connected"]:
+                raise WorkspaceNotConfigured(
+                    "Connect a Google account in Settings before using Workspace."
+                )
+            workspace_mcp = GoogleWorkspaceMCPClient(
+                db_manager, user.email, default_hitl_gate
+            )
+            workspace_tools = await workspace_mcp.list_tools()
+            if not workspace_tools:
+                raise WorkspaceNotConfigured(
+                    "The Google Workspace MCP server did not expose any tools."
+                )
+
         async def vision_runner(**kwargs: Any) -> Any:
             """Run an uploaded-image prompt through the configured vision model."""
             return await LLMService(db_manager=db_manager).arun(
@@ -196,6 +226,8 @@ class ChatService:
             reporter=reporter,
             user=user.email,
             session_id=chat_id,
+            workspace_mcp=workspace_mcp,
+            workspace_tools=workspace_tools,
         )
         input_data = OrchestratorInput(
             query=query,

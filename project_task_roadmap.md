@@ -30,13 +30,13 @@
 | `[DONE]` | **Fix citation case when a doc is deleted** |  |
 | `[DONE]` | **the the input doc icon attached appear attached on the message** |  |
 | `[DONE]` | **What if we upload the same common doc from two different users?** | The first upload to the same bucket/path with that filename is stored; later uploads are skipped as “File already stored” and don’t change its uploader or visibility. |
-| `[ ]` | **Add the user the option to decide if to use the google workspace or not** | hitl for reading email |
-| `[ ]` | **For google workspace, the user should log in ** |  |
-| `[ ]` | **Add a config option for enabling the workspace or not** |  |
-| `[ ]` | **Integrate email connectors** |  |
-| `[ ]` | **Integrate google drive connectors** |  |
-| `[ ]` | **Integrate google calendar connectors** |  |
-| `[OPTIONAL]` | **Add file reader in the your pc** | https://github.com/cursortouch/windows-mcp |
+| `[DONE]` | **Add the user the option to decide if to use the google workspace or not** | hitl for reading email |
+| `[DONE]` | **For google workspace, the user should log in ** |  |
+| `[DONE]` | **Add a config option for enabling the workspace or not** |  |
+| `[DONE]` | **Integrate email connectors** |  |
+| `[DONE]` | **Integrate google drive connectors** |  |
+| `[DONE]` | **Integrate google calendar connectors** |  |
+| `[OPTIONAL]` | **Add file reader in the your pc** | |
 | `[ ]` | **Activate opa with container and delete the hardcoded local simluation** |  |
 | `[ ]` | **Add config for choosing btw react and planner-execute** |  |
 | `[ ]` | **Check grafana if it is working** |  |

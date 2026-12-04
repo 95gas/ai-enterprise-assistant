@@ -11,6 +11,7 @@ from features.rag.chat.api.common import logger
 from features.rag.chat.api.routes.auth import router as auth_router
 from features.rag.chat.api.routes.chats import router as chats_router
 from features.rag.chat.api.routes.hitl import router as hitl_router
+from features.rag.chat.api.routes.google_workspace import router as google_workspace_router
 from features.rag.chat.api.routes.system import router as system_router
 from src.features.rag.knowledge.dependencies import get_main_agent
 from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
@@ -54,6 +55,7 @@ app.include_router(system_router)
 app.include_router(auth_router)
 app.include_router(chats_router)
 app.include_router(hitl_router)
+app.include_router(google_workspace_router)
 
 
 if __name__ == "__main__":

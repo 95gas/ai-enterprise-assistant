@@ -149,7 +149,7 @@ sequenceDiagram
 | :--- | :--- |
 | **API Gateway** (`server/app.py`) | External entry point, CORS, API routing, JWT verification, Socket.IO streaming, and Prometheus/OpenTelemetry integration. |
 | **Authentication** (`server/src/features/authentication/`) | Local database login, password verification, signed JWT issuance and validation, authorization lookup, and OPA/RBAC policy enforcement. |
-| **Chat** (`server/src/features/rag/chat/`) | Standalone chat app: chat CRUD, conversation history, token/feedback tracking, PII redaction, NeMo guardrails, specialist-agent routing, answer streaming, and human-in-the-loop approvals. |
+| **Chat** (`server/src/features/rag/chat/`) | Standalone chat app: chat CRUD, conversation history, token/feedback tracking, PII redaction, NeMo guardrails, specialist-agent routing, answer streaming, human-in-the-loop approvals, and opt-in Google Workspace MCP access. |
 | **Knowledge Retrieval** (`server/src/features/rag/knowledge/`) | Standalone retrieval app: document listing/retrieval/deletion, dense vector plus full-text retrieval, metadata/RBAC filtering, reranking, Markdown page access, and Temporal ingestion submission. |
 | **MD Maker** (`server/src/features/md_maker/`) | Converts PDF, Office, text, HTML, and image inputs into structured Markdown. It handles layout partitioning, OCR, language detection, and table/image/slide descriptions. |
 | **MD Ingestor** (`server/src/features/md_ingestor/`) | Splits Markdown into semantic chunks, generates embeddings, writes chunks and vectors to Neo4j, stores Markdown/artifacts in S3, and performs batch deletion. |
@@ -611,6 +611,7 @@ The README is the high-level system tour. These focused documents add implementa
 - **[Codebase Structure & Function-Calling Flow](docs/codebase_structure.md)** — Folder/file responsibilities, package boundaries, key entry points, and major end-to-end call paths.
 - **[System & Microservices Architecture](docs/system_architecture.md)** — Module-level service responsibilities, shared connectors, configuration ownership, and architectural topology.
 - **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — Specialist selection/dependencies, per-agent configuration, progress events, approval gates, and sandbox isolation.
+- **[Google Workspace Integration](docs/google_workspace_integration.md)** — OAuth setup, deployment configuration, encrypted account isolation, all upstream Workspace tools, and chat approval controls.
 - **[Implementing ReAct in the Chat Orchestrator](docs/react_implementation_plan.md)** — Why the chat pipeline is currently plan-execute only, and how to add a PydanticAI ReAct loop with budgets, safety controls and tests.
 - **[Vector RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — Conversion, multimodal enrichment, chunk metadata/provenance, indexing, access filtering, and retrieval stages.
 - **[API Reference & Real-Time Streaming](docs/api_and_realtime_spec.md)** — Request/response contracts, authentication modes, route details, Socket.IO payloads, and internal service envelopes.

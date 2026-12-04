@@ -10,10 +10,20 @@ from typing import Any, Dict, List, Literal, Optional
 
 import flask_login
 import jsonpickle
-from flask import Blueprint, current_app, g, jsonify, request, send_from_directory
+from flask import (
+    Blueprint,
+    current_app,
+    g,
+    jsonify,
+    redirect,
+    request,
+    send_from_directory,
+)
 from flask_socketio import emit
 
 from config.settings import SettingsManager
+from src.domain.schema.user import User
+from src.features.authentication.opa import default_opa_enforcer
 from src.features.rag.chat.core.service import ChatService
 from src.features.rag.chat.core.utils import normalize_chat_name
 from src.features.rag.chat.schemas.schemas import AgentProgress
@@ -22,8 +32,15 @@ from src.features.rag.chat.shared.hitl import (
     HITLRejectedError,
     default_hitl_gate,
 )
-from src.domain.schema.user import User
-from src.features.authentication.opa import default_opa_enforcer
+from src.features.rag.chat.tools.google_workspace import (
+    WorkspaceNotConfigured,
+    disconnect_google_account,
+    finish_google_oauth,
+    get_google_workspace_status,
+    get_user_preferences,
+    save_user_preferences,
+    start_google_oauth,
+)
 from src.shared.connectors.postgres.chat import ChatRepo
 from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
 from src.shared.connectors.postgres.token import TokenRepo
@@ -63,6 +80,7 @@ class ChatInteractionRequest:
     chat_name: Optional[str] = None
     socket_id: Optional[str] = None
     approval_id: Optional[str] = None
+    use_google_workspace: bool = False
     workspace_files: Optional[Dict[str, str]] = None
     uploaded_files: List[Dict[str, str]] = field(default_factory=list)
 
@@ -176,6 +194,87 @@ def setup_route(func):
     return decorated_function
 
 
+@chat_router.route("/general/v0/settings/preferences", methods=["GET"])
+@setup_route
+def get_user_preferences_route(current_user):
+    """Return preferences belonging to the signed-in user."""
+    return jsonify(get_user_preferences(g.db_manager, current_user.email))
+
+
+@chat_router.route("/general/v0/settings/preferences", methods=["PUT"])
+@setup_route
+def put_user_preferences_route(current_user):
+    """Update language and Google Workspace preference for this user."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        preferences = save_user_preferences(
+            g.db_manager, current_user.email, payload
+        )
+        return jsonify(preferences)
+    except (ValueError, WorkspaceNotConfigured) as exc:
+        return create_error_response(str(exc), 400)
+
+
+@chat_router.route("/general/v0/settings/google-workspace", methods=["GET"])
+@setup_route
+def get_google_workspace_status_route(current_user):
+    """Return deployment availability and this user's connection status."""
+    return jsonify(get_google_workspace_status(g.db_manager, current_user.email))
+
+
+@chat_router.route(
+    "/general/v0/settings/google-workspace/oauth/start", methods=["POST"]
+)
+@setup_route
+def start_google_workspace_oauth_route(current_user):
+    """Start PKCE Google OAuth for the signed-in user."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        authorization_url = start_google_oauth(
+            g.db_manager,
+            current_user.email,
+            payload.get("return_to", "/settings"),
+        )
+        return jsonify({"authorization_url": authorization_url})
+    except WorkspaceNotConfigured as exc:
+        return create_error_response(str(exc), 503)
+
+
+@chat_router.route(
+    "/general/v0/settings/google-workspace/oauth/callback", methods=["GET"]
+)
+def google_workspace_oauth_callback_route():
+    """Consume the OAuth state and redirect back to the initiating UI page."""
+    try:
+        return_to = asyncio.run(
+            finish_google_oauth(
+                g.db_manager,
+                request.args.get("code", ""),
+                request.args.get("state", ""),
+                request.args.get("error"),
+            )
+        )
+    except WorkspaceNotConfigured as exc:
+        from urllib.parse import urlencode
+
+        return redirect(
+            "/settings?"
+            + urlencode({"google_workspace_error": str(exc)})
+        )
+    return redirect(return_to)
+
+
+@chat_router.route("/general/v0/settings/google-workspace", methods=["DELETE"])
+@setup_route
+def disconnect_google_workspace_route(current_user):
+    """Revoke and remove this user's Google authorization grant."""
+    try:
+        asyncio.run(disconnect_google_account(g.db_manager, current_user.email))
+        return jsonify({"connected": False})
+    except WorkspaceNotConfigured as exc:
+        return create_error_response(str(exc), 400)
+
+
 def create_error_response(message, status_code=500, log_exception=False):
     """Creates a consistent JSON error response and logs the error."""
     logger.error(f"Error: {message}")
@@ -189,6 +288,10 @@ def _parse_chat_interaction_request(
 ) -> ChatInteractionRequest:
     """Parse chat input while ignoring fields retained only by older clients."""
     data = dict(request_data or {})
+    if "use_google_workspace" in data and not isinstance(
+        data["use_google_workspace"], bool
+    ):
+        raise ValueError("use_google_workspace must be a boolean.")
     for field_name in ("doc_search", "web_search", "workflow"):
         data.pop(field_name, None)
     return ChatInteractionRequest(**data)

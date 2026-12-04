@@ -113,6 +113,7 @@ The backend includes a comprehensive **Pytest** suite validating core infrastruc
 | `test_opa_rbac.py` | Validates OPA RBAC policy evaluation, visibility-group isolation, and fail-closed behavior. |
 | `test_knowledge_provenance.py` | Verifies UUIDv7 `KnowledgeSourceID` generation and end-to-end provenance tracking. |
 | `test_pydantic_ai_and_hitl.py` | Tests `pydantic_ai` model/message adapters and HITL approval gates on write tools. |
+| `test_google_workspace.py` | Tests per-user preference isolation, encrypted Google credential storage, chat opt-in parsing, and fail-closed Workspace tool approval classification. |
 | `test_retriever_filters.py` | Verifies metadata and RBAC filter compilation for Vector and Graph RAG. |
 | `test_orchestrator.py` | Tests intent routing, specialists, upload extraction, final-answer streaming, and approval-gated code execution. |
 | `test_huggingface_tokenizer.py` | Validates local/HuggingFace tokenizer loading and token counting accuracy. |

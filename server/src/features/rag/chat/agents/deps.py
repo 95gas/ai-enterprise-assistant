@@ -52,3 +52,5 @@ class OrchestratorDeps:
     reporter: ProgressReporter
     user: str | None
     session_id: str | None
+    workspace_mcp: Any | None = None
+    workspace_tools: list[dict[str, Any]] = field(default_factory=list)

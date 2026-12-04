@@ -34,6 +34,32 @@ class UserRecord(Base):
     expiring_date_trial: Mapped[str] = mapped_column(Text, default="")
 
 
+class UserPreferencesRecord(Base):
+    __tablename__ = "user_preferences"
+
+    user_email: Mapped[str] = mapped_column(String(320), primary_key=True)
+    preferences: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class GoogleWorkspaceAccountRecord(Base):
+    __tablename__ = "google_workspace_accounts"
+
+    user_email: Mapped[str] = mapped_column(String(320), primary_key=True)
+    google_email: Mapped[str] = mapped_column(String(320), index=True)
+    encrypted_credentials: Mapped[str] = mapped_column(Text)
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GoogleWorkspaceOAuthStateRecord(Base):
+    __tablename__ = "google_workspace_oauth_states"
+
+    state: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_email: Mapped[str] = mapped_column(String(320), index=True)
+    code_verifier: Mapped[str] = mapped_column(Text)
+    return_to: Mapped[str] = mapped_column(Text, default="/settings")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class ChatRecord(Base):
     __tablename__ = "chats"
 

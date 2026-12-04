@@ -21,6 +21,13 @@ environment-specific values out of YAML. Only the settings files listed in
 `PIPELINE_CONFIGS` are merged into the typed `Settings` object. Evaluation
 loads its own configuration separately.
 
+The optional Google Workspace integration is environment-configured rather
+than YAML-configured. Set `ENABLE_GOOGLE_WORKSPACE=true` and provide the OAuth
+client ID/secret, exact redirect URI, and stable Fernet token-encryption key in
+`secrets.env` or the deployment secret manager. See
+[`docs/google_workspace_integration.md`](../../docs/google_workspace_integration.md)
+for OAuth setup and user-isolation details.
+
 `credentials.token_limit_enabled` in `users.yaml` toggles overall and per-model
 token-limit enforcement. The default account and model quota is 1,000,000
 tokens. Existing database accounts and model limits keep their stored values;

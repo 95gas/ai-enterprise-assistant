@@ -6,7 +6,7 @@ This guide describes where application data is persisted, the schemas currently 
 
 | Store | Data | Persistence and schema |
 | --- | --- | --- |
-| PostgreSQL | Users, chats, anonymous message feedback, token usage, and per-model limits | Relational tables defined by SQLAlchemy in `server/src/shared/connectors/postgres/models.py`. |
+| PostgreSQL | Users, preferences, encrypted per-user Google Workspace grants, chats, anonymous message feedback, token usage, and per-model limits | Relational tables defined by SQLAlchemy in `server/src/shared/connectors/postgres/models.py`. |
 | Neo4j | Searchable document chunks, embeddings, and their metadata | `Chunk` nodes with application-supplied properties; vector and full-text indexes are created by the Neo4j connector. |
 | S3-compatible object storage | Original documents and extracted Markdown pages | Objects in `users`, `shared`, and `system` buckets; folder paths are object-key prefixes, not relational tables. |
 | Redis | Cross-process Socket.IO messaging and temporary document-processing/cancellation state | Ephemeral keys; not the source of truth for users, chats, or indexed content. |
@@ -25,6 +25,9 @@ Temporal is used to orchestrate ingestion workflows. Its workflow history is man
 | `anonymous_message_feedback` | `user_message` TEXT, `assistant_message` TEXT, `rating` INTEGER, `timestamp` TIMESTAMPTZ | Contains no user ID, chat ID, message index, or row ID. Each submission is appended; submissions cannot be retrieved or updated by chat after saving. |
 | `token_usage` | `id` VARCHAR(255)*, `timestamp` TIMESTAMPTZ, `user` VARCHAR(320), `input` INTEGER, `output` INTEGER, `total` INTEGER, `model` VARCHAR(255), `provider` VARCHAR(100), `label` VARCHAR(255) | Indexes on `timestamp`, `user`, `model`, `provider`, and `label`. `total` is recorded as input plus output tokens. |
 | `model_limits` | `id` VARCHAR(255)*, `user_email` VARCHAR(320), `provider` VARCHAR(100), `model` VARCHAR(255), `tokens_limit` INTEGER, `limit_reset_period` VARCHAR(32), `resetting_datetime` TEXT | Unique `(user_email, provider, model)`; index on `user_email`. |
+| `user_preferences` | `user_email` VARCHAR(320)*, `preferences` JSON | Stores the per-user UI language and Google Workspace opt-in. |
+| `google_workspace_accounts` | `user_email` VARCHAR(320)*, `google_email` VARCHAR(320), `encrypted_credentials` TEXT, `connected_at` TIMESTAMPTZ | One encrypted token grant per AskMe account; email index supports status reporting. The Fernet key is deployment-managed and never stored in this table. |
+| `google_workspace_oauth_states` | `state` VARCHAR(128)*, `user_email` VARCHAR(320), `code_verifier` TEXT, `return_to` TEXT, `created_at` TIMESTAMPTZ | One-use OAuth state and PKCE verifier, consumed on callback; application code rejects states older than ten minutes. |
 
 The ORM does not declare foreign keys between these tables. Chat ownership is enforced in repository queries, and feedback submissions are checked against the authenticated user's chat before insertion. The application creates the relational schema through `docker/server/DB_initialization.py` or its startup initialization path.
 

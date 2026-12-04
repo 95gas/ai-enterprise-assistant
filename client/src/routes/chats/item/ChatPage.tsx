@@ -1,4 +1,4 @@
-import chatCompletion, { cancelChatAnswer, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages } from "@/api/chat";
+import chatCompletion, { cancelChatAnswer, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages, type ChatApprovalRequest } from "@/api/chat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
@@ -20,6 +20,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescript
 import useAuth from "@/lib/hooks/useAuth";
 import { Trans } from "@lingui/react/macro";
 import { notifyTokenUsageUpdated } from "@/api/usage";
+import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
+import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 
 function ChatPage() {
   const { user } = useAuth()
@@ -37,6 +39,10 @@ function ChatPage() {
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
+  const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
+  const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
+  const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
+  const approvalResolver = useRef<((approved: boolean) => void) | null>(null)
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -67,6 +73,11 @@ function ChatPage() {
   const activeRequest = useRef<AbortController | null>(null)
   const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
+
+  useEffect(() => {
+    setUseGoogleWorkspace(false)
+    approvalResolver.current?.(false)
+  }, [chatId])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
@@ -105,6 +116,37 @@ function ChatPage() {
     })
 
   }, [user, data.chatModelStatus])
+
+  useEffect(() => {
+    let cancelled = false
+    getGoogleWorkspaceStatus()
+      .then((status) => {
+        if (cancelled) return
+        setGoogleWorkspace(status)
+      })
+      .catch((error) => console.warn("Google Workspace status is unavailable:", error))
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (googleWorkspace.connected && sessionStorage.getItem("google-workspace-enable-turn") === "1") {
+      sessionStorage.removeItem("google-workspace-enable-turn")
+      setUseGoogleWorkspace(true)
+    }
+  }, [chatId, googleWorkspace.connected])
+
+  const waitForApproval = (approval: ChatApprovalRequest) => new Promise<boolean>((resolve) => {
+    const resolveDecision = (decision: boolean) => {
+      approvalResolver.current = null
+      setPendingApproval(null)
+      resolve(decision)
+    }
+    approvalResolver.current = resolveDecision
+    setPendingApproval({
+      ...approval,
+      resolve: resolveDecision,
+    })
+  })
 
   useEffect(() => {
     if (chatId !== "") {
@@ -156,6 +198,10 @@ function ChatPage() {
         workspaceFiles,
         uploadedFiles,
         controller.signal,
+        null,
+        0,
+        useGoogleWorkspace,
+        waitForApproval,
       )
     }).then((res) => {
       if (!res) return
@@ -233,6 +279,7 @@ function ChatPage() {
   const onStop = async () => {
     const controller = activeRequest.current
     if (!controller || stopping) return
+    pendingApproval?.resolve(false)
     setStopping(true)
     stoppingRef.current = true
     setLatestAssistantMessage(undefined)
@@ -343,6 +390,7 @@ function ChatPage() {
                 hideCitations={hideStreamingCitations}
               />
             )}
+            {pendingApproval && <ChatApprovalCard approval={pendingApproval} />}
             <div className="pt-[18.5rem]" ref={bottomRef} />
           </div>
         </div>
@@ -354,6 +402,18 @@ function ChatPage() {
           chatModel={chatModel}
           workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
           uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
+          useGoogleWorkspace={useGoogleWorkspace}
+          onUseGoogleWorkspaceChange={setUseGoogleWorkspace}
+          googleWorkspaceAvailable={googleWorkspace.available}
+          googleWorkspaceEnabled={googleWorkspace.enabled}
+          googleWorkspaceConnected={googleWorkspace.connected}
+          onConnectGoogleWorkspace={() => {
+            sessionStorage.setItem("google-workspace-enable-turn", "1")
+            void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {
+              sessionStorage.removeItem("google-workspace-enable-turn")
+              console.error("Google OAuth could not be started:", error)
+            })
+          }}
           loading={loading}
           onSend={onSend}
           onStop={onStop}

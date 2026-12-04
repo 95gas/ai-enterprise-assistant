@@ -11,9 +11,12 @@ import { toast } from "sonner"
 import { t } from "@lingui/core/macro"
 import { useLingui } from "@lingui/react/macro"
 import { dynamicActivate } from "@/i18n"
+import { Switch } from "@/components/ui/switch"
+import { disconnectGoogleWorkspace, getGoogleWorkspaceStatus, saveUserPreferences, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 
 type Preferences = {
   ui_language?: "en" | "it" | "zh"
+  google_workspace_enabled?: boolean
 }
 
 async function fetchPreferences(): Promise<Preferences> {
@@ -29,6 +32,9 @@ async function savePreferences(prefs: Preferences): Promise<Preferences> {
   // Strip empty strings so the body matches the backend's exclude_none semantics.
   const body: Preferences = {}
   if (prefs.ui_language) body.ui_language = prefs.ui_language
+  if (typeof prefs.google_workspace_enabled === "boolean") {
+    body.google_workspace_enabled = prefs.google_workspace_enabled
+  }
   const res = await fetch("/api/general/v0/settings/preferences", {
     method: "PUT",
     credentials: "same-origin",
@@ -37,7 +43,7 @@ async function savePreferences(prefs: Preferences): Promise<Preferences> {
   })
   if (!res.ok) {
     const err = await res.json().catch(() => null)
-    throw new Error(err?.error?.message ?? `${res.status} ${res.statusText}`)
+    throw new Error(err?.detail ?? err?.error?.message ?? `${res.status} ${res.statusText}`)
   }
   return res.json()
 }
@@ -53,6 +59,8 @@ function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [prefs, setPrefs] = useState<Preferences>({})
+  const [workspace, setWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
+  const [workspaceBusy, setWorkspaceBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -74,6 +82,34 @@ function SettingsPage() {
     }
   }, [])
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("google_workspace_connected") === "1") {
+      toast.success(t`Google account connected`)
+    }
+    const error = params.get("google_workspace_error")
+    if (error) {
+      sessionStorage.removeItem("google-workspace-enable-turn")
+      toast.error(error)
+    }
+    if (params.has("google_workspace_connected") || params.has("google_workspace_error")) {
+      params.delete("google_workspace_connected")
+      params.delete("google_workspace_error")
+      const suffix = params.toString()
+      window.history.replaceState({}, "", `${window.location.pathname}${suffix ? `?${suffix}` : ""}`)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    getGoogleWorkspaceStatus()
+      .then((status) => { if (!cancelled) setWorkspace(status) })
+      .catch((err) => {
+        if (!cancelled) toast.error(t`Unable to load Google Workspace status: ${err.message ?? err}`)
+      })
+    return () => { cancelled = true }
+  }, [])
+
   const onSave = async () => {
     setSaving(true)
     try {
@@ -91,6 +127,32 @@ function SettingsPage() {
       toast.error(t`Failed to save: ${(err as Error).message}`)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const onWorkspaceToggle = async (enabled: boolean) => {
+    setWorkspaceBusy(true)
+    try {
+      const saved = await saveUserPreferences({ google_workspace_enabled: enabled })
+      setPrefs((current) => ({ ...current, ...saved }))
+      setWorkspace((current) => ({ ...current, enabled }))
+    } catch (err) {
+      toast.error(t`Unable to update Google Workspace: ${(err as Error).message}`)
+    } finally {
+      setWorkspaceBusy(false)
+    }
+  }
+
+  const onDisconnect = async () => {
+    setWorkspaceBusy(true)
+    try {
+      await disconnectGoogleWorkspace()
+      setWorkspace((current) => ({ ...current, connected: false, google_email: null }))
+      toast.success(t`Google account disconnected`)
+    } catch (err) {
+      toast.error(t`Unable to disconnect Google account: ${(err as Error).message}`)
+    } finally {
+      setWorkspaceBusy(false)
     }
   }
 
@@ -149,6 +211,54 @@ function SettingsPage() {
                         </Button>
                       </div>
                     </>
+                  )}
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle><Trans>Google Workspace Integration</Trans></CardTitle>
+                  <CardDescription>
+                    <Trans>Connect your account to let AskMe use Gmail, Drive, Calendar, and other Workspace services. Email content reads and all changes require your approval.</Trans>
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <Label htmlFor="google-workspace-enabled" className="leading-relaxed">
+                      <Trans>Enable Google Workspace (Gmail, Drive, Calendar)</Trans>
+                    </Label>
+                    <Switch
+                      id="google-workspace-enabled"
+                      checked={workspace.enabled}
+                      disabled={!workspace.available || workspaceBusy}
+                      onCheckedChange={(checked) => void onWorkspaceToggle(checked)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+                    {workspace.connected ? (
+                      <div className="flex items-center gap-3 text-sm">
+                        <span className="flex size-8 items-center justify-center rounded-full bg-background text-lg font-bold text-blue-600" aria-hidden="true">G</span>
+                        <span><Trans>Connected as:</Trans> <strong>{workspace.google_email}</strong></span>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">
+                        {workspace.available ? <Trans>No Google account connected.</Trans> : <Trans>Google Workspace is not configured by your administrator.</Trans>}
+                      </span>
+                    )}
+                    {workspace.connected ? (
+                      <Button variant="outline" onClick={() => void onDisconnect()} disabled={workspaceBusy}>
+                        <Trans>Disconnect Account</Trans>
+                      </Button>
+                    ) : (
+                      <Button
+                        disabled={!workspace.available || !workspace.enabled || workspaceBusy}
+                        onClick={() => void startGoogleWorkspaceOAuth("/settings").catch((err) => toast.error(t`Unable to connect Google account: ${err.message ?? err}`))}
+                      >
+                        <Trans>Connect Google Account</Trans>
+                      </Button>
+                    )}
+                  </div>
+                  {!workspace.enabled && workspace.available && (
+                    <p className="text-xs text-muted-foreground"><Trans>Enable the integration above before connecting an account.</Trans></p>
                   )}
                 </CardContent>
               </Card>

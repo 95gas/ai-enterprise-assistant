@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 WRITE_TOOL_NAMES: set[str] = {"run_code"}
 _MUTATING_TOOL_PATTERN = re.compile(
-    r"(?:^|_)(write|save|create|update|delete|remove|send|post|put|patch|compile|record|confirm)(?:_|$)",
+    r"(?:^|_)(write|save|create|update|delete|remove|send|reply|forward|post|put|patch|compile|record|confirm|append|insert|modify|trash|copy|move|rename|share|grant|revoke|publish|upload|import|export|batch|execute|run|archive|unarchive|star|unstar|label|add|replace|submit|close|complete|clear|edit|set|cancel|configure|enable|disable|register|install|sync|duplicate)(?:_|$)",
     re.IGNORECASE,
 )
 

@@ -32,5 +32,15 @@ class ChatInvokeRequest(BaseModel):
     chat_name: str | None = None
     socket_id: str | None = None
     approval_id: str | None = None
+    use_google_workspace: bool = Field(default=False, strict=True)
     workspace_files: dict[str, str] = Field(default_factory=dict)
     uploaded_files: list[dict[str, str]] = Field(default_factory=list)
+
+
+class UserPreferencesRequest(BaseModel):
+    ui_language: Literal["en", "it", "zh"] | None = None
+    google_workspace_enabled: bool | None = None
+
+
+class GoogleOAuthStartRequest(BaseModel):
+    return_to: str = "/settings"

@@ -204,6 +204,18 @@ and (if enabled) code-sandbox image repositories and immutable tags in the
 private values file. The chart's defaults are examples, not production
 credentials or sizing.
 
+For optional Google Workspace access, put `GOOGLE_OAUTH_CLIENT_ID`,
+`GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_WORKSPACE_REDIRECT_URI`, and the stable
+`GOOGLE_WORKSPACE_TOKEN_ENCRYPTION_KEY` in the backend Secret, and set
+`ENABLE_GOOGLE_WORKSPACE=true` in backend environment values. Ensure both the
+Flask gateway (which serves the browser's Settings/OAuth/chat routes) and the
+standalone chat service receive the same settings and encryption key. Their
+containers must be able to launch `uvx workspace-mcp` and reach Google's OAuth
+and Workspace APIs. For multiple gateway/chat replicas, configure shared HITL
+storage with `HITL_REDIS_URL` so approval requests can be resolved across pods.
+Follow the [Google Workspace Integration guide](google_workspace_integration.md)
+for redirect URI, OAuth consent, scope, and key-rotation details.
+
 The chart's optional document-staging and code-sandbox volumes use existing
 PVCs. A claim mounted by multiple pods/nodes must support the required
 ReadWriteMany access mode. Prefer durable object storage for documents rather

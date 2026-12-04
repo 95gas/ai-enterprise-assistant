@@ -120,7 +120,8 @@ Flask gateway route modules:
 
 - `login.py`: login/logout/user session endpoints and Flask-Login setup.
 - `conversation.py`: chat creation, retrieval, persistence, cancellation,
-  streaming, feedback, approval, and token usage routes.
+  streaming, feedback, approval, token usage, user preferences, and Google
+  Workspace OAuth/account routes.
 - `ingest.py`: upload parsing/storage, document processing, deletion, listing,
   bucket listing, and page retrieval routes.
 - `__init__.py`: package marker.
@@ -186,8 +187,9 @@ Directory: `features/rag/chat/`
   - `orchestrator.py`: plans intent, invokes specialists, and synthesizes results.
   - `planner.py`, `specialists.py`, and `synthesizer.py`: task planning,
     specialized work, and final-answer generation.
-- `tools/`: chat attachment parsing, sandbox execution, document search, and web
-  search.
+- `tools/`: chat attachment parsing, sandbox execution, document/web search, and
+  `google_workspace.py` (encrypted per-user grant handling, MCP subprocess
+  lifecycle, full tool discovery, and HITL policy checks).
 - `shared/agent_runtime/`: execution context, streaming events, and the LLM
   factory with centralized token usage recording.
 - `shared/hitl/`: human approval gate with pluggable persistence.

@@ -2,6 +2,25 @@ import { Chat, ChatWithMessages, Invoke } from "@/lib/types/Chat"
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message"
 import RequestError from "@/lib/types/RequestError";
 
+export type ChatApprovalRequest = {
+  approvalId: string
+  toolName: string
+  arguments: Record<string, unknown>
+}
+
+type ChatResponsePayload = {
+  status?: unknown
+  approval_id?: unknown
+  tool_name?: unknown
+  arguments?: Record<string, unknown>
+  error?: { message?: unknown }
+  detail?: unknown
+  answer?: unknown
+  sources?: Invoke["sources"]
+  attachments?: Invoke["attachments"]
+  metadata?: Invoke["metadata"]
+}
+
 export function isPlaceholderChatName(name: string | null | undefined): boolean {
   return name?.trim().toLowerCase() === "conversation title generation request"
 }
@@ -20,6 +39,8 @@ async function chatCompletion(
   signal?: AbortSignal,
   approvalId: string | null = null,
   approvalAttempts = 0,
+  useGoogleWorkspace = false,
+  onApproval?: (approval: ChatApprovalRequest) => Promise<boolean>,
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
   const uploadedFilePayload = await Promise.all(uploadedFiles.map(async (file) => {
@@ -50,6 +71,7 @@ async function chatCompletion(
       workspace_files: workspaceFiles,
       uploaded_files: uploadedFilePayload,
       approval_id: approvalId,
+      use_google_workspace: useGoogleWorkspace,
     }),
     signal,
     headers: {
@@ -57,9 +79,9 @@ async function chatCompletion(
     },
   })
 
-  let valueResponse: any
+  let valueResponse: ChatResponsePayload
   try {
-    valueResponse = await response.json()
+    valueResponse = await response.json() as ChatResponsePayload
   } catch {
     throw new Error(
       `The chat server returned an invalid response (${response.status}).`,
@@ -68,36 +90,29 @@ async function chatCompletion(
 
   if (response.status === 202 && valueResponse.status === "approval_required") {
     if (approvalAttempts >= 3) {
-      throw new Error("The agent requested too many code execution approvals.")
+      throw new Error("The agent requested too many approvals in one turn.")
     }
     if (typeof valueResponse.approval_id !== "string") {
       throw new Error("The approval response did not include an approval ID.")
     }
 
-    const args = valueResponse.arguments ?? {}
-    const language = String(args.language ?? "code")
-    const preview = typeof args.code === "string"
-      ? args.code
-      : Object.entries(args.files ?? {})
-        .map(([name, content]) => `${name}\n${String(content)}`)
-        .join("\n\n")
-    const truncated = preview.length > 1200 ? `${preview.slice(0, 1200)}\n\n[preview truncated]` : preview
-    const confirmed = window.confirm(
-      `The assistant wants to run ${language} ${args.run_tests ? "tests" : "code"} in an isolated temporary workspace. ` +
-      "Networking is disabled; only supplied workspace files are available.\n\n" +
-      (truncated || "(No source preview available)"),
-    )
-    const resolution = await resolveApproval(
-      chatId,
-      valueResponse.approval_id,
-      confirmed,
-    )
-    if (!resolution.resolved) {
-      throw new Error("The code execution approval could not be resolved.")
+    if (typeof onApproval !== "function") {
+      throw new Error("An approval is required, but no approval UI is available.")
     }
-    if (!confirmed) {
+    const confirmed = await onApproval({
+      approvalId: valueResponse.approval_id,
+      toolName: typeof valueResponse.tool_name === "string" ? valueResponse.tool_name : "Workspace action",
+      arguments: valueResponse.arguments ?? {},
+    })
+    try {
+      const resolution = await resolveApproval(chatId, valueResponse.approval_id, confirmed)
+      if (!resolution.resolved) throw new Error("The approval request could not be resolved.")
+    } catch (error) {
+      throw new Error(`The approval could not be resolved: ${(error as Error).message}`)
+    }
+    if (!confirmed && valueResponse.tool_name === "run_code") {
       return {
-        answer: "Code execution was not approved, so the code was not run.",
+        answer: "Code execution was denied, so the code was not run.",
         sources: [],
         metadata: { input_tokens: 0, output_tokens: 0, llm_model: "None" },
       }
@@ -117,6 +132,8 @@ async function chatCompletion(
       signal,
       valueResponse.approval_id,
       approvalAttempts + 1,
+      useGoogleWorkspace,
+      onApproval,
     )
   }
   
@@ -136,7 +153,7 @@ async function chatCompletion(
     }
   }
 
-  return valueResponse
+  return valueResponse as Invoke
 }
 
 async function newChat(chat_name: string | null) {
@@ -304,12 +321,8 @@ async function saveMessageFeedback(
 /**
  * Phase 48.A — resolve an in-flight HITL approval from the chat UI.
  *
- * The chip-row's `awaiting_approval` chip renders Approve / Deny
- * inline action buttons that call this helper with `confirmed: true`
- * (Approve) or `false` (Deny). The backend's `ApprovalManager` signals
- * the paused engine, which then either runs the underlying tool or
- * raises `HITLDenied`. The chip then collapses to a `complete` /
- * `error` frame emitted by the backend's `emit_hitl_resolved`.
+ * The inline approval card calls this helper with `confirmed: true` or
+ * `false`. The decision applies to one chat-scoped, argument-bound request.
  *
  * Backend route: `POST /api/general/v0/chats/{chatId}/approvals/{taskId}`.
  * Body: `{confirmed: boolean, justification: string | null}`.
@@ -323,16 +336,15 @@ async function resolveApproval(
   justification?: string | null,
 ): Promise<{ resolved: boolean; status: number }> {
   const response = await fetch(
-    `/api/general/v0/chats/${chatId}/approvals/${taskId}`,
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/approvals/${encodeURIComponent(taskId)}`,
     {
-      method: 'POST',
-      credentials: 'same-origin',
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
       body: JSON.stringify({ confirmed, justification: justification ?? null }),
-      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
     },
   )
-  const ok = response.ok
-  return { resolved: ok, status: response.status }
+  return { resolved: response.ok, status: response.status }
 }
 
 async function cancelChatAnswer(chatId: string): Promise<void> {

@@ -95,6 +95,9 @@ class SystemSettings(BaseSettings):
     )
     device: Optional[Literal["cpu", "cuda"]] = Field("cpu", validation_alias="DEVICE")
     allowed_origins: List[str] = Field(default_factory=list)
+    enable_google_workspace: bool = Field(
+        False, validation_alias="ENABLE_GOOGLE_WORKSPACE"
+    )
 
     @model_validator(mode="before")
     @classmethod

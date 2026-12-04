@@ -25,6 +25,8 @@ async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
     req = default_hitl_gate.get_request(approval_id)
     if req is None:
         raise HTTPException(status_code=404, detail="HITL approval request not found.")
+    if req.user != current_user.email:
+        raise HTTPException(status_code=404, detail="HITL approval request not found.")
     decision = await default_opa_enforcer.check_permission(
         current_user,
         "hitl:approve",
@@ -43,6 +45,8 @@ async def reject_hitl(
     """Reject a pending human-approval request."""
     req = default_hitl_gate.get_request(approval_id)
     if req is None:
+        raise HTTPException(status_code=404, detail="HITL approval request not found.")
+    if req.user != current_user.email:
         raise HTTPException(status_code=404, detail="HITL approval request not found.")
     decision = await default_opa_enforcer.check_permission(
         current_user,

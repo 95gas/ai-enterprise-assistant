@@ -21,6 +21,7 @@ Action = Literal[
     "read_files",
     "write_markdown",
     "code",
+    "workspace",
 ]
 
 # Descriptions are injected into the router prompt only for tools that are
@@ -50,6 +51,12 @@ SPECIALIST_DESCRIPTIONS: dict[str, str] = {
     "code": (
         "Generate, review, debug or run code. Execution still requires the user's "
         "approval and is handled separately."
+    ),
+    "workspace": (
+        "Use the connected Google Workspace account for Gmail, Drive, Calendar, "
+        "Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat, Search, and Apps Script. "
+        "Only select for explicit Workspace requests; email-body reads and all "
+        "mutations require user approval."
     ),
 }
 
@@ -160,6 +167,8 @@ class IntentPlanner:
         if request.attachments:
             allowed.append("read_files")
         allowed.extend(["write_markdown", "code"])
+        if getattr(deps, "workspace_mcp", None) is not None:
+            allowed.append("workspace")
         return allowed
 
     @staticmethod

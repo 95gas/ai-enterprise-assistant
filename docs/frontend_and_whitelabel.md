@@ -26,12 +26,14 @@ flowchart TB
         Header["ChatHeader"]
         MsgList["ChatMessages + StyledMarkdown"]
         Trace["PersistentTraceBlock & AgentActionRow"]
-        Textbox["ChatTextbox + file attachments"]
+        Textbox["ChatTextbox + files + per-chat Workspace switch"]
+        Approval["ChatApprovalCard (email reads / Workspace mutations)"]
         Dialogs["MessageInfoDialog | TokenUsageDialog"]
     end
 
     Chats --> ChatUI
     Ask --> ChatUI
+    ChatUI --> Approval
 ```
 
 ---
@@ -48,7 +50,8 @@ flowchart TB
 - **`ChatMessages.tsx` & `styled-markdown.tsx`**: Renders rich Markdown responses with syntax-highlighted code blocks, LaTeX math notation, structured tables, and interactive inline citations. User-message attachments use the same file-type icons as the composer and stay in a single horizontally scrollable row; filenames are truncated visually and shown in full on hover.
 - **`PersistentTraceBlock.tsx` & `AgentActionRow.tsx`**: Real-time collapsible execution inspector showing concise tool/progress summaries and execution durations without exposing private chain-of-thought.
 - **`ChatDocuments.tsx`**: Displays documents cited in answers. Document search is scoped by server-side user permissions; users do not select search documents in the chat box.
-- **`ChatTextbox.tsx`**: Supports file attachments for the file-reading specialist. The filename and bounded content summary are persisted on the corresponding user message; raw chat-upload bytes are not retained after request processing.
+- **`ChatTextbox.tsx`**: Supports file attachments and exposes the per-conversation **Use Google Workspace** switch in its `+` popover. Workspace use defaults off and requires account connection plus the user-level Settings opt-in.
+- **`ChatApprovalCard.tsx`**: Inline Approve/Deny card with bounded, secret-redacted parameter previews for gated email-content reads and Workspace mutations.
 - **`document-viewer.tsx` & `pdf-viewer.tsx`**: Built-in document and PDF previewer powered by `pdf.worker.min`, allowing users to inspect cited pages directly inside the app.
 - **`TokenUsageDialog.tsx` & `lib/tokens/forecast.ts`**: Visualizes per-message and historical token consumption alongside predictive usage forecasting.
 - **`MessageInfoDialog.tsx`**: Exposes detailed message telemetry (model name, latency, token breakdown, trace ID). `ChatMessages.tsx` provides per-assistant-message thumbs-up/down ratings.
@@ -56,6 +59,7 @@ flowchart TB
 ### 3. Typed API Layer (`client/src/api/`)
 - `apps.ts`: Tenant/application configuration metadata.
 - `chat.ts`: Conversation CRUD, message submission, and per-message rating endpoints.
+- `googleWorkspace.ts`: Settings status/preferences, Google OAuth start, and account disconnect requests.
 - `document.ts`: Document upload (`styled-dropzone.tsx`), listing (`DocumentsTableCard.tsx`), and deletion.
 - `featureFlags.ts`: Dynamic feature toggles (`useFeatureFlags.ts`) controlling experimental agents or SharePoint sync UI.
 - `model.ts`: Available LLM/agent profile discovery.
