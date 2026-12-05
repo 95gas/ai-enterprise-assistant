@@ -9,16 +9,16 @@ the API process.
 
 ## Execution and approvals
 
-- Local Windows defaults in `server/config/secrets.env` are
+- Compose defaults in `config/secrets.env` are
   `SMOLAGENTS_DOCKER_PORT=8888`,
   `SMOLAGENTS_DOCKER_NETWORK=ai-enterprise-smolagents-search`, and
-  `SMOLAGENTS_SEARXNG_URL=http://searxng:8080`. `start-dev.ps1` starts OPA and
-  SearXNG, creating the network used by the executor.
-- For this host-native Windows launcher, leave `DOCKER_HOST` and
-  `SMOLAGENTS_DOCKER_BIND_HOST` unset: Docker SDK uses Docker Desktop's default
-  endpoint, and the code binds the Jupyter port to loopback. Containerized chat
-  deployments need an explicitly reachable, TLS-protected Docker daemon as
-  described below.
+  `SMOLAGENTS_SEARXNG_URL=http://searxng:8080`. `start-dev.ps1` starts selected
+  Compose services, including OPA and SearXNG when required.
+- Chat runs in a container in the Compose setup, so DockerExecutor needs an
+  explicitly reachable, restricted Docker daemon. Configure `DOCKER_HOST` with
+  TLS/authentication and set `SMOLAGENTS_DOCKER_BIND_HOST` to an address
+  reachable by the chat service. Do not mount the unrestricted host Docker
+  socket into chat.
 - Starting a CodeAgent task requires explicit chat-scoped approval. Approval is
   bound to the user, chat, bounded workspace, task, search permission, executor,
   and action-step limit.
@@ -35,13 +35,7 @@ the API process.
   Desktop**: enforce outbound restrictions with the Docker host/firewall before
   running untrusted code. Also firewall host-gateway access. Search results and
   code output are untrusted data.
-- smolagents' Docker executor uses a Jupyter Kernel Gateway port. On Windows,
-  the `start-dev.ps1` host process uses Docker Desktop's default named-pipe
-  endpoint and binds that port to `127.0.0.1`; leave `DOCKER_HOST` unset for
-  this local mode. If the chat service itself runs in a container or in
-  production, configure `DOCKER_HOST` to a dedicated/restricted TLS-protected
-  Docker daemon and set `SMOLAGENTS_DOCKER_BIND_HOST` to an address reachable
-  from the chat service.
+- smolagents' Docker executor uses a Jupyter Kernel Gateway port.
   `SMOLAGENTS_DOCKER_PORT` defaults to `8888`; choose a unique port per service
   process. `SMOLAGENTS_DOCKER_NETWORK` defaults to the dedicated Compose network
   `ai-enterprise-smolagents-search`. `SMOLAGENTS_SEARXNG_URL` defaults to
@@ -58,14 +52,8 @@ the saved assistant message; no separate file-storage endpoint is required.
 
 ## Repository tests
 
-The repository's own unit tests are separate from generated-code execution.
-Run the relevant backend tests from `server/`:
-
-```powershell
-$env:PYTHONPATH = ".;src"
-uv run python -m pytest tests/test_python_code_tools.py tests/test_orchestrator.py -q
-```
-
-For deployment, run the project test suite in an isolated CI/test container
-without application secrets and with network disabled unless a test explicitly
-requires a disposable test dependency.
+The repository's tests are separate from generated-code execution. The focused
+chat tests currently cover the filesystem Harness and bridge; run them from
+`services/chat-service/` with `uv run python -m pytest tests`. Add tests for
+CodeAgent behavior in the chat service's own `tests/` directory as that feature
+is extended. Generated code still runs only inside the configured DockerExecutor.

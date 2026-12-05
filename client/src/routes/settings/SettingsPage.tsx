@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { FileText, Folder, X } from "lucide-react"
 import { disconnectGoogleWorkspace, getGoogleWorkspaceStatus, saveUserPreferences, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
+import useAuth from "@/lib/hooks/useAuth"
 
 type Preferences = {
   ui_language?: "en" | "it" | "zh"
@@ -62,11 +63,11 @@ const LANGUAGES = [
 
 function SettingsPage() {
   const { i18n } = useLingui()
+  const { user } = useAuth()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [prefs, setPrefs] = useState<Preferences>({})
   const [pathInput, setPathInput] = useState("")
-  const [pathPickerBusy, setPathPickerBusy] = useState<"file" | "folder" | null>(null)
   const [filesystemAgentAvailable, setFilesystemAgentAvailable] = useState<boolean | null>(null)
   const [workspace, setWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
@@ -126,10 +127,16 @@ function SettingsPage() {
         if (!response.ok) throw new Error("Local agent unavailable")
         return response.json()
       })
-      .then(() => { if (!cancelled) setFilesystemAgentAvailable(true) })
+      .then((status) => {
+        const connectedForUser =
+          status.connected === true &&
+          typeof status.agent_id === "string" &&
+          status.agent_id.trim().toLowerCase() === user?.email?.trim().toLowerCase()
+        if (!cancelled) setFilesystemAgentAvailable(connectedForUser)
+      })
       .catch(() => { if (!cancelled) setFilesystemAgentAvailable(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [user?.email])
 
   const onSave = async () => {
     setSaving(true)
@@ -161,38 +168,6 @@ function SettingsPage() {
     }
     setPrefs({ ...prefs, mcp_allowed_paths: [...paths, path] })
     setPathInput("")
-  }
-
-  const chooseAllowedPath = async (kind: "file" | "folder") => {
-    setPathPickerBusy(kind)
-    try {
-      const response = await fetch("http://127.0.0.1:8765/pick", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
-      })
-      const result = await response.json().catch(() => null)
-      if (!response.ok) {
-        throw new Error(result?.error ?? `${response.status} ${response.statusText}`)
-      }
-      if (result?.path) {
-        setFilesystemAgentAvailable(true)
-        const selectedPath = result.path as string
-        setPrefs((current) => {
-          const paths = current.mcp_allowed_paths ?? []
-          if (paths.includes(selectedPath)) {
-            toast.info(t`That path is already in the allowed list`)
-            return current
-          }
-          return { ...current, mcp_allowed_paths: [...paths, selectedPath] }
-        })
-      }
-    } catch (error) {
-      setFilesystemAgentAvailable(false)
-      toast.error(t`Unable to open the local path picker: ${(error as Error).message}. Start the AskMe local filesystem agent and try again.`)
-    } finally {
-      setPathPickerBusy(null)
-    }
   }
 
   const onWorkspaceToggle = async (enabled: boolean) => {
@@ -274,26 +249,18 @@ function SettingsPage() {
                         <div className="grid gap-1">
                           <Label id="allowed-paths-title"><Trans>Allowed Local Folders &amp; Files</Trans></Label>
                           <p className="text-sm text-muted-foreground">
-                            <Trans>The AI Assistant can only access paths in this list. Choose a path on this computer or enter one manually. File and folder selection requires the AskMe local filesystem agent.</Trans>
+                            <Trans>The AI Assistant can only access paths in this list. Enter absolute paths beneath the local agent's mounted folder; the agent validates each grant before access.</Trans>
                           </p>
                           {filesystemAgentAvailable === false && (
                             <p className="text-sm text-amber-600" role="status">
-                              <Trans>Local filesystem agent not detected. Start it on this computer to use the file and folder picker and save local paths.</Trans>
+                              <Trans>Local filesystem agent not detected. Start its Docker container on the computer that owns these files.</Trans>
                             </p>
                           )}
                           {filesystemAgentAvailable === true && (
                             <p className="text-sm text-emerald-600" role="status">
-                              <Trans>Local filesystem agent connected.</Trans>
+                              <Trans>Local filesystem agent detected.</Trans>
                             </p>
                           )}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Button type="button" variant="outline" onClick={() => void chooseAllowedPath("folder")} disabled={pathPickerBusy !== null}>
-                            {pathPickerBusy === "folder" ? <Trans>Opening…</Trans> : <Trans>Choose folder…</Trans>}
-                          </Button>
-                          <Button type="button" variant="outline" onClick={() => void chooseAllowedPath("file")} disabled={pathPickerBusy !== null}>
-                            {pathPickerBusy === "file" ? <Trans>Opening…</Trans> : <Trans>Choose file…</Trans>}
-                          </Button>
                         </div>
                         <div className="flex flex-col gap-2 sm:flex-row">
                           <Input

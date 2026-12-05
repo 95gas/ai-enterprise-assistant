@@ -111,7 +111,7 @@ async function chatCompletion(
       preview: valueResponse.preview,
     })
     try {
-      const resolution = await resolveApproval(chatId, valueResponse.approval_id, confirmed)
+      const resolution = await resolveApproval(valueResponse.approval_id, confirmed)
       if (!resolution.resolved) throw new Error("The approval request could not be resolved.")
     } catch (error) {
       throw new Error(`The approval could not be resolved: ${(error as Error).message}`)
@@ -330,26 +330,17 @@ async function saveMessageFeedback(
  * The inline approval card calls this helper with `confirmed: true` or
  * `false`. The decision applies to one chat-scoped, argument-bound request.
  *
- * Backend route: `POST /api/general/v0/chats/{chatId}/approvals/{taskId}`.
- * Body: `{confirmed: boolean, justification: string | null}`.
- * Returns: 200 `{resolved: true}` on success; 409 if already resolved;
- * 404 if the task isn't pending for this chat.
+ * Resolve the pending approval in chat-service before resuming the turn.
  */
 async function resolveApproval(
-  chatId: string,
   taskId: string,
   confirmed: boolean,
-  justification?: string | null,
 ): Promise<{ resolved: boolean; status: number }> {
-  const response = await fetch(
-    `/api/general/v0/chats/${encodeURIComponent(chatId)}/approvals/${encodeURIComponent(taskId)}`,
-    {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json; charset=UTF-8" },
-      body: JSON.stringify({ confirmed, justification: justification ?? null }),
-    },
-  )
+  const decision = confirmed ? "approve" : "reject"
+  const response = await fetch(`/api/hitl/${encodeURIComponent(taskId)}/${decision}`, {
+    method: "POST",
+    credentials: "same-origin",
+  })
   return { resolved: response.ok, status: response.status }
 }
 

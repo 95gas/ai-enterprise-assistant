@@ -115,9 +115,8 @@ function phaseClassname(
 }
 
 /**
- * Phase 48.A — inline Approve / Deny action buttons rendered next to
- * the chip body. POSTs to
- * `/api/general/v0/chats/{chatId}/approvals/{taskId}` and disables
+ * Inline Approve / Deny action buttons rendered next to the chip body.
+ * Posts the decision to chat-service and disables
  * itself optimistically while in-flight. The chip itself stays in
  * `awaiting_approval` until the backend's `emit_hitl_resolved` lands
  * (the chip-row's frame-collapse logic flips it to complete/error in
@@ -138,7 +137,7 @@ function HITLActionButtons({
     setBusy(true);
     const verb = confirmed ? t`approving` : t`denying`;
     try {
-      const result = await resolveApproval(chatId, taskId, confirmed);
+      const result = await resolveApproval(taskId, confirmed);
       if (!result.resolved) {
         if (result.status === 409) {
           toast.info(t`Approval already resolved.`);

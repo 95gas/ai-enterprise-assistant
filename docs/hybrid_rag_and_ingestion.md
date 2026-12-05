@@ -1,8 +1,8 @@
 # Vector RAG Engine & Document Ingestion Pipeline
 
-The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`server/src/domain/knowledge/provenance.py`) into retrieval and citations.
+The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`packages/common/src/domain/knowledge/provenance.py`) into retrieval and citations.
 
-Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`server/src/api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
+Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`services/gateway-service/api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
 
 ### Live document processing status
 
@@ -16,7 +16,7 @@ The upload UI can stop an individual queued or active document through `POST /ge
 
 ### Duplicate detection on upload
 
-`POST /general/v0/docs/process` (`server/src/features/rag/knowledge/api/routes/ingestion.py`) checks each file for duplicates before it is written to the temporary directory or queued for Temporal. The check is `Neo4jDBManager.check_duplicate_doc(s3_bucket, s3_path, filename)` (`server/src/shared/connectors/neo4j/manager.py`), which counts `Chunk` nodes matching all three values exactly. A match skips the file with `"File already stored."`; skipped files are returned in `result["skipped"]`, and if every file is skipped the endpoint returns HTTP 400. The upload UI also ignores a dropped file whose name is already in the current selection, and the legacy Flask route (`server/src/api/ingest.py`) additionally rejects a filename repeated within the same request (`"File duplicated."`).
+`POST /general/v0/docs/process` (`services/retriever-service/src/api/routes/ingestion.py`) checks each file for duplicates before it is written to the temporary directory or queued for Temporal. The check is `Neo4jDBManager.check_duplicate_doc(s3_bucket, s3_path, filename)` (`packages/common/src/shared/connectors/neo4j/manager.py`), which counts `Chunk` nodes matching all three values exactly. A match skips the file with `"File already stored."`; skipped files are returned in `result["skipped"]`, and if every file is skipped the endpoint returns HTTP 400. The upload UI also ignores a dropped file whose name is already in the current selection, and the legacy Flask route (`services/gateway-service/api/ingest.py`) additionally rejects a filename repeated within the same request (`"File duplicated."`).
 
 Filenames are normalised with `sanitize_name` before the check: any character outside `a-zA-Z0-9-` in the base name becomes `_`, so `Report v1.pdf` and `Report_v1.pdf` count as the same document.
 
@@ -41,14 +41,14 @@ flowchart LR
         S3Raw["S3 Raw Bucket"]
     end
 
-    subgraph Stage1["Stage 1: MD Maker (server/src/features/md_maker/)"]
+    subgraph Stage1["Stage 1: MD Maker (services/md-maker/src/)"]
         Parsers["Format Parsers<br/>PDF | Office | Generic"]
         Part["Partitioner & Table Parser<br/>(parser/table.py)"]
         VLM["Multimodal Enrichment<br/>Images | Slides | Tables | LangDet"]
         MDVal["Memory & MD Validator"]
     end
 
-    subgraph Stage2["Stage 2: MD Ingestor (server/src/features/md_ingestor/)"]
+    subgraph Stage2["Stage 2: MD Ingestor (services/md-ingestor/src/)"]
         StoreMD["Upload Markdown pages to S3"]
         Chunk["Structure-Aware Chunker<br/>(core/chunker.py)"]
         Embed["Batch Embedder<br/>(core/embedder.py)"]
@@ -59,7 +59,7 @@ flowchart LR
         Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Knowledge Retrieval (server/src/features/rag/knowledge/)"]
+    subgraph Retrieval["Stage 3: Knowledge Retrieval (services/retriever-service/src/)"]
         Filter["Metadata & RBAC Filters<br/>(retrieval/filters.py)"]
         Retriever["Vector + Full-Text Retriever<br/>(retrieval/retriever.py)"]
         Rerank["Cross-Encoder / LLM Reranker<br/>(retrieval/reranker.py)"]
@@ -77,7 +77,7 @@ flowchart LR
 
 ---
 
-## Stage 1: Document Conversion (`server/src/features/md_maker/`)
+## Stage 1: Document Conversion (`services/md-maker/src/`)
 
 The **`md_maker`** microservice converts heterogeneous enterprise files into clean, self-contained, semantically enriched Markdown documents.
 
@@ -88,17 +88,17 @@ The **`md_maker`** microservice converts heterogeneous enterprise files into cle
 
 ### 2. Structural Partitioning & Table Enrichment
 - **`core/partitioner.py`**: Splits raw parsed elements into typed blocks (Headings, Narrative Text, Tables, Figures, Slides).
-- **`server/src/shared/document_processing/parser/table.py`**: Reconstructs complex tables into valid Markdown tables and invokes `server/src/shared/document_processing/services/llm_service.py` with `core/prompts/table_descr.md` to generate a natural-language semantic summary of each table's contents and metrics.
+- **`packages/common/src/shared/document_processing/parser/table.py`**: Reconstructs complex tables into valid Markdown tables and invokes `packages/common/src/shared/document_processing/services/llm_service.py` with `core/prompts/table_descr.md` to generate a natural-language semantic summary of each table's contents and metrics.
 
 ### 3. Multimodal & Linguistic Enrichment
 - **Image Description (`core/prompts/img_descr.md`)**: Vision-Language Models (VLMs) describe charts, diagrams, schematics, and screenshots embedded in PDFs/documents so visual knowledge becomes searchable via text and vector queries.
 - **Slide Description (`core/prompts/slide_descr.md`)**: Synthesizes slide visuals + bullet points + speaker notes into cohesive slide-level summaries.
 - **Language Detection (`core/utils/language_detector.py` & `core/prompts/lang_det.md`)**: Tags each document and section with ISO language codes (e.g., `en`, `it`, `zh`) for downstream filtering and tokenizer selection.
-- **Validation (`core/memory/manager.py` & `core/memory/validator.py`)**: Ensures generated Markdown conforms to `server/src/shared/schema/documents.py` before persisting to S3 (`server/src/shared/connectors/s3/manager.py`).
+- **Validation (`core/memory/manager.py` & `core/memory/validator.py`)**: Ensures generated Markdown conforms to `packages/common/src/shared/schema/documents.py` before persisting to S3 (`packages/common/src/shared/connectors/s3/manager.py`).
 
 ---
 
-## Stage 2: Chunking & Vector Indexing (`server/src/features/md_ingestor/`)
+## Stage 2: Chunking & Vector Indexing (`services/md-ingestor/src/`)
 
 The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (directly via HTTP or orchestrated asynchronously via Temporal `activities.py`).
 
@@ -106,18 +106,20 @@ The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (
    - Respects Markdown heading hierarchies (`#`, `##`, `###`), code fences, and table boundaries so tables and semantic sections are not arbitrarily severed mid-row.
    - Attaches rich provenance metadata to every chunk: `document_id`, `filename`, `page_number`, `section_title`, `language`, `source_type` (S3/SharePoint/Upload), and access-control tags.
 2. **Dense Vector Embedding (`core/embedder.py`)**:
-   - Computes dense vector representations using the configured embedding model in `models.yaml` and `server/src/shared/models/manager.py`; cancellation checks stop further embedding work.
+    - Computes dense vector representations using the shared model defaults in `config/models.yaml` and `packages/common/src/shared/models/manager.py`; cancellation checks stop further embedding work.
 3. **Vector Indexing (`core/ingestor.py` & `src/domain/knowledge/vector/`)**:
    - Stages all pages for a document before converting its embedded chunks and metadata into vector-store records.
-   - Upserts chunk text, embeddings, and metadata into Neo4j via `server/src/domain/knowledge/vector/manager.py`.
+   - Upserts chunk text, embeddings, and metadata into Neo4j via `packages/common/src/domain/knowledge/vector/manager.py`.
 
-## Stage 3: Knowledge-Retrieval (`server/src/features/rag/knowledge/`)
+## Stage 3: Knowledge-Retrieval (`services/retriever-service/src/`)
 
 When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 
 ### 1. Pre-Retrieval Metadata & Security Filtering (`retrieval/filters.py`)
 - Translates user RBAC permissions and selected documents, pages, and chunks into backend-native predicates for the indexed chunks.
-- Verified by `server/tests/test_retriever_filters.py`.
+- Retrieval and ingestion implementations live under `services/retriever-service/`,
+  `services/md-maker/`, and `services/md-ingestor/`; see those service READMEs
+  for their current test coverage.
 
 ### 2. Hybrid Vector and Full-Text Retrieval (`retrieval/retriever.py`)
 - Encodes the user query and searches the vector index for semantically similar chunks.

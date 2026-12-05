@@ -1,0 +1,26 @@
+services:
+    local-filesystem-agent:
+        build:
+            context: ../
+            dockerfile: docker/local-filesystem-agent/Dockerfile
+        image: askme-local-filesystem-agent:latest
+        container_name: askme-local-filesystem-agent
+        env_file:
+            - path: ../services/local-filesystem-agent/.env
+              required: true
+        environment:
+            FILESYSTEM_HOST_ROOT_IN_CONTAINER: /workspace-data
+        ports:
+            - "127.0.0.1:${FILESYSTEM_AGENT_LOCAL_PORT:-8765}:8765"
+        volumes:
+            - type: bind
+              source: ${FILESYSTEM_HOST_ROOT:?Set FILESYSTEM_HOST_ROOT in the local agent .env}
+              target: /workspace-data
+        read_only: true
+        tmpfs:
+            - /tmp
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+        restart: unless-stopped

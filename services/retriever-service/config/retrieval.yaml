@@ -1,0 +1,2 @@
+RERANKER_MODE: "semantic_rerank"
+RERANKER_TOP_N: 10

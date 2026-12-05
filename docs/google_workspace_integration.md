@@ -178,7 +178,7 @@ custom port, or a production hostname, register that exact URL instead of the
 
 ### 4. Configure AskMe environment variables and restart services
 
-Configure these values for the chat service in `server/config/secrets.env` or
+Configure these values for the chat service in `config/secrets.env` or
 the deployment secret manager. Keep secret values out of checked-in config and
 logs:
 
@@ -202,7 +202,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 #### Local Docker Compose example
 
 For the default local Compose UI at `http://localhost:5173`, the relevant
-entries in the **private, git-ignored** `server/config/secrets.env` look like
+entries in the **private, git-ignored** `config/secrets.env` look like
 this (replace the two Google values and generated key; do not include the angle
 brackets):
 
@@ -219,7 +219,7 @@ GOOGLE_PSE_API_KEY=your-restricted-custom-search-api-key
 GOOGLE_PSE_ENGINE_ID=your-programmable-search-engine-id
 ```
 
-Generate the encryption key from PowerShell in the `server` directory:
+Generate the encryption key from PowerShell at the repository root:
 
 ```powershell
 uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -229,7 +229,7 @@ After saving the environment file, recreate the backend services so they read
 the new values. From the repository's `docker/` directory, for example:
 
 ```powershell
-docker compose --env-file ../server/config/secrets.env up -d --force-recreate server chat-service
+docker compose --env-file ../config/secrets.env up -d --force-recreate server chat-service
 ```
 
 Then open **Settings → Google Workspace Integration**, enable it, and connect a
@@ -393,14 +393,7 @@ initialization creates these tables for new and existing PostgreSQL databases.
 
 ## Verification
 
-Run focused tests from `server/` with both the server root and `src` on
-`PYTHONPATH`:
-
-```bash
-export PYTHONPATH=.:src  # PowerShell: $env:PYTHONPATH='.;src'
-uv run pytest tests/test_google_workspace.py tests/test_chat_api_contract.py -q
-uv run ruff check src/features/rag/chat/tools/google_workspace.py src/features/rag/chat/api/routes/google_workspace.py
-```
-
-The OAuth round-trip and real Google API calls require configured Google Cloud
-credentials and are intentionally not part of the automated unit tests.
+Run the chat service's maintained tests from `services/chat-service/` with
+`uv run python -m pytest tests`. Those tests focus on filesystem access and the
+agent bridge; the Google OAuth round-trip and real API calls require configured
+Google Cloud credentials and should be verified in a dedicated test deployment.

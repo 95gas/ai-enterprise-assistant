@@ -8,11 +8,13 @@ the request.
 ## Active enforcement path
 
 - Docker Compose runs `openpolicyagent/opa:1.4.2`, mounts
-  `server/config/opa` read-only (OPA watches the directory for policy updates),
+  `config/opa` read-only (OPA watches the directory for policy updates),
   and configures backend services to call
   `http://opa:8181/v1/data/askme/rbac/allow`.
-- `start-dev.ps1` starts the OPA and SearXNG Compose services and points local
-  backend processes to `http://127.0.0.1:8181/v1/data/askme/rbac/allow`.
+- `start-dev.ps1` starts the selected application services through Compose;
+  Compose injects `http://opa:8181/v1/data/askme/rbac/allow` into backend
+  containers. For a directly launched process, set `OPA_URL` to the host-local
+  endpoint `http://127.0.0.1:8181/v1/data/askme/rbac/allow`.
 - Helm installs an OPA Deployment, ClusterIP Service, and policy ConfigMap. The
   chart copy at `deploy/helm/ai-enterprise-assistant/files/rbac.rego` is checked
   against the Compose policy by a test, and backend pods receive the in-cluster
@@ -22,8 +24,9 @@ the request.
   deletes load the document's visibility groups/uploader from Neo4j and ask OPA
   with `document:read` or `document:delete`. Missing document metadata is denied.
   Listing remains additionally filtered in the Neo4j query by user groups.
-- Run Rego policy tests with `opa test server/config/opa server/tests/opa`; run the Python test
-  suite from `server` with `python -m pytest`.
+- The canonical policy is `config/opa/rbac.rego`. No dedicated Rego test files
+  are currently maintained; validate policy changes with OPA tooling and the
+  authorization checks in the owning service.
 
 ## Remaining enforcement boundary
 
@@ -39,7 +42,7 @@ cluster-internal. If OPA becomes unavailable, authorization requests fail closed
 
 ## Policy actions
 
-`server/config/opa/rbac.rego` is deny-by-default and currently defines:
+`config/opa/rbac.rego` is deny-by-default and currently defines:
 
 | Action | Grant condition |
 |---|---|

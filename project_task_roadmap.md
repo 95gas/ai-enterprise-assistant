@@ -43,6 +43,7 @@
 | `[DONE]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
 | `[DONE]` | **Activate opa with container and delete the hardcoded local simluation** |  |
 | `[DONE]` | **Implement code agent using smolagents + sandbox** | https://github.com/huggingface/smolagents |
+| `[DONE]` | **add README to each microservice and revise the whole docs** |  |
 | `[ ]` | **Add config for choosing btw react and planner-execute** |  |
 | `[ ]` | **Apply the new ui** |  |
 | `[ ]` | **Take a look at PydantiAI** |  |

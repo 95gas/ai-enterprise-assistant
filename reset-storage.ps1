@@ -5,8 +5,8 @@ $ErrorActionPreference = "Stop"
 $repositoryRoot = Split-Path -Parent $PSCommandPath
 $dockerDirectory = Join-Path $repositoryRoot "docker"
 $composeFile = Join-Path $dockerDirectory "docker-compose.yml"
-$secretsFile = Join-Path $repositoryRoot "server\config\secrets.env"
-$evaluationConfig = Join-Path $repositoryRoot "server\config\evaluation.yaml"
+$secretsFile = Join-Path $repositoryRoot "config\secrets.env"
+$evaluationConfig = Join-Path $repositoryRoot "services\evaluation\config\evaluation.yaml"
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker is required to reset the Compose-backed stores."
@@ -73,13 +73,13 @@ if ([IO.Path]::IsPathRooted($evaluationRelativePath)) {
     $evaluationDirectory = [IO.Path]::GetFullPath($evaluationRelativePath)
 } else {
     $evaluationDirectory = [IO.Path]::GetFullPath(
-        (Join-Path (Join-Path $repositoryRoot "server") $evaluationRelativePath)
+        (Join-Path (Join-Path $repositoryRoot "services\evaluation") $evaluationRelativePath)
     )
 }
-$serverRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot "server")).TrimEnd("\", "/") +
+$evaluationRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot "services\evaluation")).TrimEnd("\", "/") +
     [IO.Path]::DirectorySeparatorChar
-if (-not $evaluationDirectory.StartsWith($serverRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Evaluation results must be inside the server directory; refusing to delete '$evaluationDirectory'."
+if (-not $evaluationDirectory.StartsWith($evaluationRoot, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Evaluation results must be inside services/evaluation; refusing to delete '$evaluationDirectory'."
 }
 
 $evaluationFiles = @()
@@ -124,4 +124,4 @@ foreach ($file in $evaluationFiles) {
 }
 
 Write-Host "Storage reset complete. The next Compose startup will initialize empty stores."
-Write-Host "Start the stack with: docker compose --file docker\docker-compose.yml --env-file server\config\secrets.env up -d"
+Write-Host "Start the stack with: docker compose --file docker\docker-compose.yml --env-file config\secrets.env up -d"

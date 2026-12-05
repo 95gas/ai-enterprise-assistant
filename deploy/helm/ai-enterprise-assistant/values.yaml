@@ -39,6 +39,7 @@ temporal:
 services:
   gateway:
     enabled: true
+    configName: gateway-service
     replicas: 2
     port: 8080
     command: ["gunicorn"]
@@ -71,6 +72,7 @@ services:
     livenessPath: /healthcheck
   rag-service:
     enabled: true
+    configName: retriever-service
     replicas: 1
     port: 8000
     portEnv: RAG_SERVICE_PORT

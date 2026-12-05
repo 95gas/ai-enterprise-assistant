@@ -39,7 +39,7 @@ create services for these dependencies.
 
 The chart also deploys an internal OPA service and injects its `OPA_URL` into
 backend pods. OPA loads `files/rbac.rego` from the chart's policy ConfigMap; keep
-this packaged copy in sync with the canonical `server/config/opa/rbac.rego`.
+this packaged copy in sync with the canonical `config/opa/rbac.rego`.
 The Python test suite checks that the two copies match. OPA is not exposed via
 Ingress or a public Service, and backend authorization fails closed if the
 service is unavailable.

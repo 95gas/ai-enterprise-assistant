@@ -1,14 +1,14 @@
 # Chat Agent and Tools
 
-Each chat turn runs through an orchestrator in `server/src/features/rag/chat/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
+Each chat turn runs through an orchestrator in `services/chat-service/src/agents/orchestrator.py`. It plans the work from the user's intent, invokes only the needed specialists, and always passes their results through a separate answer-synthesis stage. The synthesizer has no tools, so retrieval cannot end the turn with source titles alone; it streams the final user-facing answer after specialist work is complete.
 
 The chat pipeline uses **plan-then-execute with one bounded recovery pass**, not a ReAct loop. The intent planner produces a bounded task list; the orchestrator runs those selected tools and specialists (in parallel when independent), then passes their findings to the synthesizer. If a search returns no usable evidence, the orchestrator performs at most one reformulated retry with the same or an alternative permitted search tool before synthesis. It does not repeatedly return to the planner. The event-stream loop only forwards progress and answer events; it is not an agent reasoning loop.
 
-Routing is a strict, PydanticAI-typed decision (`server/src/features/rag/chat/agents/planner.py`): the result schema is rebuilt per turn so the model can only emit tasks for specialists that are actually available (OPA-permitted search tools, attachments). Unavailable tools are not described in the prompt, and their few-shot examples are filtered out. The router receives the recent conversation as native PydanticAI message history, a sample of the user's authorized document names, and must produce self-contained sub-queries; keyword heuristics that forced `write_markdown` or `read_files` are retained only when `STRICT_ROUTER_ENABLED` is set to `false`. Pure greetings take a deterministic fast path that skips the routing model.
+Routing is a strict, PydanticAI-typed decision (`services/chat-service/src/agents/planner.py`): the result schema is rebuilt per turn so the model can only emit tasks for specialists that are actually available (OPA-permitted search tools, attachments). Unavailable tools are not described in the prompt, and their few-shot examples are filtered out. The router receives the recent conversation as native PydanticAI message history, a sample of the user's authorized document names, and must produce self-contained sub-queries; keyword heuristics that forced `write_markdown` or `read_files` are retained only when `STRICT_ROUTER_ENABLED` is set to `false`. Pure greetings take a deterministic fast path that skips the routing model.
 
 ## Agent skills and prompts
 
-Agent system prompts and routing metadata are maintained as standard skill files under `server/src/features/rag/chat/agents/skills/<skill-name>/SKILL.md`. Each file has YAML frontmatter (`name`, `description`, and `metadata.agent_name`; routed specialists also set `metadata.router_action`) followed by the agent's system prompt. The intent router's few-shot examples live in `intent-router/references/examples.md`. `SkillRegistry` validates and caches the files; `LLMConfig.skill` resolves a configured prompt at settings load time. Keep model parameters and agent `user_prompt` templates in `server/config/chat.yaml`, but edit the skill file rather than YAML when changing system behavior. Skill-template placeholders use safe `{snake_case}` rendering so embedded JSON/schema braces remain literal. Add or update the matching skill whenever the router's `Action` literal changes.
+Agent system prompts and routing metadata are maintained as standard skill files under `services/chat-service/src/agents/skills/<skill-name>/SKILL.md`. Each file has YAML frontmatter (`name`, `description`, and `metadata.agent_name`; routed specialists also set `metadata.router_action`) followed by the agent's system prompt. The intent router's few-shot examples live in `intent-router/references/examples.md`. `SkillRegistry` validates and caches the files; `LLMConfig.skill` resolves a configured prompt at settings load time. Keep model parameters and agent `user_prompt` templates in `services/chat-service/config/chat.yaml`, but edit the skill file rather than YAML when changing system behavior. Skill-template placeholders use safe `{snake_case}` rendering so embedded JSON/schema braces remain literal. Add or update the matching skill whenever the router's `Action` literal changes.
 
 ## Orchestrator and specialists
 
@@ -22,19 +22,20 @@ Agent system prompts and routing metadata are maintained as standard skill files
 
 ## Configuration and uploads
 
-`server/config/chat.yaml` gives intent routing, web/document research, file reading,
-vision, Markdown writing, code generation, Workspace, filesystem, and answer
-synthesis separate `llm_*` settings. The system prompt for each setting is loaded
-from its `skill`; model parameters and user-prompt templates remain in YAML.
-Workspace and filesystem use dedicated model configurations instead of borrowing
-synthesis settings. Each agent can independently select its model, provider,
-temperature, token limit, and reasoning configuration.
+`services/chat-service/config/chat.yaml` gives intent routing, web/document
+research, file reading, Markdown writing, code generation, Workspace, and
+filesystem separate `llm_*` settings. Shared vision and synthesis model defaults
+live in root `config/models.yaml`. Chat system prompts are resolved from their
+service-local `skills/`; model parameters and user-prompt templates remain in
+YAML. Workspace and filesystem use dedicated model configurations instead of
+borrowing synthesis settings. Each agent can independently select its model,
+provider, temperature, token limit, and reasoning configuration.
 
 Docker Compose starts SearXNG and points the chat service to it at
 `http://searxng:8080`; its JSON API is enabled in `docker/searxng/settings.yml`.
 The instance is exposed on `http://localhost:8088` by default; configure
 `SEARXNG_HOST`, `SEARXNG_PORT`, and a strong `SEARXNG_SECRET` in
-`server/config/secrets.env` before deployment. The smolagents-compatible search
+`config/secrets.env` before deployment. The smolagents-compatible search
 tool queries that same SearXNG service, and is only supplied to the CodeAgent
 when the current user is authorized for web search. The sandbox joins the
 dedicated bridge that SearXNG shares; IP masquerading is disabled on that
@@ -54,7 +55,7 @@ only validated text workspace files.
 
 When the deployment and user have enabled Google Workspace and the current chat has opted in, the planner can select a Workspace specialist. It discovers the complete upstream MCP tool catalog, chooses a tool and arguments, and invokes `uvx workspace-mcp --single-user` with that user's temporary credentials only. Gmail content reads and Workspace mutations pause for approval; a denial is passed into synthesis as a structured tool result. See [Google Workspace Integration](google_workspace_integration.md) for OAuth, secret configuration, and tool classification details.
 
-Chat uploads are parsed through the MIT-licensed `attachments` library (`attachments==1.1.0`) in `server/src/features/rag/chat/tools/attachments.py`. The server uses its local PDF/OCR, spreadsheet, HTML, image, and text processors; it does not enable the library's remote service fallback. Existing request limits, PDF page limits, pixel limits, and per-message metadata persistence remain enforced by the application. The server runtime is Python 3.11 because the current library release requires it.
+Chat uploads are parsed through the MIT-licensed `attachments` library (`attachments==1.1.0`) in `services/chat-service/src/tools/attachments.py`. The server uses its local PDF/OCR, spreadsheet, HTML, image, and text processors; it does not enable the library's remote service fallback. Existing request limits, PDF page limits, pixel limits, and per-message metadata persistence remain enforced by the application. The server runtime is Python 3.11 because the current library release requires it.
 
 The web and document actions are granted by the Rego policy served by the Docker Compose or Helm OPA deployment: `web-search-enabled` grants web search, `document-search-enabled` grants document search, and `demo-full-access` grants both. The application has no local policy fallback and denies authorization when OPA is not configured or unavailable. Document visibility also remains enforced by the retriever and the user's groups. The request's `internal_knowledge` flag is honored: when `false`, document search is disabled for that turn even if OPA would allow it (it defaults to `true` for API compatibility). Hybrid retrieval fuses vector and full-text results with Reciprocal Rank Fusion, applies a relative score threshold instead of the old absolute `0.8` cutoff, and optionally reranks candidates with the configured PydanticAI reranker (`RERANKER_MODE`).
 

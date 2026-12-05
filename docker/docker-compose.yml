@@ -1,21 +1,23 @@
 # =============================================================================
 # Docker Compose — Microservices Architecture
 # =============================================================================
-# Single env source: ../server/config/secrets.env
+# Shared environment source: ../config/secrets.env
 #
 # Run from `docker/` with:
-#   docker compose --env-file ../server/config/secrets.env up
+#   docker compose --env-file ../config/secrets.env up
 #
 # (In PyCharm/IntelliJ: Edit Run Configuration -> Environment variables /
-#  Env file -> select `server/config/secrets.env` to run with one click.)
+#  Env file -> select `config/secrets.env` to run with one click.)
 # =============================================================================
 
 x-common-env-file: &common-env-file
     env_file:
-        - path: ../server/config/secrets.env
+        - path: ../config/secrets.env
           required: false
 
 x-backend-common-env: &backend-common-env
+    THEME: ${THEME:-askme}
+    DEVICE: ${DEVICE:-cpu}
     POSTGRES_HOST: postgres
     POSTGRES_PORT: 5432
     POSTGRES_DB: ${POSTGRES_DB:-demo}
@@ -170,7 +172,7 @@ services:
             - --watch
             - /policies
         volumes:
-            - ../server/config/opa:/policies:ro
+            - ../config/opa:/policies:ro
         ports:
             - "127.0.0.1:${OPA_PORT:-8181}:8181"
         restart: unless-stopped
@@ -178,15 +180,27 @@ services:
     chat-service:
         <<: *common-env-file
         container_name: chat-service
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-chat-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/chat-service
+                SERVICE_CONFIG_NAME: chat-service
+                SERVICE_SOURCE: services/chat-service/src
+                SERVICE_TARGET: features/rag/chat
+                SERVICE_APP_SOURCE: services/chat-service/app.py
+                SERVICE_APP_TARGET: features/rag/chat/app.py
         command: ["python", "-m", "src.features.rag.chat.app"]
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_URL: http://auth-service:8000
+            ASKME_SERVICE: chat-service
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
+            FILESYSTEM_AGENT_TOKENS: ${FILESYSTEM_AGENT_TOKENS:-}
             OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
             OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
         ports:
@@ -209,11 +223,22 @@ services:
     auth-service:
         <<: *common-env-file
         container_name: auth-service
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-auth-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/auth-service
+                SERVICE_CONFIG_NAME: auth-service
+                SERVICE_SOURCE: services/auth-service/src
+                SERVICE_TARGET: features/authentication
+                SERVICE_APP_SOURCE: services/auth-service/app.py
+                SERVICE_APP_TARGET: features/authentication/app.py
         command: ["python", "-m", "src.features.authentication.app"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: auth-service
             AUTH_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: auth-service
         ports:
@@ -228,11 +253,22 @@ services:
     rag-service:
         <<: *common-env-file
         container_name: rag-service
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-rag-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/retriever-service
+                SERVICE_CONFIG_NAME: retriever-service
+                SERVICE_SOURCE: services/retriever-service/src
+                SERVICE_TARGET: features/rag/knowledge
+                SERVICE_APP_SOURCE: services/retriever-service/src/api/app.py
+                SERVICE_APP_TARGET: features/rag/knowledge/api/app.py
         command: ["python", "-m", "src.features.rag.knowledge.api.app"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: retriever-service
             RAG_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: rag-service
         ports:
@@ -263,11 +299,23 @@ services:
     md-maker:
         <<: *common-env-file
         container_name: md-maker
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-md-maker:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/md-maker
+                SERVICE_CONFIG_NAME: md-maker
+                SERVICE_SOURCE: services/md-maker/src
+                SERVICE_TARGET: features/md_maker
+                SERVICE_APP_SOURCE: services/md-maker/app.py
+                SERVICE_APP_TARGET: features/md_maker/app.py
+                DOWNLOAD_DOCUMENT_RESOURCES: "true"
         command: ["python", "-m", "uvicorn", "src.features.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: md-maker
             OTEL_SERVICE_NAME: md-maker
         ports:
             - "${MD_MAKER_PORT:-8005}:8000"
@@ -285,11 +333,22 @@ services:
     md-ingestor:
         <<: *common-env-file
         container_name: md-ingestor
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-md-ingestor:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/md-ingestor
+                SERVICE_CONFIG_NAME: md-ingestor
+                SERVICE_SOURCE: services/md-ingestor/src
+                SERVICE_TARGET: features/md_ingestor
+                SERVICE_APP_SOURCE: services/md-ingestor/app.py
+                SERVICE_APP_TARGET: features/md_ingestor/app.py
         command: ["python", "-m", "uvicorn", "src.features.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: md-ingestor
             OTEL_SERVICE_NAME: md-ingestor
         ports:
             - "${MD_INGESTOR_PORT:-8006}:8000"
@@ -311,11 +370,22 @@ services:
     temporal-worker:
         <<: *common-env-file
         container_name: temporal-worker
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-temporal-worker:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/temporal-worker
+                SERVICE_CONFIG_NAME: temporal-worker
+                SERVICE_SOURCE: services/temporal-worker/src
+                SERVICE_TARGET: features/temporal
+                SERVICE_APP_SOURCE: services/temporal-worker/src/worker.py
+                SERVICE_APP_TARGET: features/temporal/worker.py
         command: ["python", "-m", "src.features.temporal.worker"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: temporal-worker
             TEMPORAL_ENABLED: "true"
             MD_MAKER_URL: http://md-maker:8000
             MD_INGESTOR_URL: http://md-ingestor:8000
@@ -332,30 +402,14 @@ services:
     # =========================================================================
     # LEGACY MONOLITH (kept for backward compatibility & extraction endpoints)
     # =========================================================================
-    filesystem-harness:
-        build:
-            context: ..
-            dockerfile: docker/filesystem-harness/Dockerfile
-        container_name: filesystem-harness
-        environment:
-            FILESYSTEM_COMPANION_URL: ${FILESYSTEM_COMPANION_URL:-http://host.docker.internal:8765}
-            FILESYSTEM_COMPANION_TOKEN: ${FILESYSTEM_COMPANION_TOKEN:-}
-        expose:
-            - "8766"
-        extra_hosts:
-            - "host.docker.internal:host-gateway"
-        healthcheck:
-            test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/health', timeout=3)"]
-            interval: 10s
-            timeout: 5s
-            retries: 5
-        restart: unless-stopped
-
     server:
         <<: *common-env-file
         container_name: server
         image: demo-backend-services:latest
-        pull_policy: never
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile
         command: >
             bash -c '
             export ENV_FLAG="docker";
@@ -365,12 +419,10 @@ services:
             '
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: gateway-service
             OTEL_SERVICE_NAME: demo-server
             TEMPORAL_ENABLED: "true"
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
-            FILESYSTEM_COMPANION_URL: ${FILESYSTEM_COMPANION_URL:-http://host.docker.internal:8765}
-            FILESYSTEM_COMPANION_TOKEN: ${FILESYSTEM_COMPANION_TOKEN:-}
-            FILESYSTEM_HARNESS_URL: http://filesystem-harness:8766
         ports:
             - "${SERVER_PORT:-8080}:8080"
         volumes:
@@ -388,8 +440,6 @@ services:
                 condition: service_started
             temporal-worker:
                 condition: service_started
-            filesystem-harness:
-                condition: service_healthy
             neo4j:
                 condition: service_healthy
             seaweedfs:
@@ -401,16 +451,24 @@ services:
     # =========================================================================
     evaluation:
         <<: *common-env-file
-        image: demo-backend-services:latest
-        # Build the shared backend image once; the other backend services reuse it.
+        image: askme-evaluation:latest
+        pull_policy: build
         build:
             context: ../
-            dockerfile: docker/services/Dockerfile
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/evaluation
+                SERVICE_CONFIG_NAME: evaluation
+                SERVICE_SOURCE: services/evaluation/evaluation
+                SERVICE_TARGET: features/evaluation
+                SERVICE_APP_SOURCE: services/evaluation/app.py
+                SERVICE_APP_TARGET: features/evaluation/app.py
         container_name: evaluation
         command: >
             uvicorn src.features.evaluation.app:app
             --host 0.0.0.0 --port 8012 --log-level info --loop asyncio
         environment:
+            ASKME_SERVICE: evaluation
             # NeMo Evaluator endpoint (set to running NeMo instance or leave default)
             NEMO_EVALUATOR_URL: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
             NEMO_EVALUATOR_API_KEY: "${NEMO_EVALUATOR_API_KEY:-}"
@@ -437,6 +495,8 @@ services:
         environment:
             VITE_NAME: ${VITE_NAME:-AskMe}
             VITE_LOCALE: ${VITE_LOCALE:-en}
+            CHAT_SERVICE_NAME: chat-service
+            RAG_SERVICE_NAME: rag-service
         command: >
             sh -c '
             export ENV_FLAG="docker";

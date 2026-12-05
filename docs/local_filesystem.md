@@ -1,93 +1,92 @@
-# Local filesystem access (Pydantic AI Harness)
+# Local filesystem access
 
-AskMe uses the Pydantic AI Harness `FileSystem` capability for local-file tools.
-The Harness capability runs in a small isolated Python service so it does not
-change the main server's model or document-processing dependencies. A local
-companion on the user's computer provides the filesystem workspace; the backend
-does not try to resolve Windows paths inside its Linux container. The isolated
-service receives only the companion URL and token, not the model-provider keys.
+The **chat-service** uses Pydantic AI Harness `FileSystem` as its only filesystem
+toolset—no `Coder`, shell, or separate Harness service. When the backend is
+remote, a small Docker agent runs on the user's computer, mounts one configured
+folder, and opens an authenticated outbound WebSocket to chat-service. The
+Harness `FileSystem` tools remain in chat-service; the local container provides
+the workspace operations against the mounted files.
 
-## Install and start the companion
+Each service has its own Python project and lockfile. The Harness dependency is
+in `services/chat-service/pyproject.toml`; Marker stays in the separate
+`services/md-maker` environment.
 
-Install Node.js 20 or newer on the Windows computer. Generate a random token
-from PowerShell:
+## Configure the remote backend
 
-```powershell
-node -p "require('crypto').randomBytes(32).toString('hex')"
+Generate a unique high-entropy token for each user agent. In the remote
+deployment's `config/secrets.env`, set `FILESYSTEM_AGENT_TOKENS` to a JSON
+object mapping each user's email to their token, for example:
+
+```dotenv
+FILESYSTEM_AGENT_TOKENS='{"alice@example.com":"alice-unique-token"}'
 ```
 
-Set the value as `FILESYSTEM_COMPANION_TOKEN` in
-`server/config/secrets.env`. Use the same value to start the companion:
+Set the corresponding user's token in that agent's local `.env`. The server
+binds each token to its email, so an agent cannot claim another user's identity.
+Protect these values as secrets; do not expose them to browser JavaScript.
+
+The remote chat-service must be reachable over HTTPS/WSS, with the
+`/filesystem/agent` WebSocket route forwarded to chat-service. The agent connects
+outbound, so it does not need a public inbound port.
+
+## Run the local Docker agent
+
+Copy `services/local-filesystem-agent/.env.example` to
+`services/local-filesystem-agent/.env` and configure:
+
+- `FILESYSTEM_AGENT_BACKEND_URL`: the base WSS origin of the remote chat service
+  (the agent appends `/filesystem/agent`).
+- `FILESYSTEM_AGENT_ID`: the user's account email, matching the account used in
+  AskMe.
+- `FILESYSTEM_AGENT_TOKEN`: this user's unique secret, mapped to their
+  `FILESYSTEM_AGENT_ID` in the remote backend's `FILESYSTEM_AGENT_TOKENS` JSON.
+- `FILESYSTEM_HOST_ROOT`: one dedicated host folder to mount, such as
+  `C:/Users/alice/Documents`.
+- `FILESYSTEM_HOST_PREFIX`: the same host path, used to map saved absolute host
+  paths into the container's `/workspace-data` mount.
+- `FILESYSTEM_ALLOWED_ORIGINS`: the frontend origin allowed to check local-agent
+  health.
+
+Start it from the repository root:
 
 ```powershell
-cd local-filesystem-agent
-npm install
-.\start.ps1
+docker compose -f docker/docker-compose.local-filesystem-agent.yml `
+  --env-file services/local-filesystem-agent/.env up --build
 ```
 
-After changing the token or companion URL, restart the backend services. Keep
-the companion running while using local files. It listens on port `8765` and
-binds to the host so Docker can reach it through `host.docker.internal`. For a
-deployed frontend, add its exact origin to `FILESYSTEM_ALLOWED_ORIGINS`. Do not
-expose the companion port to the public internet.
+The container mounts only `FILESYSTEM_HOST_ROOT`, exposes its health endpoint on
+`127.0.0.1:8765`, runs with a read-only container filesystem, and connects
+outbound to the backend. Choose the narrowest root that includes the folders
+the user wants to grant. User grants must be files or folders beneath that root;
+folders include descendants, while file grants include only that exact file.
 
-Docker Compose starts the isolated `filesystem-harness` service and configures
-the companion URL as `http://host.docker.internal:8765`. For services running
-directly on the same computer, set `FILESYSTEM_COMPANION_URL` to
-`http://127.0.0.1:8765` and `FILESYSTEM_HARNESS_URL` to the running Harness
-service (usually `http://127.0.0.1:8766`). The Harness service is internal to
-the Compose network and its port is not published to the host.
+## Grant files in Settings
 
-To run the Harness service directly during development, open a second terminal:
+Open **Settings → Allowed Local Folders & Files**, enter an absolute path under
+the mounted root, and save it. The local agent checks that each grant exists and
+resolves within the mount before the chat service exposes filesystem tools. The
+agent's health/connection status appears in Settings. The browser no longer
+opens a native file picker; enter the path from the configured mounted root.
 
-```powershell
-cd filesystem-harness
-uv sync
-$env:FILESYSTEM_COMPANION_URL = "http://127.0.0.1:8765"
-$env:FILESYSTEM_COMPANION_TOKEN = "<the same token used by the backend and companion>"
-uv run uvicorn main:app --host 127.0.0.1 --port 8766
-```
+In the model's workspace, grants appear under virtual paths such as `grant-0/`
+or `grant-1/report.txt`, not as host paths. Revoking a grant means removing it
+from Settings and saving.
 
-## Choose paths in Settings
+## Tools and approval policy
 
-Open **Settings → Allowed Local Folders & Files**, then use **Choose folder…**
-or **Choose file…** to open the native Windows picker. The selected absolute
-Windows path is shown in the list. You may also enter an existing path manually.
-Click **Save** to validate and persist the list. The companion performs the
-existence/canonical-path check on Windows. Remove a row and save to revoke its
-grant. Filesystem roots are rejected.
-
-At runtime, the Harness service exposes each saved grant under a virtual path
-such as `grant-0/` or `grant-1/report.txt`. These virtual paths keep host-specific
-paths out of the workspace API; the specialist is shown the mapping so it can
-use the right workspace path. Folder grants include descendants. A file grant
-exposes only that file, not its siblings or parent contents.
-
-## Agent tools and approval policy
-
-The filesystem specialist uses the Harness `FileSystem` toolset to list and
-inspect directories, search and read files, and make requested changes. Its
-tools include `read_file`, `write_file`, `edit_file`, `list_directory`,
-`search_files`, `find_files`, `create_directory`, and `file_info`. No shell or
-general-purpose command tool is provided.
-
-Reads and searches run without an approval prompt. `write_file`, `edit_file`,
-and `create_directory` require explicit chat approval; the operation is sent to
-the Harness service and companion only after the existing HITL gate accepts the
-matching approval. The companion independently validates every workspace path,
-including symlink targets, against the saved grants. Denying leaves the local
-filesystem unchanged. The Harness toolset also protects `.git`, `.env`, key, and
-secret paths from writes by default.
+The specialist receives Harness FileSystem tools for reading, listing,
+searching, finding files, and inspecting metadata. `write_file`, `edit_file`,
+and `create_directory` require explicit chat approval before chat-service
+dispatches the operation to the local agent. The local agent independently
+checks the mount boundary and the saved grant on every operation. The Harness
+toolset protects `.git`, `.env`, key, and secret paths from writes by default.
 
 ## Troubleshooting
 
-- **Path picker unavailable:** confirm the companion is running, the token
-  matches in the backend and companion, and the website origin is listed in
-  `FILESYSTEM_ALLOWED_ORIGINS`.
-- **Filesystem specialist unavailable:** confirm the `filesystem-harness`
-  service is running and the backend has `FILESYSTEM_HARNESS_URL` configured.
-- **Cannot reach Windows files:** in Docker Desktop, confirm the backend and
-  Harness service can reach the Windows host on port `8765`; use
-  `http://host.docker.internal:8765` as the companion URL.
-- **Grant no longer works:** save the allowed path again. The companion checks
-  that it still exists and canonicalizes it on the Windows computer.
+- **Agent not connected:** check `FILESYSTEM_AGENT_BACKEND_URL`, the shared
+  token mapping, the user email in `FILESYSTEM_AGENT_ID`, and the remote WebSocket
+  ingress rule for `/filesystem/agent`.
+- **Grant rejected:** confirm it exists beneath `FILESYSTEM_HOST_PREFIX` and
+  that the corresponding host folder is mounted at `/workspace-data`.
+- **No local health status:** check that the local Compose agent is running and
+  that the frontend origin appears in `FILESYSTEM_ALLOWED_ORIGINS`.

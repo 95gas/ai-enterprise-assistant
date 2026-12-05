@@ -48,6 +48,8 @@ spec:
               protocol: TCP
           {{- end }}
           env:
+            - name: ASKME_SERVICE
+              value: {{ $service.configName | default $name | quote }}
             {{- if and (eq $name "gateway") $root.Values.backend.existingSecret }}
             - name: FLASK_SECRET_KEY
               valueFrom:

@@ -1,0 +1,46 @@
+# Model defaults consumed by more than one service. Service-specific prompts and
+# limits live beside their owning service.
+llm_doc:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 1500
+  context_window: 200000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+
+llm_vision:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 10000
+  context_window: 200000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+  user_prompt: |
+    Describe the user-provided image, including visible text, objects, layout, and
+    any relevant chart or diagram details.
+
+llm_synthesis:
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 10000
+  reasoning_enabled: true
+  reasoning_effort: "low"
+  user_prompt: |
+    User request:
+    {query}
+
+    Specialist findings:
+    {specialist_findings}
+
+    Available citations:
+    {citations}
+
+embedder:
+  model_name: "qwen/qwen3-embedding-8b"
+  provider: "openrouter"
+  embedding_dimensions: 4096
+
+RERANKER_MIN_SCORE_RATIO: 0.5

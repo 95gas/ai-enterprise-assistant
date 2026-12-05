@@ -20,11 +20,11 @@ flowchart TD
 
 ---
 
-## 1. Identity & Authentication (`server/src/features/authentication/`)
+## 1. Identity & Authentication (`services/auth-service/src/`)
 
 - **Local Database Authentication**:
   - The Flask gateway authenticates users with `AuthService` and stores the authenticated identity in a signed Flask session cookie.
-  - Password verification and user lookup are implemented by `server/src/features/authentication/`.
+  - Password verification and user lookup are implemented by `services/auth-service/src/`.
   - The standalone Authentication FastAPI service can also verify PostgreSQL users and issue bearer JWTs.
 - **JWT Session Management (`jwt_manager.py`)**:
   - The standalone service issues signed bearer tokens containing the user identity and configured claims.
@@ -32,7 +32,7 @@ flowchart TD
 
 ---
 
-## 2. Automated PII Redaction (`server/src/shared/privacy/pii_redactor.py`)
+## 2. Automated PII Redaction (`packages/common/src/shared/privacy/pii_redactor.py`)
 
 `pii_redactor.py` masks PII in document chunk text before embedding and indexing, in retrieved document-source excerpts (including previously saved conversations), and in application logs before they are written or displayed. Table source text is masked before table-description generation. Chunk metadata such as filenames and source-location indexes is preserved.
 
@@ -40,13 +40,14 @@ flowchart TD
 - **Redaction Strategy**: Replaces detected sensitive spans with the configured replacement text (by default, `[PII REDACTED]`).
 - **Chat content**: Chat questions, conversation history, generated answers, and chat titles are not masked by this layer. Guardrails and access controls continue to apply independently.
 - **Chat attachment summaries**: Attachment metadata returned by the chat service is passed through response PII redaction before the client saves it with the user message. Chat upload bytes are request-scoped and are not retained in chat storage; knowledge-base document uploads have separate persistence rules.
-- **Verification**: Covered by unit tests in `server/tests/test_pii_redactor.py`.
+- **Verification**: PII redaction is implemented in shared code at
+  `packages/common/src/shared/privacy/pii_redactor.py`.
 
 ---
 
-## 3. Programmable AI Safety with NVIDIA NeMo Guardrails (`server/src/shared/privacy/nemo_guardrails.py`)
+## 3. Programmable AI Safety with NVIDIA NeMo Guardrails (`packages/common/src/shared/privacy/nemo_guardrails.py`)
 
-The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config/chat.yaml` under `guardrail.llm` and `guardrail.rails`:
+The platform integrates **NVIDIA NeMo Guardrails**, configured in `services/chat-service/config/chat.yaml` under `guardrail.llm` and `guardrail.rails`:
 
 - **Input Rails**:
   - **Jailbreak & Prompt Injection Detection**: Blocks adversarial attempts to override system prompts or extract internal instructions.
@@ -55,18 +56,22 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
 - **Output Rails**:
   - **Toxicity & Compliance Filtering**: Prevents generation of harmful, biased, or non-compliant content.
   - **Grounding & Factuality Verification**: The chat agent is instructed to ground citations in retrieved RAG context and distinguish sourced claims from internal knowledge.
-- **Verification**: Covered by `server/tests/test_nemo_guardrails.py`.
+- The chat service owns the NeMo configuration and applies the checks during
+  request processing.
 
 ---
 
-## 4. OPA RBAC & Document-Level Corpus Isolation (`server/src/features/authentication/opa.py`)
+## 4. OPA RBAC & Document-Level Corpus Isolation (`services/auth-service/src/opa.py`)
 
+- **Provisioning guide**: For practical user creation, group assignments, upload
+  flags, and the behavior of `config/users.yaml`, see
+  [Permissions and groups](permissions_and_groups.md).
 - **Open Policy Agent (OPA) Enforcement (`opa.py`)**:
   - The Rego policy defines chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), tool (`tool:web_search`, `tool:doc_search`), document (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL (`hitl:approve`, `hitl:reject`) rules. Tool access, document uploads/individual reads/deletes, and HITL decisions call OPA; chat CRUD remains isolated by per-user database queries.
   - Search-tool entitlements come from policy groups (`web-search-enabled`, `document-search-enabled`, or `demo-full-access`); chat requests cannot grant themselves tool access. Document-level visibility filtering remains an additional resource-level check.
   - Docker Compose and Helm run OPA with the Rego policy; backend decisions go to `OPA_URL`. There is no local policy fallback or authorization bypass: a missing OPA URL, server error, or malformed response is denied.
   - Exposes `POST /authorize` on the Authentication Service. Knowledge-service uploads, individual document reads, and deletes call the corresponding Rego actions through the knowledge API authorization helper. Document listing and retrieval also retain group-based database filters; see `opa_implementation_gap.md` for the remaining enforcement boundary.
-- **Metadata-Driven Access Control (`server/src/features/rag/knowledge/retrieval/filters.py`)**:
+- **Metadata-Driven Access Control (`services/retriever-service/src/retrieval/filters.py`)**:
   - Every ingested document chunk in the Neo4j-backed vector index carries visibility metadata.
   - At query time, the retriever applies mandatory access predicates to vector and full-text searches, preventing retrieval of unauthorized chunks.
 - **Scoped document retrieval**:
@@ -76,8 +81,8 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
 
 ## 5. Secrets & Credential Governance
 
-- **No Hardcoded Secrets**: API keys, database passwords, S3 secret keys, Neo4j credentials, and JWT signing secrets are loaded from the shared, git-ignored `server/config/secrets.env` or container environment variables.
-- **Service Account Credentials**: External cloud credentials (such as `server/config/google_credentials.json`) are isolated in `server/config/` and excluded from container build contexts via `.dockerignore`.
+- **No Hardcoded Secrets**: API keys, database passwords, S3 secret keys, Neo4j credentials, and JWT signing secrets are loaded from the shared, git-ignored `config/secrets.env` or container environment variables.
+- **Service Account Credentials**: External cloud credentials (such as `config/google_credentials.json`) are isolated in `config/` and excluded from container build contexts via `.dockerignore`.
 - **Google Workspace OAuth grants**: The optional Workspace integration is deployment-disabled by default, then requires per-user opt-in and Google consent. OAuth uses a one-use state plus PKCE; token JSON is Fernet-encrypted in `google_workspace_accounts` with a deployment-only key. Per-tool MCP calls use a temporary one-user credential directory and remove it after the call. Never log tokens or commit the encryption key. See [Google Workspace Integration](google_workspace_integration.md) for setup and rotation requirements.
 - **Workspace HITL**: Gmail body/attachment reads and Workspace mutations are approved inline. Approvals are bound to the user, chat, exact tool, and argument hash; unrecognized operation names are gated by default, and the backend verifies ownership before accepting an approve/reject decision.
 - **In-App Privacy Documentation**: English and Italian GDPR/data-privacy notices are bundled directly in the client (`client/src/docs/privacy.en.md`, `privacy.it.md`) and accessible via `/privacy` (`PrivacyPage.tsx`).
