@@ -1,6 +1,6 @@
 """Run the golden tool-selection dataset against the live IntentPlanner.
 
-Usage (in the compatibility gateway/chat environment):
+Usage (in the chat-service environment):
     uv run python scripts/evaluate_tool_selection.py \
         --output data/eval_results/tool_selection_latest.json
 """

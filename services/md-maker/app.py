@@ -3,18 +3,16 @@ import docx
 from pptx import Presentation
 import fitz  # PyMuPDF
 import pytesseract
-import uuid
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
 from pathvalidate import sanitize_filepath
 from pdf2image import convert_from_path
-from fastapi import Request, BackgroundTasks, HTTPException
-
+from fastapi import Request
 from src.shared.logging.logger import DebugLogger
 from src.shared.microservices.base import Microservice
-from src.shared.microservices.schemas import TaskSubmission, TaskStatusResponse
+from src.shared.microservices.schemas import TaskSubmission
 from src.shared.schema.documents import (
     DocumentToDelete,
     DocumentToIngest,
@@ -26,6 +24,7 @@ from src.shared.realtime import emit_document_progress
 from src.shared.document_cancellation import is_document_cancellation_requested
 from src.shared.models.manager import ModelManager
 from src.shared.connectors.postgres.base import PostgresManager
+from src.shared.connectors.s3.manager import S3DBManager
 from src.features.md_maker.core.partitioner import FilePartitioner
 from src.features.md_maker.core.utils.language_detector import PdfLanguageDetector
 from src.shared.document_processing.parser.table import TableHelper
@@ -33,7 +32,6 @@ from src.shared.document_processing.services.llm_service import LLMService
 from src.shared.errors import FileProcessingError
 from src.features.md_maker.schemas.schemas import InputData, OutputData
 from src.shared.document_processing.utils.utils import convert_file_to_pdf
-from src.security.jwt_manager import jwt_manager
 from config.settings import SettingsManager
 
 settings = SettingsManager.get_instance().get_settings()
@@ -44,9 +42,9 @@ DATE_FORMAT = settings.DATE_FORMAT
 class MdMaker(Microservice[InputData, OutputData]):
     """
     Microservice for Markdown Creation.
-    Exposes two endpoints:
-    - POST /execute/fast : For quick text extraction (OCR/PDF text)
-    - POST /execute/full : For full pipeline extraction (LLM, Layout Analysis, Tables)
+    Executes fast/full extraction as Temporal activities. Only Temporal-issued
+    compatibility calls are accepted over HTTP; normal work is polled by the
+    service-bound worker.
     """
 
     def __init__(self):
@@ -60,6 +58,7 @@ class MdMaker(Microservice[InputData, OutputData]):
         self.logger.info("Initializing Text Extraction Engine...")
         self.db_manager = PostgresManager()
         self.db_manager.initialize()
+        self.s3_manager = S3DBManager()
         self.model_manager = ModelManager()
 
         # Load Models
@@ -82,6 +81,8 @@ class MdMaker(Microservice[InputData, OutputData]):
             llm_doc_service=llm_doc_service,
         )
         self.logger.success("Dependencies initialized.")
+        self._register_legacy_routes()
+        self._register_temporal_worker()
 
     def _cancelled_document(
         self, input_data: InputData, doc: DocumentToProcess
@@ -94,132 +95,159 @@ class MdMaker(Microservice[InputData, OutputData]):
             source_id=doc.knowledge_source_id,
         )
 
-    def _register_routes(self):
-        """
-        Override standard route registration to provide /execute/fast and /execute/full.
-        """
+    def _register_internal_routes(self) -> None:
+        """Keep the synchronous compatibility route restricted to Temporal."""
+        def route_for(mode: str):
+            async def execute_internal(request: Request, body: InputData) -> OutputData:
+                user, task_id = self.authenticate_temporal_activity(request)
+                return await self._execute_extraction(
+                    body, user, task_id, mode
+                )
 
-        # --- FAST Endpoint ---
-        async def execute_fast_wrapper(
-            request: Request, background_tasks: BackgroundTasks, body: InputData
-        ):
-            """Execute fast wrapper."""
-            return await self._handle_execution_dispatch(
-                request, background_tasks, body, mode="fast"
+            return execute_internal
+
+        for mode in ("fast", "full"):
+            self.app.add_api_route(
+                f"/internal/execute/{mode}",
+                route_for(mode),
+                methods=["POST"],
+                response_model=OutputData,
+                name=f"Temporal {mode} extraction",
             )
 
-        self.app.add_api_route(
-            "/execute/fast",
-            execute_fast_wrapper,
-            methods=["POST"],
-            response_model=TaskSubmission,
-            status_code=202,
-            name="Execute Fast Extraction",
+    def _register_legacy_routes(self) -> None:
+        """Keep old Temporal activity URLs as synchronous, issuer-checked adapters."""
+        self.register_legacy_task_status_route()
+
+        def route_for(mode: str):
+            async def execute_compatibility(request: Request, body: InputData):
+                async def process(input_data, user, task_id):
+                    return await self._execute_extraction(
+                        input_data, user, task_id, mode
+                    )
+
+                return await self.run_legacy_temporal_task(
+                    request, body, process, f"{mode} extraction"
+                )
+
+            return execute_compatibility
+
+        for mode in ("fast", "full"):
+            self.app.add_api_route(
+                f"/execute/{mode}",
+                route_for(mode),
+                methods=["POST"],
+                response_model=TaskSubmission,
+                status_code=202,
+                name=f"Legacy Temporal {mode} adapter",
+            )
+
+    async def _execute_extraction(
+        self, input_data: InputData, user: str, task_id: str, mode: str
+    ) -> OutputData:
+        """Restore the durable source, extract it, and persist markdown in S3."""
+        processor = (
+            self.process_request_fast if mode == "fast" else self.process_request_full
         )
+        self.logger.set_user(user)
+        self.s3_manager.config_log(user)
+        with tempfile.TemporaryDirectory(prefix="askme-temporal-extract-") as directory:
+            docs_to_process = []
+            for index, doc in enumerate(input_data.docs_to_process):
+                source_path = doc.source_filepath
+                if source_path is None or not source_path.is_file():
+                    try:
+                        content = self.s3_manager.get_original(
+                            doc.s3_bucket, doc.s3_path, doc.filename
+                        )
+                    except Exception:
+                        if not doc.og_filename or doc.og_filename == doc.filename:
+                            raise
+                        content = self.s3_manager.get_original(
+                            doc.s3_bucket, doc.s3_path, doc.og_filename
+                        )
+                    source_path = Path(directory) / f"{index}_{Path(doc.filename).name}"
+                    source_path.write_bytes(content)
+                    doc = doc.model_copy(update={"source_filepath": source_path})
+                docs_to_process.append(doc)
 
-        # --- FULL Endpoint ---
-        async def execute_full_wrapper(
-            request: Request, background_tasks: BackgroundTasks, body: InputData
-        ):
-            """Execute full wrapper."""
-            return await self._handle_execution_dispatch(
-                request, background_tasks, body, mode="full"
+            restored_input = input_data.model_copy(
+                update={"docs_to_process": docs_to_process}
             )
+            async with self.temporal_activity_heartbeat(task_id):
+                result: OutputData = await processor(restored_input, user, task_id)
 
-        self.app.add_api_route(
-            "/execute/full",
-            execute_full_wrapper,
-            methods=["POST"],
-            response_model=TaskSubmission,
-            status_code=202,
-            name="Execute Full Extraction",
+            for document in result.docs_to_ingest:
+                if document is None:
+                    continue
+                missing_pages = []
+                for page in document.markdown_pages:
+                    if page.s3_page and not page.filepath:
+                        continue
+                    if not page.filepath:
+                        raise FileNotFoundError("Extracted markdown page path is missing.")
+                    page_path = Path(page.filepath)
+                    missing_pages.append(
+                        (
+                            page,
+                            {
+                                "page_name": page_path.name,
+                                "page_content": page_path.read_text(encoding="utf-8"),
+                                "metadata": {},
+                            },
+                        )
+                    )
+                if missing_pages:
+                    uploaded_pages = self.s3_manager.upload_markdowns(
+                        filename=document.filename,
+                        markdowns=[payload for _, payload in missing_pages],
+                        s3_bucket=document.s3_bucket,
+                        s3_path=document.s3_path,
+                    )
+                    for (page, _), uploaded in zip(missing_pages, uploaded_pages):
+                        page.s3_page = uploaded["metadata"]["s3_page"]
+
+            for document in [*result.docs_to_ingest, *result.docs_to_delete]:
+                if document is None:
+                    continue
+                for page in getattr(document, "markdown_pages", []):
+                    if page.filepath:
+                        Path(page.filepath).unlink(missing_ok=True)
+                    page.filepath = None
+                document.source_filepath = None
+            return result
+
+    def _register_temporal_worker(self) -> None:
+        """Poll the extraction queue and execute work inside Temporal activities."""
+        from temporalio import activity
+
+        @activity.defn(name="extract_document_activity")
+        async def extract_document(payload: dict) -> dict:
+            mode = payload.get("mode", "full")
+            if mode not in {"fast", "full"}:
+                raise ValueError(f"Unsupported extraction mode: {mode}")
+            task_info = activity.info()
+            task_id = f"{task_info.workflow_id}:{task_info.activity_id}"
+            result = await self._execute_extraction(
+                InputData.model_validate(
+                    {
+                        "docs_to_process": payload.get("docs_to_process", []),
+                        "socket_id": payload.get("socket_id"),
+                    }
+                ),
+                payload.get("user", "system"),
+                task_id,
+                mode,
+            )
+            return result.model_dump(mode="json")
+
+        self.register_temporal_worker(
+            task_queue="ask-md-maker",
+            activities=[extract_document],
+            max_concurrent_activities=int(
+                os.getenv("MD_MAKER_MAX_CONCURRENT_ACTIVITIES", "1")
+            ),
         )
-
-        # --- STATUS Endpoint ---
-        async def status_wrapper(request: Request, task_id: str):
-            """Wrap an endpoint with service-status handling."""
-            return await self._handle_get_status(request, task_id)
-
-        self.app.add_api_route(
-            "/tasks/{task_id}",
-            status_wrapper,
-            methods=["GET"],
-            response_model=TaskStatusResponse[OutputData],
-            name="Get Task Status",
-        )
-
-    async def _handle_execution_dispatch(
-        self,
-        request: Request,
-        background_tasks: BackgroundTasks,
-        body: InputData,
-        mode: str,
-    ):
-        """
-        Custom execution handler that accepts a 'mode' (fast/full) and dispatches accordingly.
-        """
-        try:
-            user = jwt_manager.authenticate_request(request)
-            self.logger.set_user(user)
-
-            task_id = str(uuid.uuid4())
-            task_data = {
-                "task_id": task_id,
-                "status": self.STATUS_PENDING,
-                "result": None,
-                "error": None,
-                "created_at": datetime.now(timezone.utc).strftime(DATE_FORMAT),
-                "user": user,
-                "mode": mode,  # Store mode for debugging/tracking
-            }
-
-            await self._save_task(task_id=task_id, data=task_data)
-
-            # Add specific dispatch handler to background tasks
-            background_tasks.add_task(
-                self._background_handler_dispatch, task_id, body, user, mode
-            )
-            self.logger.info(f"Task {task_id} ({mode}) queued for user {user}")
-
-            return TaskSubmission(
-                task_id=task_id,
-                status=self.STATUS_PENDING,
-                message=f"Task ({mode}) submitted successfully.",
-            )
-        except HTTPException as e:
-            raise e
-        except Exception as e:
-            self.logger.error(f"Init error: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
-
-    async def _background_handler_dispatch(
-        self, task_id: str, input_data: InputData, user: str, mode: str
-    ):
-        """
-        Dispatches the background work to the correct processing method.
-        """
-        try:
-            await self._update_task_status(
-                task_id=task_id, status=self.STATUS_PROCESSING
-            )
-
-            if mode == "fast":
-                result = await self.process_request_fast(input_data, user, task_id)
-            elif mode == "full":
-                result = await self.process_request_full(input_data, user, task_id)
-            else:
-                raise ValueError(f"Unknown mode: {mode}")
-
-            await self._update_task_result(
-                task_id=task_id, result=result, status=self.STATUS_COMPLETED
-            )
-            self.logger.success(f"Task {task_id} completed.")
-
-        except Exception as e:
-            self.logger.error(f"Task {task_id} failed: {e}")
-            await self._update_task_error(
-                task_id=task_id, error_msg=str(e), status=self.STATUS_FAILED
-            )
 
     async def process_request(
         self, input_data: InputData, user: str, task_id: str
@@ -505,7 +533,7 @@ class MdMaker(Microservice[InputData, OutputData]):
         ocr_results = []
         try:
             images = convert_from_path(pdf_path, dpi=300)
-            with tempfile.TemporaryDirectory() as temp_dir:
+            with tempfile.TemporaryDirectory() as _temp_dir:
                 for i, image in enumerate(images):
                     # OCR logic using Pytesseract
                     ocr_text = pytesseract.image_to_string(image)

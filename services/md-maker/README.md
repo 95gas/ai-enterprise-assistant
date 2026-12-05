@@ -1,22 +1,16 @@
-# Markdown maker service
+# Markdown maker
 
-Document extraction service. It accepts processing tasks, extracts content from
-PDF, Office, HTML, text, and image inputs, and produces structured Markdown with
-OCR and optional model-assisted descriptions.
+Markdown extraction executes as the `extract_document_activity` Temporal
+activity on the `ask-md-maker` task queue. The service process owns both the
+processor and its Temporal poller; it no longer accepts HTTP `/execute` jobs or
+starts process-local background work. The HTTP surface is health/metrics plus
+issuer-protected synchronous adapters retained only to drain old workflow
+histories.
 
-## Layout and configuration
-
-- `app.py`: FastAPI task API, including fast and full extraction modes.
-- `src/core/`: parsers, partitioning, language detection, and document schemas.
-- `pyproject.toml`, `uv.lock`: Marker-compatible dependency set, isolated from
-  the chat service's modern Pydantic AI/OpenAI environment.
-- Shared document-model defaults are in root `config/models.yaml`.
-
-## Run
-
-```powershell
-docker compose --file docker/docker-compose.yml --env-file config/secrets.env up -d --build md-maker
-```
-
-The host port is `8005` by default. The service shares the document-staging
-volume with the ingestion worker and ingestor.
+Set `TEMPORAL_ENABLED=true`, `TEMPORAL_ADDRESS`, and `TEMPORAL_NAMESPACE` for
+the service. The orchestration worker schedules document workflows and retries
+the activity if a worker process stops. Activity execution is at-least-once;
+uploads are persisted under the destination bucket's `original/` prefix before
+workflow start, and extracted markdown pages are stored in S3 before the
+activity completes. Workers can restore both source and markdown from S3 after
+a pod restart; document writes must still remain safe to retry.

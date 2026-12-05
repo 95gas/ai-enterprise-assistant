@@ -42,13 +42,15 @@ RUN if [ "$DOWNLOAD_DOCUMENT_RESOURCES" = "true" ]; then \
 
 COPY packages/common/src/ /demo/server/src/
 COPY config/ /demo/server/config/
+COPY scripts/ /demo/server/scripts/
+COPY docker/server/DB_initialization.py /demo/server/DB_initialization.py
 COPY ${SERVICE_PROJECT}/config/ /demo/server/config/services/${SERVICE_CONFIG_NAME}/
 COPY services/chat-service/src/ /demo/server/src/features/rag/chat/
 COPY services/chat-service/app.py /demo/server/src/features/rag/chat/app.py
 COPY services/chat-service/src/shared/ /demo/server/src/shared/
 COPY services/chat-service/src/tools/ /demo/server/src/tools/
 COPY services/auth-service/src/ /demo/server/src/features/authentication/
-COPY services/retriever-service/src/ /demo/server/src/features/rag/knowledge/
+COPY services/knowledge-service/src/ /demo/server/src/features/rag/knowledge/
 COPY services/temporal-worker/src/ /demo/server/src/features/temporal/
 COPY services/evaluation/evaluation/ /demo/server/src/features/evaluation/
 COPY ${SERVICE_SOURCE}/ /demo/server/src/${SERVICE_TARGET}/

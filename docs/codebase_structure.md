@@ -14,11 +14,11 @@ ai-enterprise-assistant/
 │   ├── auth-service/                Authentication and authorization API
 │   ├── chat-service/                Chat API, agents, tools, and Harness FileSystem
 │   ├── evaluation/                  Ragas/NeMo evaluation API and service config
-│   ├── gateway-service/              Transitional Flask/Socket.IO compatibility gateway
+│   ├── knowledge-service/             Knowledge retrieval and document APIs
 │   ├── local-filesystem-agent/       Per-user Docker workspace agent
 │   ├── md-ingestor/                  Chunking, embeddings, indexing, deletion
 │   ├── md-maker/                     Document parsing and Markdown conversion
-│   ├── retriever-service/             Knowledge retrieval and document APIs
+│   ├── realtime-service/               Authenticated Socket.IO endpoint
 │   └── temporal-worker/               Workflow and activity worker
 ├── packages/common/                  Shared domain and infrastructure source
 ├── docker/                           Compose, Dockerfiles, and observability
@@ -38,9 +38,9 @@ while Markdown Maker retains its Marker-compatible environment.
 copies the common source, and assembles that service's source under the
 compatibility import layout used by its app entry point. `packages/common/src`
 is copied into each image built with this shared builder; it is source code, not
-a separate container or shared runtime environment. The gateway has its own
-builder at `docker/services/Dockerfile` because it assembles multiple services
-for legacy Flask routes.
+a separate container or shared runtime environment. `docker/services/Dockerfile`
+assembles the combined backend image used by Helm from `docker/backend-runtime`'s
+dependency lock and the service-owned source trees.
 
 ## Configuration ownership
 
@@ -51,27 +51,26 @@ for legacy Flask routes.
 - Service-only settings live beside their owner: Chat in
   `services/chat-service/config/`, chunking in
   `services/md-ingestor/config/`, retrieval in
-  `services/retriever-service/config/`, and evaluation settings/datasets in
+  `services/knowledge-service/config/`, and evaluation settings/datasets in
   `services/evaluation/config/`.
-- `ASKME_SERVICE` selects the service overlay. The gateway uses a compatibility
-  combination of chat, ingestor, and retriever overlays.
+- `ASKME_SERVICE` selects the service overlay. Each deployed API service has its
+  own configuration.
 
 See [`config/README.md`](../config/README.md) for details.
 
-## Gateway migration
+## API and realtime ownership
 
-`services/gateway-service/` owns the Flask app, WSGI entry point, routes,
-`pyproject.toml`, and `uv.lock`. Docker Compose keeps the runtime service key
-`server` and port `8080` for compatibility; new service work belongs in the
-independent FastAPI services. The gateway source is assembled into the
-compatibility package paths expected by its current imports.
+The frontend routes chat APIs to `chat-service`, document and retrieval APIs to
+`knowledge-service`, and browser Socket.IO connections to `realtime-service`.
+There is no API gateway service; the frontend routes directly to the chat,
+knowledge, and realtime services.
 
 ## Main flows
 
 ### Chat and local files
 
 ```text
-React client -> chat-service -> auth-service / retriever-service
+React client -> chat-service -> auth-service / PostgreSQL / Neo4j retrieval
                            -> chat specialists and Pydantic AI Harness FileSystem
 local Docker agent --authenticated outbound WebSocket--> chat-service
 ```
@@ -83,8 +82,9 @@ agent.
 ### Document ingestion
 
 ```text
-React client -> retriever-service -> Temporal workflow
-                                  -> md-maker -> md-ingestor -> Neo4j / S3
+React client -> knowledge-service -> Temporal workflow
+                                   -> md-maker -> md-ingestor -> Neo4j / S3
+Chat and ingestion workers --Redis Socket.IO queue--> realtime-service -> browser
 ```
 
 ### Authentication and policy

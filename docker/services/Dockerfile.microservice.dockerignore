@@ -20,6 +20,11 @@ config/secret_key.txt
 !packages/common/src/
 !packages/common/src/**
 !packages/common/pyproject.toml
+!scripts/
+!scripts/**
+!docker/
+!docker/server/
+!docker/server/DB_initialization.py
 **/__pycache__/**
 **/.venv/
 **/__pycache__/

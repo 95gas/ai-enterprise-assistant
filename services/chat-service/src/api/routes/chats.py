@@ -1,11 +1,15 @@
+import asyncio
+import hashlib
 import json
 import re
+import uuid
 from collections.abc import AsyncGenerator
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from redis.asyncio import Redis
 
 from src.clients.auth import require_user
 from src.clients.opa import default_opa_enforcer
@@ -23,6 +27,7 @@ from src.features.rag.chat.api.schemas import (
 )
 from src.features.rag.chat.core.service import ChatService
 from src.features.rag.chat.schemas.schemas import AgentProgress
+from src.shared.realtime import _redis_url, emit_socket_event
 from src.features.rag.chat.shared.hitl import HITLApprovalRequired, HITLRejectedError
 from src.shared.connectors.postgres.chat import ChatRepo
 from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
@@ -32,6 +37,43 @@ from src.shared.models.manager import ModelManager
 from src.shared.privacy.nemo_guardrails import GuardrailViolation
 
 router = APIRouter()
+_chat_cancel_store = Redis.from_url(_redis_url(), decode_responses=True)
+
+
+def _chat_cancel_keys(user_email: str, chat_id: str, turn_id: str) -> tuple[str, str]:
+    """Build non-identifying Redis keys for an active turn and its cancel flag."""
+    owner_chat = hashlib.sha256(f"{user_email}:{chat_id}".encode()).hexdigest()
+    return f"chat-active:{owner_chat}", f"chat-cancel:{turn_id}"
+
+
+class ChatTurnCancelled(Exception):
+    """Raised when the caller cancels an active chat turn."""
+
+
+async def _next_chat_item(iterator, cancel_key: str):
+    """Wait for the next generator item while observing cross-replica cancel state."""
+    pending = asyncio.create_task(iterator.__anext__())
+    try:
+        while not pending.done():
+            if await _chat_cancel_store.exists(cancel_key):
+                pending.cancel()
+                try:
+                    await pending
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    pass
+                raise ChatTurnCancelled()
+            await asyncio.wait({pending}, timeout=0.1)
+        return pending.result()
+    except BaseException:
+        if not pending.done():
+            pending.cancel()
+            try:
+                await pending
+            except asyncio.CancelledError:
+                pass
+        raise
 
 
 @router.get("/general/v0/user_token")
@@ -273,15 +315,35 @@ async def invoke_chat(
     nemo_guardrails=Depends(get_nemo_guardrails),
 ):
     """Invoke the LLM agent pipeline and return the final response."""
+    turn_id = uuid.uuid4().hex
+    active_key, cancel_key = _chat_cancel_keys(user.email, chat_id, turn_id)
+    if not await _chat_cancel_store.set(active_key, turn_id, ex=3600, nx=True):
+        raise HTTPException(status_code=409, detail="A chat turn is already active.")
+
     try:
         response_generator = await _build_chat_generator(
             chat_id, body, user, main_agent, pii_redactor, nemo_guardrails
         )
         final_response = None
         action_frames = []
+        iterator = response_generator.__aiter__()
 
-        async for response in response_generator:
+        while True:
+            try:
+                response = await _next_chat_item(iterator, cancel_key)
+            except StopAsyncIteration:
+                break
             if isinstance(response, str):
+                try:
+                    moderated = await nemo_guardrails.check_output(
+                        body.user_question, response
+                    )
+                except GuardrailViolation:
+                    continue
+                if moderated.strip():
+                    emit_socket_event(
+                        f"chat-{chat_id}", moderated, body.socket_id
+                    )
                 continue
             final_resp, _ = response
             if isinstance(final_resp, AgentProgress):
@@ -297,6 +359,11 @@ async def invoke_chat(
                     "duration_ms": final_resp.duration_ms,
                 }
                 action_frames.append(frame)
+                emit_socket_event(
+                    f"chat-{chat_id}",
+                    {"type": "agent-action", **frame},
+                    body.socket_id,
+                )
                 continue
 
             if hasattr(final_resp, "model_dump"):
@@ -306,6 +373,12 @@ async def invoke_chat(
                 metadata["actions"] = action_frames
                 final_resp["metadata"] = metadata
             final_response = final_resp
+            if isinstance(final_resp, dict) and isinstance(
+                final_resp.get("answer"), str
+            ):
+                emit_socket_event(
+                    f"chat-{chat_id}", final_resp["answer"], body.socket_id
+                )
 
         if final_response is None:
             raise HTTPException(
@@ -314,6 +387,8 @@ async def invoke_chat(
 
         return final_response
 
+    except ChatTurnCancelled:
+        raise HTTPException(status_code=409, detail="Chat turn cancelled.")
     except GuardrailViolation:
         raise HTTPException(status_code=403, detail="Blocked by content safety policy.")
     except HITLApprovalRequired as e:
@@ -343,6 +418,42 @@ async def invoke_chat(
     except Exception as e:
         logger.error(f"Chat invocation error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        await _chat_cancel_store.eval(
+            """
+            if redis.call('GET', KEYS[1]) == ARGV[1] then
+                redis.call('DEL', KEYS[1])
+            end
+            redis.call('DEL', KEYS[2])
+            return 1
+            """,
+            2,
+            active_key,
+            cancel_key,
+            turn_id,
+        )
+
+
+@router.post("/general/v0/chats/{chat_id}/cancel", status_code=202)
+async def cancel_chat_turn(
+    chat_id: str,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+):
+    """Request cancellation of the caller's active chat turn."""
+    chat_repo = ChatRepo(db_manager=main_agent.get_postgres_connection())
+    try:
+        chat_repo.get(user_email=user.email, chat_id=chat_id)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Chat not found.") from exc
+
+    active_key, _ = _chat_cancel_keys(user.email, chat_id, "")
+    turn_id = await _chat_cancel_store.get(active_key)
+    if not turn_id:
+        raise HTTPException(status_code=409, detail="No active chat turn was found.")
+    _, cancel_key = _chat_cancel_keys(user.email, chat_id, turn_id)
+    await _chat_cancel_store.set(cancel_key, "1", ex=3600)
+    return {"status": "cancellation_requested"}
 
 
 @router.post("/general/v0/chats/{chat_id}/invoke/stream")

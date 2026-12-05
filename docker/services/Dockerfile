@@ -1,9 +1,9 @@
 FROM python:3.11-slim
 
-RUN python -m pip install --no-cache-dir uv==0.11.10
+RUN python -m pip install --no-cache-dir uv==0.13.10
 
 WORKDIR /demo/server
-COPY services/gateway-service/pyproject.toml services/gateway-service/uv.lock ./
+COPY docker/backend-runtime/pyproject.toml docker/backend-runtime/uv.lock ./
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
@@ -30,12 +30,11 @@ RUN uv sync --locked --no-dev \
     && python -m spacy download en_core_web_sm \
     && python -c "from unstructured.nlp.tokenize import download_nltk_packages; download_nltk_packages()"
 
-COPY services/gateway-service/ /demo/server/
 COPY packages/common/src/ /demo/server/src/
 COPY config/ /demo/server/config/
 COPY services/chat-service/config/ /demo/server/config/services/chat-service/
 COPY services/md-ingestor/config/ /demo/server/config/services/md-ingestor/
-COPY services/retriever-service/config/ /demo/server/config/services/retriever-service/
+COPY services/knowledge-service/config/ /demo/server/config/services/knowledge-service/
 COPY services/evaluation/config/ /demo/server/config/services/evaluation/
 COPY scripts/ /demo/server/scripts/
 COPY services/chat-service/src/shared/ /demo/server/src/shared/
@@ -45,7 +44,8 @@ COPY services/chat-service/src/ /demo/server/src/features/rag/chat/
 COPY services/chat-service/app.py /demo/server/src/features/rag/chat/app.py
 COPY services/auth-service/src/ /demo/server/src/features/authentication/
 COPY services/auth-service/app.py /demo/server/src/features/authentication/app.py
-COPY services/retriever-service/src/ /demo/server/src/features/rag/knowledge/
+COPY services/knowledge-service/src/ /demo/server/src/features/rag/knowledge/
+COPY services/realtime-service/app.py /demo/server/src/features/realtime/app.py
 COPY services/md-maker/src/ /demo/server/src/features/md_maker/
 COPY services/md-maker/app.py /demo/server/src/features/md_maker/app.py
 COPY services/md-ingestor/src/ /demo/server/src/features/md_ingestor/

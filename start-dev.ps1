@@ -1,9 +1,9 @@
 param(
     [string[]]$Services = @(
-        "server",
         "chat-service",
         "auth-service",
-        "rag-service",
+        "knowledge-service",
+        "realtime-service",
         "md-maker",
         "md-ingestor",
         "temporal-worker",
@@ -11,11 +11,10 @@ param(
         "client"
     ),
     [ValidateSet(
-        "server",
-        "gateway-service",
         "chat-service",
         "auth-service",
-        "rag-service",
+        "knowledge-service",
+        "realtime-service",
         "md-maker",
         "md-ingestor",
         "temporal-worker",
@@ -44,14 +43,12 @@ if ($PSBoundParameters.ContainsKey("Service")) {
     $Services = @($Service)
 }
 
-$composeServices = foreach ($item in $Services) {
-    if ($item -eq "gateway-service") { "server" } else { $item }
-}
+$composeServices = $Services
 $validComposeServices = @(
-    "server",
     "chat-service",
     "auth-service",
-    "rag-service",
+    "knowledge-service",
+    "realtime-service",
     "md-maker",
     "md-ingestor",
     "temporal-worker",

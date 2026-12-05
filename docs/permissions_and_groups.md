@@ -40,14 +40,15 @@ requested action and (for documents or approvals) resource metadata.
 | Upload to common collection (`document:upload_common`) | `permissions.upload_common` is `true` |
 | Upload to private collection (`document:upload_private`) | `permissions.upload_private` is `true` |
 | Read/delete an individual document | User is in one of the document's `visibility_groups`, or is its uploader |
-| HITL approve/reject | Group `admin`, `hitl_approvers`, or `approvers`; the current policy also allows the matching requester identity |
-| Any action | Group `admin` |
+| HITL approve/reject | Group `admin`, `hitl_approvers`, or `approvers`, and the approver must differ from the requester |
+| Defined policy actions | Group `admin`; unknown action names are denied |
 
 Group names are exact strings. The `demo-full-access` group is a shortcut for
 **both search tools only**; it does not grant document uploads or the
-administrator override. Conversely, `admin` grants all actions defined by the
-policy, including future actions added under its blanket rule. Review policy
-changes carefully before assigning that group.
+administrator override. `admin` grants all currently enumerated actions except
+self-approval; unknown actions remain denied. Admin authorization decisions are
+written to the structured audit logger. Review policy changes carefully before
+assigning that group.
 
 The policy contains chat CRUD actions, but those routes currently enforce
 per-user database scoping rather than making a separate OPA call for every chat
@@ -65,7 +66,7 @@ PostgreSQL-backed account:
 
 ```powershell
 docker compose --file docker/docker-compose.yml `
-  --env-file config/secrets.env exec server `
+  --env-file config/secrets.env exec auth-service `
   python -m scripts.create_user `
     --email analyst@example.com `
     --name "Analyst" `
@@ -92,7 +93,7 @@ For example, give a user both search tools and common-collection upload access:
 
 ```powershell
 docker compose --file docker/docker-compose.yml `
-  --env-file config/secrets.env exec server `
+  --env-file config/secrets.env exec auth-service `
   python -m scripts.create_user `
     --email researcher@example.com `
     --name "Researcher" `
@@ -101,10 +102,10 @@ docker compose --file docker/docker-compose.yml `
 ```
 
 To grant approval capabilities without making someone an administrator, use
-`hitl_approvers` (or the policy's `approvers` alias) rather than `admin`. The
-current policy also permits a matching requester identity to approve/reject its
-own request; deployments that require independent approval should review and
-change that policy condition.
+`hitl_approvers` (or the policy's `approvers` alias) rather than `admin`.
+Requesters cannot approve or reject their own requests. Reviewers can list
+pending requests across users, and decisions are one-time atomic transitions
+with structured audit records.
 
 ### Provisioning behavior
 

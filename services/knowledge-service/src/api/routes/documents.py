@@ -48,6 +48,7 @@ async def get_document_pages(
             user,
             "document:read",
             resource={
+                "document_id": f"{s3_bucket}/{s3_path}/{filename}",
                 "visibility_groups": document.get("visibility_groups") or [],
                 "uploaded_by": document.get("uploaded_by") or "",
             },
@@ -109,6 +110,7 @@ async def delete_document(
             user,
             "document:delete",
             resource={
+                "document_id": f"{s3_bucket}/{s3_path}/{filename}",
                 "visibility_groups": document.get("visibility_groups") or [],
                 "uploaded_by": document.get("uploaded_by") or "",
             },

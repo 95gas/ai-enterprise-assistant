@@ -39,15 +39,15 @@ Each deployable Python application also has a README under `services/`.
 ```text
 client/                         React/TypeScript web client
 config/                         Shared settings, models, secrets template, and OPA policy
-services/                       Gateway, APIs, workers, evaluation, local agent
+services/                       APIs, realtime delivery, workers, evaluation, local agent
   auth-service/
   chat-service/
   evaluation/
-  gateway-service/
+  realtime-service/
   local-filesystem-agent/
   md-ingestor/
   md-maker/
-  retriever-service/
+  knowledge-service/
   temporal-worker/
 packages/common/                Shared domain and infrastructure source
 docker/                         Compose and image definitions

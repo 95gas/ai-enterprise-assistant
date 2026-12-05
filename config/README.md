@@ -4,8 +4,7 @@ This directory contains defaults and assets shared by more than one service.
 The common `config.settings.SettingsManager` loads `system.yaml`, `models.yaml`,
 and `users.yaml`, then overlays the selected service's YAML from
 `services/<service>/config/`. Set `ASKME_SERVICE` in the process environment to
-select that overlay. The legacy gateway uses overlays from chat, ingestion, and
-retrieval to preserve its compatibility routes.
+select that overlay. Each deployed API or worker uses its own service overlay.
 
 ## Shared files
 
@@ -23,7 +22,7 @@ Service-owned settings live alongside their service:
 
 - `services/chat-service/config/chat.yaml`
 - `services/md-ingestor/config/ingestion.yaml`
-- `services/retriever-service/config/retrieval.yaml`
+- `services/knowledge-service/config/retrieval.yaml`
 - `services/evaluation/config/evaluation.yaml` and `datasets/`
 
 Keep YAML free of credentials. Docker and production deployments should inject

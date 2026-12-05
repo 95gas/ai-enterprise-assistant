@@ -9,6 +9,7 @@ from src.shared.utils.validator import FileManager
 
 settings = SettingsManager.get_instance().get_settings()
 DATE_FORMAT = settings.DATE_FORMAT
+MAX_PRIVATE_DOCS_PER_USER = settings.MAX_PRIVATE_DOCS_PER_USER
 FAST_SUPPORTED_MIMES = {
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -19,7 +20,7 @@ FAST_SUPPORTED_MIMES = {
     "application/vnd.ms-excel",
 }
 
-logger = DebugLogger(user="system", class_name="rag-service", main_feature="SYSTEM")
+logger = DebugLogger(user="system", class_name="knowledge-service", main_feature="SYSTEM")
 file_manager = FileManager()
 
 

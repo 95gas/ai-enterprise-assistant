@@ -1,16 +1,17 @@
-from fastapi import Request, HTTPException, BackgroundTasks
+from fastapi import HTTPException, Request
 from datetime import datetime, timezone
-import uuid, os
+import os
+import tempfile
+from pathlib import Path
 
 from src.features.md_ingestor.core.ingestor import DocIngestor
 from src.features.md_ingestor.schemas.schemas import InputData, OutputData
 from src.shared.schema.documents import DocumentToProcess, DocumentToDelete
 from src.shared.connectors.neo4j.manager import Neo4jDBManager
 from src.shared.connectors.postgres.base import PostgresManager
-from src.shared.microservices.schemas import TaskSubmission
 from src.shared.connectors.s3.manager import S3DBManager
-from src.security.jwt_manager import jwt_manager
 from src.shared.microservices.base import Microservice
+from src.shared.microservices.schemas import TaskSubmission
 from src.shared.models.manager import ModelManager
 from src.shared.logging.logger import DebugLogger
 from src.features.rag.knowledge.retrieval.vector_retrieval import (
@@ -68,95 +69,163 @@ class MdIngestor(Microservice[InputData, OutputData]):
             )
 
             self.logger.info("Initializing custom routes...")
-            self._register_custom_routes()
+            self._register_legacy_routes()
+            self._register_temporal_workers()
 
             self.logger.success(f"{self.__class__.__name__} initiated.")
-        except Exception as e:
+        except Exception:
             self.logger.error("Error initializing DocIngestor.", exc_info=True)
             raise
 
-    def _register_custom_routes(self):
-        """
-        Wraps the core deletion logic to use BackgroundTasks and Redis tracking,
-        matching the base Microservice architecture.
-        """
+    def _register_temporal_workers(self) -> None:
+        """Register ingestion and deletion activities on this service process."""
+        from temporalio import activity
 
-        async def batch_delete_wrapper(
-            request: Request, background_tasks: BackgroundTasks, body: InputData
-        ):
-            """Wrap the batch-delete endpoint with request handling."""
-            try:
-                user = jwt_manager.authenticate_request(request)
-                self.logger.set_user(user)
-
-                task_id = str(uuid.uuid4())
-                task_data = {
-                    "task_id": task_id,
-                    "status": self.STATUS_PENDING,
-                    "result": None,
-                    "error": None,
-                    "created_at": datetime.now(timezone.utc).strftime(
-                        "%Y-%m-%d_%H:%M:%S"
-                    ),
-                    "user": user,
+        @activity.defn(name="ingest_document_activity")
+        async def ingest_documents(payload: dict) -> dict:
+            task_info = activity.info()
+            task_id = f"{task_info.workflow_id}:{task_info.activity_id}"
+            input_data = InputData.model_validate(
+                {
+                    "docs_to_ingest": payload.get("docs_to_ingest", []),
+                    "socket_id": payload.get("socket_id"),
                 }
-                await self._save_task(task_id=task_id, data=task_data)
+            )
+            result = await self._execute_ingestion(
+                input_data, payload.get("user", "system"), task_id
+            )
+            return result.model_dump(mode="json")
 
-                background_tasks.add_task(
-                    self._background_delete_handler, task_id, body, user
-                )
-                self.logger.info(f"Delete Task {task_id} queued for user {user}")
-                return TaskSubmission(
+        @activity.defn(name="delete_document_activity")
+        async def delete_documents(payload: dict) -> dict:
+            task_info = activity.info()
+            task_id = f"{task_info.workflow_id}:{task_info.activity_id}"
+            input_data = InputData.model_validate(
+                {"docs_to_delete": payload.get("docs_to_delete", [])}
+            )
+            async with self.temporal_activity_heartbeat(task_id):
+                result = await self.batch_delete_documents(
+                    input_data=input_data,
+                    user=payload.get("user", "system"),
                     task_id=task_id,
-                    status=self.STATUS_PENDING,
-                    message="Delete task submitted successfully.",
                 )
+            return result.model_dump(mode="json")
 
-            except HTTPException as e:
-                raise e
-            except Exception as e:
-                self.logger.error(f"Batch delete endpoint error: {e}", exc_info=True)
-                raise HTTPException(status_code=500, detail=str(e))
+        self.register_temporal_worker(
+            task_queue="ask-md-ingestor",
+            activities=[ingest_documents, delete_documents],
+            max_concurrent_activities=int(
+                os.getenv("MD_INGESTOR_MAX_CONCURRENT_ACTIVITIES", "1")
+            ),
+        )
+
+    def _register_internal_routes(self) -> None:
+        """Expose sync service adapters only to versioned Temporal workflows."""
+
+        async def ingest_internal(request: Request, body: InputData) -> OutputData:
+            user, task_id = self.authenticate_temporal_activity(request)
+            return await self._execute_ingestion(body, user, task_id)
+
+        async def delete_internal(request: Request, body: InputData) -> OutputData:
+            user, task_id = self.authenticate_temporal_activity(request)
+            async with self.temporal_activity_heartbeat(task_id):
+                return await self.batch_delete_documents(body, user, task_id)
 
         self.app.add_api_route(
-            path="/execute/batch_delete",
-            endpoint=batch_delete_wrapper,
+            "/internal/execute",
+            ingest_internal,
+            methods=["POST"],
+            response_model=OutputData,
+            name="Temporal document ingestion",
+        )
+        self.app.add_api_route(
+            "/internal/execute/batch_delete",
+            delete_internal,
+            methods=["POST"],
+            response_model=OutputData,
+            name="Temporal document deletion",
+        )
+
+    def _register_legacy_routes(self) -> None:
+        """Retain old activity URLs as synchronous Temporal-only adapters."""
+        self.register_legacy_task_status_route()
+
+        async def ingest_compatibility(request: Request, body: InputData):
+            async def process(input_data, user, task_id):
+                return await self._execute_ingestion(input_data, user, task_id)
+
+            return await self.run_legacy_temporal_task(
+                request, body, process, "document ingestion"
+            )
+
+        async def delete_compatibility(request: Request, body: InputData):
+            async def process(input_data, user, task_id):
+                return await self.batch_delete_documents(input_data, user, task_id)
+
+            return await self.run_legacy_temporal_task(
+                request, body, process, "batch deletion"
+            )
+
+        self.app.add_api_route(
+            "/execute",
+            ingest_compatibility,
             methods=["POST"],
             response_model=TaskSubmission,
             status_code=202,
-            name="Batch Delete Documents",
+            name="Legacy Temporal ingestion adapter",
+        )
+        self.app.add_api_route(
+            "/execute/batch_delete",
+            delete_compatibility,
+            methods=["POST"],
+            response_model=TaskSubmission,
+            status_code=202,
+            name="Legacy Temporal deletion adapter",
         )
 
-    async def _background_delete_handler(
-        self, task_id: str, input_data: InputData, user: str
-    ):
-        """Delete uploaded documents in a background task."""
-        try:
-            await self._update_task_status(
-                task_id=task_id, status=self.STATUS_PROCESSING
-            )
+    async def _execute_ingestion(
+        self, input_data: InputData, user: str, task_id: str
+    ) -> OutputData:
+        """Restore S3-backed markdown pages before executing the activity."""
+        self.logger.set_user(user)
+        self.db_manager_s3.config_log(user)
+        with tempfile.TemporaryDirectory(prefix="askme-temporal-ingest-") as directory:
+            documents = []
+            for document_index, document in enumerate(input_data.docs_to_ingest or []):
+                pages = []
+                for page_index, page in enumerate(document.markdown_pages):
+                    page_path = Path(page.filepath) if page.filepath else None
+                    if page_path is None or not page_path.is_file():
+                        if not page.s3_page:
+                            raise FileNotFoundError(
+                                f"Markdown page for '{document.og_filename}' is not durable."
+                            )
+                        content = self.db_manager_s3.get_markdown_page(
+                            document.s3_bucket,
+                            document.s3_path,
+                            document.filename,
+                            page.s3_page,
+                        )
+                        page_path = (
+                            Path(directory)
+                            / f"{document_index}_{page_index}_{Path(page.s3_page).name}"
+                        )
+                        page_path.write_bytes(content)
+                        page = page.model_copy(update={"filepath": str(page_path)})
+                    pages.append(page)
+                documents.append(document.model_copy(update={"markdown_pages": pages}))
 
-            result_model: OutputData = await self.batch_delete_documents(
-                input_data=input_data, user=user, task_id=task_id
-            )
-
-            await self._update_task_result(
-                task_id=task_id, result=result_model, status=self.STATUS_COMPLETED
-            )
-            self.logger.success(f"Delete Task {task_id} completed.")
-
-        except Exception as e:
-            self.logger.error(f"Delete Task {task_id} failed: {e}")
-            await self._update_task_error(
-                task_id=task_id, error_msg=str(e), status=self.STATUS_FAILED
-            )
+            restored_input = input_data.model_copy(update={"docs_to_ingest": documents})
+            async with self.temporal_activity_heartbeat(task_id):
+                return await self.process_request(restored_input, user, task_id)
 
     async def batch_delete_documents(
         self, input_data: InputData, user: str, task_id: str
     ) -> OutputData:
         """
-        This is the core logic that runs a batch deletion of documents.
+        This is the core logic invoked by the durable Temporal activity.
         """
+        self.logger.set_user(user)
         self.logger.info(
             f"Starting execution of task '{task_id}' requested by user '{user}'."
         )
@@ -245,7 +314,7 @@ class MdIngestor(Microservice[InputData, OutputData]):
                 await self.doc_ingestor.delete_documents_from_kb(docs_failed_list)
 
             if docs_success_list:
-                self.logger.info(f"Cleaning up ingested documents leftovers...")
+                self.logger.info("Cleaning up ingested documents leftovers...")
                 for d in docs_success_list:
                     if d.source_filepath and d.source_filepath.exists():
                         os.remove(d.source_filepath)

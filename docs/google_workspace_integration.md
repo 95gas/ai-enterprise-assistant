@@ -368,9 +368,9 @@ attempts from unapproved accounts.
 
 ## API
 
-The browser uses the authenticated Flask gateway routes below (the `/api`
-prefix is stripped by the frontend proxy). The standalone FastAPI chat service
-exposes the same settings/OAuth paths for bearer-authenticated internal clients.
+The browser uses the authenticated chat-service routes below (the `/api`
+prefix is stripped by the frontend proxy). The service also accepts Bearer JWTs
+for non-browser clients.
 
 * `GET /general/v0/settings/preferences` and `PUT /general/v0/settings/preferences`
   persist `ui_language` and `google_workspace_enabled` per user.
@@ -388,8 +388,9 @@ exposes the same settings/OAuth paths for bearer-authenticated internal clients.
   user's Google account.
 
 The schema adds separate `user_preferences`, `google_workspace_accounts`, and
-`google_workspace_oauth_states` tables. The existing `create_all()` startup
-initialization creates these tables for new and existing PostgreSQL databases.
+`google_workspace_oauth_states` tables. Alembic migrations provision these tables
+before application startup; run the documented migration job when upgrading an
+existing database.
 
 ## Verification
 

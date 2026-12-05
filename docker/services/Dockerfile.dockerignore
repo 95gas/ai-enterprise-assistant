@@ -1,8 +1,8 @@
 **
 !services/
 !services/**/
-!services/gateway-service/
-!services/gateway-service/**
+!docker/backend-runtime/
+!docker/backend-runtime/**
 !services/**/app.py
 !services/**/config/
 !services/**/config/**

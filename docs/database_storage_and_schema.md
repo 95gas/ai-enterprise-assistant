@@ -16,7 +16,7 @@ Temporal is used to orchestrate ingestion workflows. Its workflow history is man
 
 ## PostgreSQL
 
-`PostgresManager.initialize()` calls SQLAlchemy `Base.metadata.create_all()`. The ORM models and anonymous-feedback table are defined in `packages/common/src/shared/connectors/postgres/models.py`; initialization creates missing tables but does not migrate existing columns or constraints. The database connection is configured by `DATABASE_URL` or the `POSTGRES_*` settings.
+Schema changes are versioned with Alembic under `packages/common/src/shared/connectors/postgres/migrations/`. Run `python DB_initialization.py` (the command used by Compose and the Helm pre-upgrade Job) or `alembic upgrade head` before starting services. `PostgresManager.initialize()` now verifies that an Alembic revision exists and never creates or alters tables. The initial migration creates missing tables and baselines existing `create_all` databases; it does not repair drift in already-existing tables. Back up production data and inspect legacy schemas before applying it. The database connection is configured by `DATABASE_URL` or the `POSTGRES_*` settings.
 
 | Table | Columns (type; `*` = primary key) | Constraints and indexes |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Temporal is used to orchestrate ingestion workflows. Its workflow history is man
 | `google_workspace_accounts` | `user_email` VARCHAR(320)*, `google_email` VARCHAR(320), `encrypted_credentials` TEXT, `connected_at` TIMESTAMPTZ | One encrypted token grant per AskMe account; email index supports status reporting. The Fernet key is deployment-managed and never stored in this table. |
 | `google_workspace_oauth_states` | `state` VARCHAR(128)*, `user_email` VARCHAR(320), `code_verifier` TEXT, `return_to` TEXT, `created_at` TIMESTAMPTZ | One-use OAuth state and PKCE verifier, consumed on callback; application code rejects states older than ten minutes. |
 
-The ORM does not declare foreign keys between these tables. Chat ownership is enforced in repository queries, and feedback submissions are checked against the authenticated user's chat before insertion. The application creates the relational schema through `docker/server/DB_initialization.py` or its startup initialization path.
+The ORM does not declare foreign keys between these tables. Chat ownership is enforced in repository queries, and feedback submissions are checked against the authenticated user's chat before insertion. Compose runs a one-shot `db-migrate` service before application services; Kubernetes runs the migration Job as a Helm pre-install/pre-upgrade hook.
 
 ### Chat attachment metadata
 
@@ -53,7 +53,7 @@ Databases that already have the former `message_feedback` table keep it unchange
 
 ### Evaluation runs (optional)
 
-Evaluation storage is configured separately in `services/evaluation/config/evaluation.yaml`. The default `json` backend writes one `{run_id}.json` file per run under `services/evaluation/data/eval_results` when run locally; Compose sets `EVAL_JSON_DIR` to its mounted evaluation volume. When `storage.backend` is `postgres`, the evaluation storage creates and uses `evaluation_runs`:
+Evaluation storage is configured separately in `services/evaluation/config/evaluation.yaml`. The default `json` backend writes one `{run_id}.json` file per run under `services/evaluation/data/eval_results` when run locally; Compose sets `EVAL_JSON_DIR` to its mounted evaluation volume. When `storage.backend` is `postgres`, the evaluation service uses the Alembic-provisioned `evaluation_runs` table:
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Evaluation storage is configured separately in `services/evaluation/config/evalu
 | `payload` | JSONB, NOT NULL, default `{}` | Serialized `EvalRunResult`. |
 | `created_at` | TIMESTAMPTZ, default `NOW()` | Used to list recent runs. |
 
-This table is created on first use by `PostgresEvalStorage`, not by the ORM's `Base.metadata.create_all()`.
+This table is created/baselined by Alembic along with the core application schema. `PostgresEvalStorage` verifies the migration state and performs data queries only; it no longer issues DDL at runtime.
 
 ## Neo4j knowledge index
 

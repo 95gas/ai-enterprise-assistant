@@ -2,6 +2,7 @@
 
 import json
 import os
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -10,10 +11,15 @@ from pydantic import BaseModel, EmailStr, SecretStr
 
 from src.shared.telemetry import configure_fastapi_metrics
 from src.features.authentication.jwt_manager import jwt_manager
-from src.features.authentication.errors import UserNotFoundError
+from src.features.authentication.errors import AuthenticationError, UserNotFoundError
 from src.features.authentication.manager import AuthService
 from src.features.authentication.opa import default_opa_enforcer
 from config.settings import SettingsManager
+from src.shared.security.login_throttle import (
+    LoginThrottled,
+    default_login_throttle,
+)
+import redis.exceptions
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -81,15 +87,46 @@ async def health():
 
 
 @app.post("/login")
-async def login(body: LoginRequest):
+async def login(body: LoginRequest, request: Request):
     """Authenticate a user and issue a session token."""
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        await asyncio.to_thread(default_login_throttle.check, body.email, client_ip)
+    except LoginThrottled as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many login attempts. Try again later.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except redis.exceptions.RedisError as exc:
+        raise HTTPException(
+            status_code=503, detail="Authentication protection is unavailable."
+        ) from exc
+
     try:
         user = auth_service.authenticate_user(
             body.email, body.password.get_secret_value()
         )
     except Exception as exc:
+        if isinstance(exc, AuthenticationError):
+            try:
+                await asyncio.to_thread(
+                    default_login_throttle.record_failure, body.email, client_ip
+                )
+            except redis.exceptions.RedisError as redis_exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Authentication protection is unavailable.",
+                ) from redis_exc
         detail, status_code = auth_service.handle_login_exceptions(body.email, exc)
         raise HTTPException(status_code=status_code, detail=detail["message"]) from exc
+
+    try:
+        await asyncio.to_thread(default_login_throttle.record_success, body.email, client_ip)
+    except redis.exceptions.RedisError as exc:
+        raise HTTPException(
+            status_code=503, detail="Authentication protection is unavailable."
+        ) from exc
 
     return {
         "user": json.loads(user.to_json()),

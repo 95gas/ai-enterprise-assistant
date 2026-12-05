@@ -1,0 +1,15 @@
+# Build the immutable application images used by the production Helm release.
+# This file is intentionally build-only; production runtime dependencies are
+# managed separately (see docs/production_deployment.md).
+services:
+  backend:
+    image: ${BACKEND_IMAGE:-ai-enterprise-assistant-backend:local}
+    build:
+      context: ..
+      dockerfile: docker/services/Dockerfile
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-ai-enterprise-assistant-frontend:local}
+    build:
+      context: ..
+      dockerfile: docker/client/Dockerfile.production

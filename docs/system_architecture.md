@@ -1,25 +1,28 @@
 # System architecture
 
 AskMe uses a React client, independently locked Python services, shared source
-packages, and polyglot persistence. The Flask gateway remains as a compatibility
-surface while the client moves to service-owned APIs.
+packages, and polyglot persistence. The client routes requests directly to the
+service that owns each API domain; realtime event delivery has one dedicated
+Socket.IO service.
 
 ```mermaid
 flowchart LR
-    UI[React client] --> GW[Compatibility gateway]
     UI --> CHAT[Chat FastAPI]
-    UI --> RAG[Retriever FastAPI]
+    UI --> KNOWLEDGE[Knowledge FastAPI]
+    UI --> RT[Realtime Socket.IO]
     CHAT --> AUTH[Auth FastAPI]
-    CHAT --> RAG
-    RAG --> T[Temporal]
+    CHAT --> PG[(PostgreSQL)]
+    CHAT --> REDIS[(Redis)]
+    KNOWLEDGE --> T[Temporal]
     T --> MAKER[Markdown maker]
     T --> INGEST[Markdown ingestor]
     AUTH --> PG[(PostgreSQL)]
-    CHAT --> PG
-    RAG --> NEO[(Neo4j)]
+    KNOWLEDGE --> NEO[(Neo4j)]
     INGEST --> NEO
     INGEST --> S3[(SeaweedFS/S3)]
-    CHAT --> REDIS[(Redis)]
+    CHAT -. Socket.IO events .-> REDIS
+    INGEST -. progress events .-> REDIS
+    REDIS --> RT
     LOCAL[Local filesystem agent] <-->|Authenticated outbound WebSocket| CHAT
 ```
 
@@ -27,10 +30,10 @@ flowchart LR
 
 | Service source | Responsibility |
 | --- | --- |
-| `services/gateway-service/` | Flask/Socket.IO compatibility routes, legacy upload behavior, and browser session integration. Compose retains the service key `server`. |
+| `services/realtime-service/` | Authenticated Socket.IO connections and Redis-backed delivery of chat/document events. |
 | `services/auth-service/` | Password authentication, JWT identity lookup, and OPA authorization API. |
 | `services/chat-service/` | Chat REST/SSE, multi-agent orchestration, guardrails, HITL, integrations, and Harness `FileSystem`. |
-| `services/retriever-service/` | Document APIs, retrieval, visibility filters, reranking, and workflow submission. |
+| `services/knowledge-service/` | Document APIs, retrieval, visibility filters, reranking, and workflow submission. |
 | `services/md-maker/` | PDF/Office/HTML/image extraction and Markdown conversion. |
 | `services/md-ingestor/` | Markdown chunking, embedding, Neo4j indexing, S3 writes, and deletion. |
 | `services/temporal-worker/` | Durable extraction, ingestion, and deletion workflow execution. |
@@ -48,8 +51,7 @@ each image still installs the selected service's own lockfile.
 
 Root `config/` contains the shared settings loader, system/model/user defaults,
 OPA policy, and secrets template. Service-specific YAML stays under the owning
-service. `ASKME_SERVICE` selects the configuration overlay at runtime. The
-gateway loads compatibility overlays for chat, ingestion, and retrieval.
+service. `ASKME_SERVICE` selects the configuration overlay at runtime.
 
 ## Persistence and workflows
 
@@ -69,8 +71,8 @@ for explicit approval, and the local agent rechecks the grant and mount boundary
 ## Container layout
 
 `docker/docker-compose.yml` builds service-specific images using
-`docker/services/Dockerfile.microservice`; the compatibility gateway has a
-separate builder at `docker/services/Dockerfile`. The main client entry point
+`docker/services/Dockerfile.microservice`. Helm uses the combined backend image
+assembled by `docker/services/Dockerfile`. The main client entry point
 is `http://localhost:5173`. Database and service ports are documented in the
 [root README](../README.md). Production deployment uses the Helm chart and
 externally managed data services; see the [production guide](production_deployment.md).

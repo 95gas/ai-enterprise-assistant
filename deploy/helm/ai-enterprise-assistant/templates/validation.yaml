@@ -1,6 +1,51 @@
-{{- if and .Values.frontend.enabled (not .Values.services.gateway.enabled) }}
-{{- fail "frontend.enabled requires services.gateway.enabled" }}
+{{- $authService := index .Values.services "auth-service" }}
+{{- $chatService := index .Values.services "chat-service" }}
+{{- $knowledgeService := index .Values.services "knowledge-service" }}
+{{- $realtimeService := index .Values.services "realtime-service" }}
+{{- if and .Values.frontend.enabled (or (not $authService.enabled) (not $chatService.enabled) (not $knowledgeService.enabled) (not $realtimeService.enabled)) }}
+{{- fail "frontend.enabled requires auth-service, chat-service, knowledge-service, and realtime-service" }}
 {{- end }}
-{{- if and .Values.services.gateway.enabled (not .Values.backend.existingSecret) }}
-{{- fail "backend.existingSecret is required for a stable Flask session key" }}
+{{- if .Values.productionMode }}
+{{- if not .Values.networkPolicy.enabled }}
+{{- fail "productionMode requires networkPolicy.enabled=true" }}
+{{- end }}
+{{- if empty .Values.networkPolicy.additionalEgress }}
+{{- fail "productionMode requires explicit networkPolicy.additionalEgress rules for external dependencies" }}
+{{- end }}
+{{- if not .Values.backend.existingSecret }}
+{{- fail "productionMode requires backend.existingSecret" }}
+{{- end }}
+{{- if or (not .Values.podSecurityContext.runAsNonRoot) (not .Values.containerSecurityContext.readOnlyRootFilesystem) (not (has "ALL" .Values.containerSecurityContext.capabilities.drop)) }}
+{{- fail "productionMode requires non-root pods, a read-only root filesystem, and dropped capabilities" }}
+{{- end }}
+{{- range $name := list "auth-service" "chat-service" "knowledge-service" "realtime-service" }}
+{{- if and (index $.Values.services $name).enabled (lt (int (index $.Values.services $name).replicas) 2) }}
+{{- fail (printf "productionMode requires at least 2 replicas for services.%s" $name) }}
+{{- end }}
+{{- end }}
+{{- if ne (index .Values.backend.env "APP_ENV" | default "") "production" }}
+{{- fail "productionMode requires backend.env.APP_ENV=production" }}
+{{- end }}
+{{- if not (regexMatch "^sha256:[a-fA-F0-9]{64}$" .Values.backend.image.digest) }}
+{{- fail "productionMode requires backend.image.digest in sha256:<64 hex chars> form" }}
+{{- end }}
+{{- if not (regexMatch "^sha256:[a-fA-F0-9]{64}$" .Values.frontend.image.digest) }}
+{{- fail "productionMode requires frontend.image.digest in sha256:<64 hex chars> form" }}
+{{- end }}
+{{- if not (regexMatch "^sha256:[a-fA-F0-9]{64}$" .Values.opa.image.digest) }}
+{{- fail "productionMode requires opa.image.digest in sha256:<64 hex chars> form" }}
+{{- end }}
+{{- range $name, $service := .Values.services }}
+{{- if and $service.enabled (not $service.secretKeys) }}
+{{- fail (printf "productionMode requires services.%s.secretKeys to explicitly list required secret keys" $name) }}
+{{- end }}
+{{- end }}
+{{- range $key, $value := .Values.backend.env }}
+{{- if regexMatch "(?i)(password|secret|token|api.?key)" $key }}
+{{- fail (printf "backend.env.%s looks secret; use a Kubernetes Secret and a service secretKeys allowlist" $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and .Values.codeAgent.enabled (not .Values.codeAgent.securityValidated) }}
+{{- fail "CodeAgent cannot be enabled until codeAgent.securityValidated=true after sandbox review" }}
 {{- end }}

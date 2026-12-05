@@ -5,9 +5,10 @@ import inspect
 import json
 import os
 import re
+import threading
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -28,7 +29,7 @@ class HITLRequest(BaseModel):
     chat_id: str | None = None
     status: Literal["pending", "approved", "rejected", "consumed"] = "pending"
     created_at: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+        default_factory=lambda: datetime.now(UTC).isoformat()
     )
     decided_by: str | None = None
     decided_at: str | None = None
@@ -42,6 +43,16 @@ class HITLStore(Protocol):
 
     def save(self, request: HITLRequest) -> None:
         """Persist an approval request."""
+        ...
+
+    def decide(
+        self,
+        approval_id: str,
+        status: Literal["approved", "rejected"],
+        decided_by: str,
+        reason: str | None = None,
+    ) -> HITLRequest | None:
+        """Atomically decide a pending request, rejecting self-approval."""
         ...
 
     def consume_approved(
@@ -66,6 +77,7 @@ class InMemoryHITLStore:
     def __init__(self) -> None:
         """Create an in-memory store for approval requests."""
         self._requests: dict[str, HITLRequest] = {}
+        self._lock = threading.Lock()
 
     def get(self, approval_id: str) -> HITLRequest | None:
         """Return the request with this ID, if present."""
@@ -74,6 +86,29 @@ class InMemoryHITLStore:
     def save(self, request: HITLRequest) -> None:
         """Store or replace an approval request by its ID."""
         self._requests[request.approval_id] = request
+
+    def decide(
+        self,
+        approval_id: str,
+        status: Literal["approved", "rejected"],
+        decided_by: str,
+        reason: str | None = None,
+    ) -> HITLRequest | None:
+        """Make a one-time decision on a pending request."""
+        with self._lock:
+            request = self._requests.get(approval_id)
+            if (
+                request is None
+                or request.status != "pending"
+                or not decided_by
+                or request.user == decided_by
+            ):
+                return None
+            request.status = status
+            request.decided_by = decided_by
+            request.decided_at = datetime.now(UTC).isoformat()
+            request.reason = reason
+            return request
 
     def consume_approved(
         self,
@@ -130,6 +165,46 @@ class RedisHITLStore:
             f"{self._key_prefix}{request.approval_id}",
             request.model_dump_json(),
         )
+
+    def decide(
+        self,
+        approval_id: str,
+        status: Literal["approved", "rejected"],
+        decided_by: str,
+        reason: str | None = None,
+    ) -> HITLRequest | None:
+        """Atomically decide a pending request with Redis optimistic locking."""
+        from redis.exceptions import WatchError
+
+        key = f"{self._key_prefix}{approval_id}"
+        with self._client.pipeline() as transaction:
+            while True:
+                try:
+                    transaction.watch(key)
+                    payload = transaction.get(key)
+                    if not payload:
+                        transaction.unwatch()
+                        return None
+                    request = HITLRequest.model_validate_json(payload)
+                    if (
+                        request.status != "pending"
+                        or not decided_by
+                        or request.user == decided_by
+                    ):
+                        transaction.unwatch()
+                        return None
+                    request.status = status
+                    request.decided_by = decided_by
+                    request.decided_at = datetime.now(UTC).isoformat()
+                    request.reason = reason
+                    transaction.multi()
+                    transaction.set(key, request.model_dump_json())
+                    transaction.execute()
+                    return request
+                except WatchError:
+                    continue
+                finally:
+                    transaction.reset()
 
     def consume_approved(
         self,
@@ -300,7 +375,7 @@ class HITLGate:
         if not explicit_user_approval and self._is_auto_approve_enabled():
             request.status = "consumed"
             request.decided_by = "auto_approve"
-            request.decided_at = datetime.now(timezone.utc).isoformat()
+            request.decided_at = datetime.now(UTC).isoformat()
             self.store.save(request)
             return request
         if not explicit_user_approval and self._approval_callback is not None:
@@ -309,7 +384,7 @@ class HITLGate:
                 decision = await decision
             request.status = "consumed" if decision else "rejected"
             request.decided_by = user or "callback"
-            request.decided_at = datetime.now(timezone.utc).isoformat()
+            request.decided_at = datetime.now(UTC).isoformat()
             self.store.save(request)
             if decision:
                 return request
@@ -318,13 +393,9 @@ class HITLGate:
 
     def approve(self, approval_id: str, decided_by: str = "human") -> HITLRequest:
         """Mark an existing approval request as approved."""
-        request = self.get_request(approval_id)
+        request = self.store.decide(approval_id, "approved", decided_by)
         if request is None:
-            raise KeyError(f"Unknown HITL approval_id: {approval_id}")
-        request.status = "approved"
-        request.decided_by = decided_by
-        request.decided_at = datetime.now(timezone.utc).isoformat()
-        self.store.save(request)
+            raise ValueError("Request is missing, no longer pending, or self-approved.")
         return request
 
     def reject(
@@ -334,14 +405,9 @@ class HITLGate:
         reason: str | None = None,
     ) -> HITLRequest:
         """Mark an existing approval request as rejected with an optional reason."""
-        request = self.get_request(approval_id)
+        request = self.store.decide(approval_id, "rejected", decided_by, reason)
         if request is None:
-            raise KeyError(f"Unknown HITL approval_id: {approval_id}")
-        request.status = "rejected"
-        request.decided_by = decided_by
-        request.decided_at = datetime.now(timezone.utc).isoformat()
-        request.reason = reason
-        self.store.save(request)
+            raise ValueError("Request is missing, no longer pending, or self-decided.")
         return request
 
     def get_request(self, approval_id: str) -> HITLRequest | None:

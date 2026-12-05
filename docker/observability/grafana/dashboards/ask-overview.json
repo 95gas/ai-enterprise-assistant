@@ -173,7 +173,7 @@
       },
       "targets": [
         {
-          "expr": "sum(up{job=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor|ask-server\"})",
+          "expr": "sum(up{job=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor|ask-server\"})",
           "refId": "A"
         }
       ],
@@ -367,7 +367,7 @@
       "id": 11,
       "targets": [
         {
-          "expr": "{service_name=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor|demo-server|ask-server\"}",
+          "expr": "{service_name=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor|demo-server|ask-server\"}",
           "refId": "A"
         }
       ],

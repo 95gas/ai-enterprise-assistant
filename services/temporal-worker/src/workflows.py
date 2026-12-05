@@ -1,13 +1,20 @@
 from datetime import timedelta
-from typing import Any, Dict
+from typing import Any
+
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     import os
 
-    ACTIVITY_TIMEOUT = timedelta(
+    LEGACY_ACTIVITY_TIMEOUT = timedelta(
         seconds=int(os.getenv("TEMPORAL_ACTIVITY_TIMEOUT_SECONDS", "900"))
+    )
+    ACTIVITY_TIMEOUT = timedelta(
+        seconds=int(os.getenv("TEMPORAL_ACTIVITY_TIMEOUT_SECONDS", "3600"))
+    )
+    ACTIVITY_HEARTBEAT_TIMEOUT = timedelta(
+        seconds=int(os.getenv("TEMPORAL_ACTIVITY_HEARTBEAT_TIMEOUT_SECONDS", "120"))
     )
 
 DEFAULT_RETRY_POLICY = RetryPolicy(
@@ -16,6 +23,30 @@ DEFAULT_RETRY_POLICY = RetryPolicy(
     maximum_interval=timedelta(seconds=60),
     maximum_attempts=3,
 )
+
+
+async def _execute_document_activity(
+    activity_name: str,
+    payload: dict[str, Any],
+    service_task_queue: str,
+    use_service_activity_queues: bool,
+) -> dict[str, Any]:
+    """Preserve old histories while routing new activities to service workers."""
+    if not use_service_activity_queues:
+        return await workflow.execute_activity(
+            activity_name,
+            payload,
+            start_to_close_timeout=LEGACY_ACTIVITY_TIMEOUT,
+            retry_policy=DEFAULT_RETRY_POLICY,
+        )
+    return await workflow.execute_activity(
+        activity_name,
+        payload,
+        start_to_close_timeout=ACTIVITY_TIMEOUT,
+        retry_policy=DEFAULT_RETRY_POLICY,
+        task_queue=service_task_queue,
+        heartbeat_timeout=ACTIVITY_HEARTBEAT_TIMEOUT,
+    )
 
 
 @workflow.defn(name="document-ingestion-workflow")
@@ -28,13 +59,16 @@ class DocumentIngestionWorkflow:
     """
 
     @workflow.run
-    async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def run(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Run the requested value."""
+        use_service_activity_queues = workflow.patched(
+            "document-service-activity-queues"
+        )
         user = payload.get("user", "system")
         socket_id = payload.get("socket_id")
         docs_to_process = payload.get("docs_to_process", [])
 
-        results: Dict[str, Any] = {
+        results: dict[str, Any] = {
             "status": "COMPLETED",
             "extracted": [],
             "extraction_failed": [],
@@ -61,7 +95,7 @@ class DocumentIngestionWorkflow:
             if not batch:
                 continue
             extraction_results.append(
-                await workflow.execute_activity(
+                await _execute_document_activity(
                     "extract_document_activity",
                     {
                         "docs_to_process": batch,
@@ -69,8 +103,8 @@ class DocumentIngestionWorkflow:
                         "user": user,
                         "socket_id": socket_id,
                     },
-                    start_to_close_timeout=ACTIVITY_TIMEOUT,
-                    retry_policy=DEFAULT_RETRY_POLICY,
+                    "ask-md-maker",
+                    use_service_activity_queues,
                 )
             )
 
@@ -94,28 +128,28 @@ class DocumentIngestionWorkflow:
 
         # Step 2: Handle deletions if specified
         if docs_to_delete:
-            delete_result = await workflow.execute_activity(
+            delete_result = await _execute_document_activity(
                 "delete_document_activity",
                 {
                     "docs_to_delete": docs_to_delete,
                     "user": user,
                 },
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
-                retry_policy=DEFAULT_RETRY_POLICY,
+                "ask-md-ingestor",
+                use_service_activity_queues,
             )
             results["docs_deleted"].extend(delete_result.get("docs_succeeded", []))
 
         # Step 3: Ingest extracted markdown
         if docs_to_ingest:
-            ingest_result = await workflow.execute_activity(
+            ingest_result = await _execute_document_activity(
                 "ingest_document_activity",
                 {
                     "docs_to_ingest": docs_to_ingest,
                     "user": user,
                     "socket_id": socket_id,
                 },
-                start_to_close_timeout=ACTIVITY_TIMEOUT,
-                retry_policy=DEFAULT_RETRY_POLICY,
+                "ask-md-ingestor",
+                use_service_activity_queues,
             )
             results["docs_succeeded"].extend(ingest_result.get("docs_succeeded", []))
             results["docs_failed"].extend(ingest_result.get("docs_failed", []))
@@ -129,19 +163,22 @@ class DocumentBatchDeleteWorkflow:
     """Coordinates batch deletion of documents across Neo4j and S3."""
 
     @workflow.run
-    async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def run(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Run the requested value."""
         user = payload.get("user", "system")
         docs_to_delete = payload.get("docs_to_delete", [])
 
-        return await workflow.execute_activity(
+        use_service_activity_queues = workflow.patched(
+            "document-service-activity-queues"
+        )
+        return await _execute_document_activity(
             "delete_document_activity",
             {
                 "docs_to_delete": docs_to_delete,
                 "user": user,
             },
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
-            retry_policy=DEFAULT_RETRY_POLICY,
+            "ask-md-ingestor",
+            use_service_activity_queues,
         )
 
 
@@ -150,21 +187,24 @@ class DocumentExtractionWorkflow:
     """Coordinates standalone document extraction."""
 
     @workflow.run
-    async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def run(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Run the requested value."""
         user = payload.get("user", "system")
         mode = payload.get("mode", "full")
         docs_to_process = payload.get("docs_to_process", [])
 
-        return await workflow.execute_activity(
+        use_service_activity_queues = workflow.patched(
+            "document-service-activity-queues"
+        )
+        return await _execute_document_activity(
             "extract_document_activity",
             {
                 "docs_to_process": docs_to_process,
                 "mode": mode,
                 "user": user,
             },
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
-            retry_policy=DEFAULT_RETRY_POLICY,
+            "ask-md-maker",
+            use_service_activity_queues,
         )
 
 
@@ -184,15 +224,18 @@ class EvaluationWorkflow:
     """
 
     @workflow.run
-    async def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def run(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Run the requested value."""
+        evaluation_payload = {
+            "dataset_name": payload.get("dataset_name", "default"),
+            "model_name": payload.get("model_name"),
+            "metrics": payload.get("metrics"),
+            "backend": payload.get("backend", "full"),
+            "workflow_id": workflow.info().workflow_id,
+        }
         return await workflow.execute_activity(
             "run_evaluation_activity",
-            {
-                "dataset_name": payload.get("dataset_name", "default"),
-                "model_name": payload.get("model_name"),
-                "metrics": payload.get("metrics"),
-            },
+            evaluation_payload,
             start_to_close_timeout=ACTIVITY_TIMEOUT,
             retry_policy=DEFAULT_RETRY_POLICY,
         )

@@ -1,7 +1,8 @@
 # Temporal worker
 
-Runs the durable document-processing workflows and their extraction, ingestion,
-and deletion activities. It is a worker process, not an HTTP API.
+Runs durable document-processing and evaluation workflows. Extraction, ingestion,
+and deletion activities are polled by workers in the Markdown-maker and ingestor
+services on dedicated task queues. This is an orchestration worker, not an HTTP API.
 
 ## Layout and configuration
 
@@ -18,5 +19,6 @@ variables in `config/secrets.env` or the deployment environment.
 docker compose --file docker/docker-compose.yml --env-file config/secrets.env up -d --build temporal-worker
 ```
 
-The worker uses the `demo-microservices` task queue by default and calls
-`md-maker` and `md-ingestor` over the Compose network.
+The orchestration worker uses `TEMPORAL_MICROSERVICES_TASK_QUEUE` (Compose
+defaults to `demo-microservices`). Document activities use `ask-md-maker` and
+`ask-md-ingestor`; those workers start with their respective service processes.

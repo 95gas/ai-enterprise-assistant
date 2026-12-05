@@ -8,26 +8,31 @@ indexing, human approval gates, and a React/TypeScript web client.
 
 ```mermaid
 flowchart LR
-    UI[React client] --> GW[Compatibility Flask/Socket.IO gateway]
     UI --> CHAT[Chat service]
-    UI --> RAG[Retriever service]
+    UI --> KNOWLEDGE[Knowledge service]
+    UI --> RT[Realtime service]
     CHAT --> AUTH[Authentication service]
-    CHAT --> RAG
-    RAG --> TEMP[Temporal workflows]
+    CHAT --> PG[(PostgreSQL)]
+    CHAT --> NEO
+    CHAT --> REDIS[(Redis)]
+    KNOWLEDGE --> TEMP[Temporal workflows]
     TEMP --> MAKER[Markdown maker]
     TEMP --> INGEST[Markdown ingestor]
-    RAG --> NEO[(Neo4j)]
+    KNOWLEDGE --> NEO[(Neo4j)]
     INGEST --> NEO
     INGEST --> S3[(S3-compatible storage)]
     AUTH --> PG[(PostgreSQL)]
-    CHAT --> PG
+    CHAT -. Socket.IO events .-> REDIS
+    KNOWLEDGE -. document events .-> REDIS
+    INGEST -. progress events .-> REDIS
+    REDIS --> RT
     LOCAL[Per-user local filesystem agent] <-->|Authenticated outbound WebSocket| CHAT
 ```
 
-The Flask gateway remains during migration for compatibility routes and
-Socket.IO progress. New API behavior belongs in the owning FastAPI service.
-Docker Compose keeps the gateway service key `server` for compatibility; its
-source and project now live at `services/gateway-service/`.
+The API services own their domains: chat routes are served by `chat-service`,
+document and retrieval routes by `knowledge-service`, and browser realtime
+connections by `realtime-service`. Document workers publish progress through the
+shared Redis-backed Socket.IO manager.
 
 ## Services
 
@@ -37,10 +42,10 @@ currently used by the service entry point.
 
 | Service | Responsibility | Details |
 | --- | --- | --- |
-| Gateway | Flask compatibility API and Socket.IO | [README](services/gateway-service/README.md) |
 | Authentication | Login, JWT identity, and OPA authorization | [README](services/auth-service/README.md) |
 | Chat | Chat API, agent orchestration, HITL, Harness FileSystem | [README](services/chat-service/README.md) |
-| Retriever | Hybrid search, document APIs, and ingestion submission | [README](services/retriever-service/README.md) |
+| Knowledge | Hybrid search, document APIs, and ingestion submission | [README](services/knowledge-service/README.md) |
+| Realtime | Authenticated Socket.IO connections for chat and document progress | [README](services/realtime-service/README.md) |
 | Markdown maker | Document extraction and Markdown conversion | [README](services/md-maker/README.md) |
 | Markdown ingestor | Chunking, embeddings, indexing, and deletion | [README](services/md-ingestor/README.md) |
 | Temporal worker | Durable extraction/ingestion/deletion workflows | [README](services/temporal-worker/README.md) |
@@ -51,7 +56,7 @@ currently used by the service entry point.
 microservice Docker build copies it into each image that uses the common
 builder; each service still resolves dependencies from its own lockfile.
 
-## Quick start with Docker Compose
+## Development with Docker Compose
 
 Requirements: Docker Engine/Desktop with Compose v2, and an OpenRouter API key
 for the default model configuration.
@@ -65,7 +70,7 @@ for the default model configuration.
    ```
 
 2. Set `OPENROUTER_API_KEY` in `config/secrets.env`. Replace development-only
-   database, JWT, and service secrets before sharing or deploying the stack.
+   database, JWT, and service secrets before sharing a development environment.
 
 3. Start the application and its dependencies:
 
@@ -85,7 +90,7 @@ for the default model configuration.
 
    ```powershell
    docker compose --file docker/docker-compose.yml `
-      --env-file config/secrets.env exec server `
+      --env-file config/secrets.env exec auth-service `
       python -m scripts.create_user --email you@example.com --name "Your Name"
    ```
 
@@ -97,7 +102,7 @@ for the default model configuration.
 
    ```powershell
    docker compose --file docker/docker-compose.yml `
-     --env-file config/secrets.env exec server `
+      --env-file config/secrets.env exec auth-service `
      python -m scripts.create_user `
        --email analyst@example.com `
        --name "Analyst" `
@@ -126,13 +131,20 @@ for the default model configuration.
    with the saved account.
 
 5. Open `http://localhost:5173`. Service API docs are available on their local
-   ports: chat `8001`, retriever `8002`, auth `8003`, Markdown maker `8005`,
-   Markdown ingestor `8006`, and evaluation `8012`.
+    ports: chat `8001`, knowledge `8002`, auth `8003`, Markdown maker `8005`,
+    Markdown ingestor `8006`, realtime `8007`, and evaluation `8012`.
 
-The gateway continues to use host port `8080`; Temporal UI is at `8233`, Neo4j
-Browser at `7474`, and SeaweedFS S3 at `8333`. See
+Temporal UI is at `8233`, Neo4j Browser at `7474`, and SeaweedFS S3 at `8333`. See
 [`docker/docker-compose.yml`](docker/docker-compose.yml) for port overrides and
 the optional `observability` profile.
+
+This Compose stack is for development: it runs the Vite dev server and includes
+development-oriented infrastructure defaults. For production, build the
+production images with [`docker/docker-compose.production-build.yml`](docker/docker-compose.production-build.yml)
+and deploy the application with the Helm chart. See
+[`docs/production_deployment.md`](docs/production_deployment.md) for the
+production workflow; production infrastructure dependencies are managed
+separately.
 
 ## Configuration
 

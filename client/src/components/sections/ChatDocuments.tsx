@@ -13,6 +13,8 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Trans } from "@lingui/react/macro"
 import { DocumentSource } from "@/lib/types/Chat"
 
+// Public utility used by other routes; keep the component HMR rule disabled here.
+// eslint-disable-next-line react-refresh/only-export-components
 export function getDocumentSources(messages: Message[]) {
   const documentsGroup = new Map<string, DocumentSource>()
 
@@ -39,6 +41,8 @@ export function getDocumentSources(messages: Message[]) {
   return Array.from(documentsGroup.values())
 }
 
+// Public utility used by other routes; keep the component HMR rule disabled here.
+// eslint-disable-next-line react-refresh/only-export-components
 export function hasDocumentSources(messages: Message[]) {
   return getDocumentSources(messages).length > 0
 }

@@ -1,10 +1,13 @@
 # =============================================================================
-# Docker Compose — Microservices Architecture
+# Docker Compose — Development Microservices Stack
 # =============================================================================
 # Shared environment source: ../config/secrets.env
 #
 # Run from `docker/` with:
 #   docker compose --env-file ../config/secrets.env up
+# This stack runs the Vite development server and development infrastructure.
+# Do not use it as the production deployment; use the production image build
+# file and Helm chart documented in docs/production_deployment.md instead.
 #
 # (In PyCharm/IntelliJ: Edit Run Configuration -> Environment variables /
 #  Env file -> select `config/secrets.env` to run with one click.)
@@ -177,6 +180,29 @@ services:
             - "127.0.0.1:${OPA_PORT:-8181}:8181"
         restart: unless-stopped
 
+    db-migrate:
+        <<: *common-env-file
+        image: askme-db-migrate:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/chat-service
+                SERVICE_CONFIG_NAME: chat-service
+                SERVICE_SOURCE: services/chat-service/src
+                SERVICE_TARGET: features/rag/chat
+                SERVICE_APP_SOURCE: services/chat-service/app.py
+                SERVICE_APP_TARGET: features/rag/chat/app.py
+        command: ["python", "DB_initialization.py"]
+        environment:
+            <<: *backend-common-env
+            ASKME_SERVICE: db-migrate
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: "no"
+
     chat-service:
         <<: *common-env-file
         container_name: chat-service
@@ -196,6 +222,7 @@ services:
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_URL: http://auth-service:8000
+            AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
             ASKME_SERVICE: chat-service
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
@@ -208,6 +235,8 @@ services:
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
             opa:
                 condition: service_started
             postgres:
@@ -244,40 +273,46 @@ services:
         ports:
             - "${AUTH_SERVICE_PORT:-8003}:8000"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
             opa:
                 condition: service_started
             postgres:
                 condition: service_healthy
+            redis:
+                condition: service_healthy
         restart: unless-stopped
 
-    rag-service:
+    knowledge-service:
         <<: *common-env-file
-        container_name: rag-service
-        image: askme-rag-service:latest
+        container_name: knowledge-service
+        image: askme-knowledge-service:latest
         pull_policy: build
         build:
             context: ../
             dockerfile: docker/services/Dockerfile.microservice
             args:
-                SERVICE_PROJECT: services/retriever-service
-                SERVICE_CONFIG_NAME: retriever-service
-                SERVICE_SOURCE: services/retriever-service/src
+                SERVICE_PROJECT: services/knowledge-service
+                SERVICE_CONFIG_NAME: knowledge-service
+                SERVICE_SOURCE: services/knowledge-service/src
                 SERVICE_TARGET: features/rag/knowledge
-                SERVICE_APP_SOURCE: services/retriever-service/src/api/app.py
+                SERVICE_APP_SOURCE: services/knowledge-service/src/api/app.py
                 SERVICE_APP_TARGET: features/rag/knowledge/api/app.py
         command: ["python", "-m", "src.features.rag.knowledge.api.app"]
         environment:
             <<: *backend-common-env
-            ASKME_SERVICE: retriever-service
-            RAG_SERVICE_PORT: 8000
-            OTEL_SERVICE_NAME: rag-service
+            ASKME_SERVICE: knowledge-service
+            KNOWLEDGE_SERVICE_PORT: 8000
+            OTEL_SERVICE_NAME: knowledge-service
         ports:
-            - "${RAG_SERVICE_PORT:-8002}:8000"
+            - "${KNOWLEDGE_SERVICE_PORT:-8002}:8000"
         volumes:
             - documentstaging:/tmp/demo-document-staging
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
             opa:
                 condition: service_started
             postgres:
@@ -316,6 +351,7 @@ services:
         environment:
             <<: *backend-common-env
             ASKME_SERVICE: md-maker
+            TEMPORAL_ACTIVITY_JWT_SECRET: ${TEMPORAL_ACTIVITY_JWT_SECRET:-}
             OTEL_SERVICE_NAME: md-maker
         ports:
             - "${MD_MAKER_PORT:-8005}:8000"
@@ -324,6 +360,10 @@ services:
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            temporal:
+                condition: service_started
             postgres:
                 condition: service_healthy
             redis:
@@ -349,6 +389,7 @@ services:
         environment:
             <<: *backend-common-env
             ASKME_SERVICE: md-ingestor
+            TEMPORAL_ACTIVITY_JWT_SECRET: ${TEMPORAL_ACTIVITY_JWT_SECRET:-}
             OTEL_SERVICE_NAME: md-ingestor
         ports:
             - "${MD_INGESTOR_PORT:-8006}:8000"
@@ -357,6 +398,10 @@ services:
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            temporal:
+                condition: service_started
             postgres:
                 condition: service_healthy
             redis:
@@ -387,10 +432,13 @@ services:
             <<: *backend-common-env
             ASKME_SERVICE: temporal-worker
             TEMPORAL_ENABLED: "true"
+            TEMPORAL_ACTIVITY_JWT_SECRET: ${TEMPORAL_ACTIVITY_JWT_SECRET:-}
             MD_MAKER_URL: http://md-maker:8000
             MD_INGESTOR_URL: http://md-ingestor:8000
             OTEL_SERVICE_NAME: temporal-worker
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
             temporal:
                 condition: service_started
             md-maker:
@@ -399,51 +447,36 @@ services:
                 condition: service_started
         restart: unless-stopped
 
-    # =========================================================================
-    # LEGACY MONOLITH (kept for backward compatibility & extraction endpoints)
-    # =========================================================================
-    server:
+    realtime-service:
         <<: *common-env-file
-        container_name: server
-        image: demo-backend-services:latest
+        container_name: realtime-service
+        image: askme-realtime-service:latest
         pull_policy: build
         build:
             context: ../
-            dockerfile: docker/services/Dockerfile
-        command: >
-            bash -c '
-            export ENV_FLAG="docker";
-            export CONTAINER_SERVER_NAME="server";
-            python DB_initialization.py &&
-            python app.py;
-            '
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/realtime-service
+                SERVICE_CONFIG_NAME: realtime-service
+                SERVICE_SOURCE: services/realtime-service/src
+                SERVICE_TARGET: features/realtime
+                SERVICE_APP_SOURCE: services/realtime-service/app.py
+                SERVICE_APP_TARGET: features/realtime/app.py
+        command: ["python", "-m", "uvicorn", "src.features.realtime.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
-            ASKME_SERVICE: gateway-service
-            OTEL_SERVICE_NAME: demo-server
-            TEMPORAL_ENABLED: "true"
-            NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
+            ASKME_SERVICE: realtime-service
+            AUTH_SERVICE_URL: http://auth-service:8000
+            AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+            SOCKETIO_ALLOWED_ORIGINS: ${SOCKETIO_ALLOWED_ORIGINS:-http://localhost:5173,http://askme.local:5173}
+            OTEL_SERVICE_NAME: realtime-service
         ports:
-            - "${SERVER_PORT:-8080}:8080"
-        volumes:
-            - documentstaging:/tmp/demo-document-staging
-        extra_hosts:
-            - "host.docker.internal:host-gateway"
+            - "${REALTIME_SERVICE_PORT:-8007}:8000"
         depends_on:
-            opa:
+            auth-service:
                 condition: service_started
-            postgres:
-                condition: service_healthy
             redis:
                 condition: service_healthy
-            temporal:
-                condition: service_started
-            temporal-worker:
-                condition: service_started
-            neo4j:
-                condition: service_healthy
-            seaweedfs:
-                condition: service_started
         restart: unless-stopped
 
     # =========================================================================
@@ -468,6 +501,7 @@ services:
             uvicorn src.features.evaluation.app:app
             --host 0.0.0.0 --port 8012 --log-level info --loop asyncio
         environment:
+            <<: *backend-common-env
             ASKME_SERVICE: evaluation
             # NeMo Evaluator endpoint (set to running NeMo instance or leave default)
             NEMO_EVALUATOR_URL: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
@@ -480,6 +514,10 @@ services:
         volumes:
             - eval_results:/app/data/eval_results
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            temporal:
+                condition: service_started
             postgres:
                 condition: service_healthy
         restart: unless-stopped
@@ -496,18 +534,19 @@ services:
             VITE_NAME: ${VITE_NAME:-AskMe}
             VITE_LOCALE: ${VITE_LOCALE:-en}
             CHAT_SERVICE_NAME: chat-service
-            RAG_SERVICE_NAME: rag-service
+            KNOWLEDGE_SERVICE_NAME: knowledge-service
+            REALTIME_SERVICE_NAME: realtime-service
         command: >
             sh -c '
             export ENV_FLAG="docker";
-            export CONTAINER_SERVER_NAME="server";
-            export CONTAINER_SERVER_PORT="8080";
             yarn dev --host 0.0.0.0
             '
         ports:
             - "${CLIENT_PORT:-5173}:5173"
         depends_on:
-            - server
+            - chat-service
+            - knowledge-service
+            - realtime-service
         restart: unless-stopped
 
     # =========================================================================
@@ -534,9 +573,9 @@ services:
             - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
             - prometheusdata:/prometheus
         depends_on:
-            - server
             - chat-service
-            - rag-service
+            - knowledge-service
+            - realtime-service
             - auth-service
             - md-maker
             - md-ingestor

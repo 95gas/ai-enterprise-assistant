@@ -19,11 +19,25 @@ spec:
       annotations:
         checksum/policy: {{ .Files.Get "files/rbac.rego" | sha256sum }}
     spec:
+      serviceAccountName: {{ include "assistant.fullname" . }}-opa
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: opa
       terminationGracePeriodSeconds: 30
       containers:
         - name: opa
-          image: "{{ .Values.opa.image.repository }}:{{ .Values.opa.image.tag }}"
+          image: {{- if .Values.opa.image.digest }} {{ printf "%s@%s" .Values.opa.image.repository .Values.opa.image.digest | quote }}{{- else }} {{ printf "%s:%s" .Values.opa.image.repository .Values.opa.image.tag | quote }}{{- end }}
           imagePullPolicy: {{ .Values.opa.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           command: ["/opa"]
           args:
             - run
@@ -59,7 +73,11 @@ spec:
             - name: policy
               mountPath: /policies
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: policy
           configMap:
             name: {{ include "assistant.fullname" . }}-opa-policy
+        - name: tmp
+          emptyDir: {}

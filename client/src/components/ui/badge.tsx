@@ -33,4 +33,6 @@ function Badge({ className, variant, ...props }: BadgeProps) {
   )
 }
 
+// Variant helpers are intentionally exported for composition in other controls.
+// eslint-disable-next-line react-refresh/only-export-components
 export { Badge, badgeVariants }

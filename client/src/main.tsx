@@ -37,13 +37,13 @@ async function init() {
     <React.StrictMode>
       <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme">
         <I18nProvider i18n={i18n}>
-          <SocketProvider>
-            <AuthProvider>
+          <AuthProvider>
+            <SocketProvider>
               <SidebarProvider>
                 <RouterProvider router={router} />
               </SidebarProvider>
-            </AuthProvider>
-          </SocketProvider>
+            </SocketProvider>
+          </AuthProvider>
         </I18nProvider>
       </ThemeProvider>
     </React.StrictMode>,

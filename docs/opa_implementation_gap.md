@@ -46,13 +46,13 @@ cluster-internal. If OPA becomes unavailable, authorization requests fail closed
 
 | Action | Grant condition |
 |---|---|
-| Any action | User belongs to `admin` |
+| Enumerated policy actions | User belongs to `admin`; unknown action names are denied |
 | `chat:invoke`, `chat:read`, `chat:write`, `chat:delete` | Non-empty user email |
 | `tool:web_search` | `web-search-enabled` or `demo-full-access` group |
 | `tool:doc_search` | `document-search-enabled` or `demo-full-access` group |
 | `document:upload_common` / `document:upload_private` | Matching permission is true |
 | `document:read` / `document:delete` | User group matches document visibility or user is the uploader |
-| `hitl:approve` / `hitl:reject` | Approver group or non-empty requester identity matches |
+| `hitl:approve` / `hitl:reject` | Approver group and requester differs from actor |
 
 The application sends `{ "input": { "user": ..., "action": ..., "resource": ... } }`
 to OPA and expects the Data API response's `result` to be a boolean (or an object

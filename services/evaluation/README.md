@@ -11,8 +11,11 @@ Evaluation is an offline benchmark tool; it does not score every live chat turn.
   dataset, and result-storage defaults.
 - `pyproject.toml`, `uv.lock`: isolated evaluation dependencies.
 
-The service reads `NEMO_EVALUATOR_URL`, `EVAL_JSON_DIR`, and provider secrets
-from its environment.
+The service reads `NEMO_EVALUATOR_URL`, `EVAL_JSON_DIR`, provider secrets, and
+`EVALUATION_API_KEY` from its environment. Production requests (except the
+health endpoint) must include `X-Evaluation-API-Key`; the key is required at
+startup in production and must be supplied through a secret, not Helm values.
+Asynchronous requests start Temporal workflows and return a workflow status URL.
 
 ## Run
 

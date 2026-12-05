@@ -20,8 +20,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from datetime import datetime
-from typing import Dict, List, Optional, Sequence
+from collections.abc import Sequence
+from datetime import datetime, timezone
 
 import yaml
 from config.settings import SERVICE_CONFIG_DIR, LLMConfig
@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 _CFG_PATH = SERVICE_CONFIG_DIR / "evaluation.yaml"
 
 
-def _load_eval_config() -> Dict:
+def _load_eval_config() -> dict:
     """Load evaluation.yaml, substituting ${ENV_VAR:-default} placeholders."""
     if not _CFG_PATH.exists():
         return {}
@@ -77,8 +77,8 @@ class BenchmarkRunner:
 
     def __init__(
         self,
-        storage: Optional[EvalStorage] = None,
-        eval_config: Optional[Dict] = None,
+        storage: EvalStorage | None = None,
+        eval_config: dict | None = None,
     ) -> None:
         """Initialize the BenchmarkRunner instance."""
         self._cfg = dict(eval_config or _load_eval_config())
@@ -99,7 +99,7 @@ class BenchmarkRunner:
     # ------------------------------------------------------------------
 
     def _build_ragas_evaluator(
-        self, model_name: str, metrics: Optional[Sequence[str]] = None
+        self, model_name: str, metrics: Sequence[str] | None = None
     ) -> RagasEvaluator:
         """Build ragas evaluator."""
         ragas_cfg = self._cfg.get("ragas", {})
@@ -131,8 +131,8 @@ class BenchmarkRunner:
         self,
         current: EvalRunResult,
         threshold: float,
-        previous_runs: List[EvalRunResult],
-    ) -> List[str]:
+        previous_runs: list[EvalRunResult],
+    ) -> list[str]:
         """Return list of metric names that regressed beyond *threshold*."""
         if not previous_runs:
             return []
@@ -153,7 +153,7 @@ class BenchmarkRunner:
     async def run(
         self,
         request: TriggerEvalRequest,
-        report_id: Optional[str] = None,
+        report_id: str | None = None,
     ) -> BenchmarkReport:
         """
         Execute a full evaluation cycle and return the :class:`BenchmarkReport`.
@@ -169,13 +169,13 @@ class BenchmarkRunner:
         )
 
         # 1. Load samples
-        samples: List[EvalSample] = load_dataset_by_name(
+        samples: list[EvalSample] = load_dataset_by_name(
             dataset_name, eval_config=self._cfg
         )
 
         report = BenchmarkReport(
             report_id=report_id or "",
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc),
         )
 
         ragas_cfg = self._cfg.get("ragas", {})
@@ -210,13 +210,16 @@ class BenchmarkRunner:
                 )
 
         # 3. Run concurrently
-        run_results: List[EvalRunResult] = await asyncio.gather(
+        run_results: list[EvalRunResult] = await asyncio.gather(
             *coros, return_exceptions=False
         )
 
         # 4. Persist & assemble report
         threshold = float(self._cfg.get("regression_threshold", 0.05))
-        for run_result in run_results:
+        for index, run_result in enumerate(run_results):
+            if report_id:
+                # Activity retries must overwrite, not duplicate, persisted runs.
+                run_result.run_id = f"{report_id}-{index}"
             await self._storage.save(run_result)
             report.add_run(run_result)
 
@@ -244,16 +247,16 @@ class BenchmarkRunner:
         )
         return report
 
-    async def get_run(self, run_id: str) -> Optional[EvalRunResult]:
+    async def get_run(self, run_id: str) -> EvalRunResult | None:
         """Retrieve a single run from storage."""
         return await self._storage.get(run_id)
 
     async def list_runs(
         self,
         limit: int = 50,
-        backend: Optional[str] = None,
-        status: Optional[str] = None,
-    ) -> List[EvalRunResult]:
+        backend: str | None = None,
+        status: str | None = None,
+    ) -> list[EvalRunResult]:
         """List recent evaluation runs from storage."""
         return await self._storage.list_runs(
             limit=limit, backend=backend, status=status

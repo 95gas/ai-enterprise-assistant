@@ -4,24 +4,26 @@ import { lingui } from "@lingui/vite-plugin"
 import { defineConfig } from "vite"
 
 const mode = process.env.ENV_FLAG;
-const host = process.env.CONTAINER_SERVER_NAME;
-const port = process.env.CONTAINER_SERVER_PORT;
 const chatHost = process.env.CHAT_SERVICE_NAME || "chat-service";
-const ragHost = process.env.RAG_SERVICE_NAME || "rag-service";
+const knowledgeHost = process.env.KNOWLEDGE_SERVICE_NAME || "knowledge-service";
+const realtimeHost = process.env.REALTIME_SERVICE_NAME || "realtime-service";
 
 let URL = "";
 let CHAT_URL = "";
-let RAG_URL = "";
+let KNOWLEDGE_URL = "";
+let REALTIME_URL = "";
 
 if (mode === 'docker') {
-  URL = 'http://' + host + ':' + port
   CHAT_URL = 'http://' + chatHost + ':8000'
-  RAG_URL = 'http://' + ragHost + ':8000'
+  URL = CHAT_URL
+  KNOWLEDGE_URL = 'http://' + knowledgeHost + ':8000'
+  REALTIME_URL = 'http://' + realtimeHost + ':8000'
 }
 else{
-  URL = 'http://127.0.0.1:8080';
   CHAT_URL = 'http://127.0.0.1:8001'
-  RAG_URL = 'http://127.0.0.1:8002'
+  URL = CHAT_URL
+  KNOWLEDGE_URL = 'http://127.0.0.1:8002'
+  REALTIME_URL = 'http://127.0.0.1:8007'
 }
  
 export default defineConfig({
@@ -72,12 +74,12 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api/, '')
       },
       '/api/general/v0/docs': {
-        target: RAG_URL,
+        target: KNOWLEDGE_URL,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, '')
       },
       '/api/general/v0/retrieve': {
-        target: RAG_URL,
+        target: KNOWLEDGE_URL,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, '')
       },
@@ -87,7 +89,7 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api/, '')
       },
       '/socket.io': {
-        target: URL,
+        target: REALTIME_URL,
         changeOrigin: true,
         ws: true
       }

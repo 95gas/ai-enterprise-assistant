@@ -56,7 +56,7 @@
       "id": 2,
       "targets": [
         {
-          "expr": "up{job=\"rag-service\"}",
+          "expr": "up{job=\"knowledge-service\"}",
           "legendFormat": "RAG Service",
           "refId": "A"
         }
@@ -117,7 +117,7 @@
       "id": 4,
       "targets": [
         {
-          "expr": "sum(process_resident_memory_bytes{job=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor|ask-server\"}) / 1024 / 1024",
+          "expr": "sum(process_resident_memory_bytes{job=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor|ask-server\"}) / 1024 / 1024",
           "legendFormat": "Total RSS (MB)",
           "refId": "A"
         }
@@ -140,7 +140,7 @@
       "id": 10,
       "targets": [
         {
-          "expr": "sum by (job, route) (rate(http_server_requests_total{job=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor\"}[5m]))",
+          "expr": "sum by (job, route) (rate(http_server_requests_total{job=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor\"}[5m]))",
           "legendFormat": "{{job}} {{route}}",
           "refId": "A"
         }
@@ -163,12 +163,12 @@
       "id": 11,
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_request_duration_seconds_bucket{job=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_request_duration_seconds_bucket{job=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor\"}[5m])))",
           "legendFormat": "{{job}} p95",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(http_server_request_duration_seconds_bucket{job=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor\"}[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(http_server_request_duration_seconds_bucket{job=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor\"}[5m])))",
           "legendFormat": "{{job}} p50",
           "refId": "B"
         }
@@ -242,7 +242,7 @@
       "id": 30,
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"rag-service\",route=\"/general/v0/retrieve\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"knowledge-service\",route=\"/general/v0/retrieve\"}[5m])))",
           "legendFormat": "p95",
           "refId": "A"
         }
@@ -265,7 +265,7 @@
       "id": 31,
       "targets": [
         {
-          "expr": "sum by (status) (rate(http_server_requests_total{job=\"rag-service\",route=\"/general/v0/docs/process\"}[5m]))",
+          "expr": "sum by (status) (rate(http_server_requests_total{job=\"knowledge-service\",route=\"/general/v0/docs/process\"}[5m]))",
           "legendFormat": "HTTP {{status}}",
           "refId": "A"
         }
@@ -288,7 +288,7 @@
       "id": 40,
       "targets": [
         {
-          "expr": "process_resident_memory_bytes{job=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor|ask-server\"}",
+          "expr": "process_resident_memory_bytes{job=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor|ask-server\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -305,7 +305,7 @@
       "id": 50,
       "targets": [
         {
-          "expr": "{service_name=~\"chat-service|rag-service|auth-service|md-maker|md-ingestor|ask-server\"}",
+          "expr": "{service_name=~\"chat-service|knowledge-service|auth-service|md-maker|md-ingestor|ask-server\"}",
           "refId": "A"
         }
       ],

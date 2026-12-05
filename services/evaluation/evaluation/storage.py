@@ -14,14 +14,11 @@ the benchmark runner and API are storage-agnostic.
 from __future__ import annotations
 
 import json
-import os
-import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
-from src.features.evaluation.schemas import EvalRunResult, EvalStatus
+from src.features.evaluation.schemas import EvalRunResult
 from src.shared.logging.logger import DebugLogger
 
 _log = DebugLogger(class_name="EvalStorage", main_feature="EVALUATION")
@@ -127,22 +124,8 @@ class PostgresEvalStorage(EvalStorage):
     """
     Stores evaluation runs in a ``evaluation_runs`` table.
 
-    The table is created automatically on first use via SQLAlchemy Core.
-    Uses the existing :class:`PostgresManager` connection pool.
-    """
-
-    _TABLE_DDL = """
-    CREATE TABLE IF NOT EXISTS evaluation_runs (
-        run_id      TEXT PRIMARY KEY,
-        backend     TEXT NOT NULL,
-        dataset_name TEXT NOT NULL,
-        model_name  TEXT NOT NULL,
-        status      TEXT NOT NULL,
-        started_at  TIMESTAMPTZ,
-        finished_at TIMESTAMPTZ,
-        payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at  TIMESTAMPTZ DEFAULT NOW()
-    );
+    The table is provisioned by the application's Alembic migrations and uses
+    the existing :class:`PostgresManager` connection pool.
     """
 
     def __init__(self) -> None:
@@ -150,14 +133,7 @@ class PostgresEvalStorage(EvalStorage):
         from src.shared.connectors.postgres.base import get_postgres_manager
 
         self._pg = get_postgres_manager()
-        self._ensure_table()
-
-    def _ensure_table(self) -> None:
-        """Ensure table."""
-        from sqlalchemy import text
-
-        with self._pg.session() as sess:
-            sess.execute(text(self._TABLE_DDL))
+        self._pg.initialize()
 
     async def save(self, result: EvalRunResult) -> None:
         """Save the requested value."""

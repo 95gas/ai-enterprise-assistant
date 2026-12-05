@@ -743,6 +743,7 @@ const SidebarMenuSubButton = React.forwardRef<
 })
 SidebarMenuSubButton.displayName = "SidebarMenuSubButton"
 
+// This module intentionally exports the sidebar hook alongside its components.
 export {
   Sidebar,
   SidebarContent,
@@ -767,5 +768,6 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
+  // eslint-disable-next-line react-refresh/only-export-components
   useSidebar,
 }

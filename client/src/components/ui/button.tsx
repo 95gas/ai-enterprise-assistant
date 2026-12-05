@@ -54,4 +54,6 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 )
 Button.displayName = "Button"
 
+// Variant helpers are intentionally exported for composition in other controls.
+// eslint-disable-next-line react-refresh/only-export-components
 export { Button, buttonVariants }

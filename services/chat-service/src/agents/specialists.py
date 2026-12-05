@@ -15,6 +15,7 @@ from src.domain.knowledge.provenance import (
 )
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.agents.deps import ExecutionState
+from src.features.rag.chat.agents.code_agent_config import require_code_agent_enabled
 from src.features.rag.chat.agents.skills.registry import (
     SkillRegistry,
     render_skill_template,
@@ -360,6 +361,7 @@ async def run_code_specialist(
     web_search_enabled: bool = True,
 ) -> str:
     """Run code tasks through the smolagents CodeAgent and Docker executor."""
+    require_code_agent_enabled()
     return await run_smolagents_code_agent(
         factory,
         query,

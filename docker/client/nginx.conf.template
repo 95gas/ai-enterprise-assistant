@@ -1,8 +1,13 @@
 server {
-    listen 80;
+    listen 8080;
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
+    client_body_temp_path /tmp/client_temp;
+    proxy_temp_path /tmp/proxy_temp;
+    fastcgi_temp_path /tmp/fastcgi_temp;
+    uwsgi_temp_path /tmp/uwsgi_temp;
+    scgi_temp_path /tmp/scgi_temp;
 
     location = /healthz {
         access_log off;
@@ -10,8 +15,88 @@ server {
         return 200 "ok\n";
     }
 
+    location ^~ /api/general/v0/docs {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${KNOWLEDGE_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/general/v0/retrieve {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${KNOWLEDGE_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/general/v0/chats {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/general/v0/user_token {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/general/v0/settings {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/login {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/logout {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /api/hitl {
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     location /api/ {
-        proxy_pass http://${GATEWAY_SERVICE_HOST}:8080/;
+        proxy_pass http://${CHAT_SERVICE_HOST}:8000/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -20,7 +105,7 @@ server {
     }
 
     location /socket.io/ {
-        proxy_pass http://${GATEWAY_SERVICE_HOST}:8080/socket.io/;
+        proxy_pass http://${REALTIME_SERVICE_HOST}:8000/socket.io/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";

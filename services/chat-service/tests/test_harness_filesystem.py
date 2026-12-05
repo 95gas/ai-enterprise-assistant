@@ -88,7 +88,7 @@ def test_mutating_tool_is_paused_until_explicit_approval():
         asyncio.run(attempt())
     assert calls == []
 
-    gate.approve(approval.value.approval_id, decided_by="user@example.test")
+    gate.approve(approval.value.approval_id, decided_by="reviewer@example.test")
     assert asyncio.run(attempt(approval.value.approval_id)) == "Written."
     assert calls == [("write_file", arguments)]
 

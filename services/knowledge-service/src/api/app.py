@@ -18,7 +18,7 @@ from src.shared.telemetry import configure_fastapi_metrics
 
 settings = SettingsManager.get_instance().get_settings()
 ORIGINS = settings.system.allowed_origins
-PORT = int(os.getenv("RAG_SERVICE_PORT", "8002"))
+PORT = int(os.getenv("KNOWLEDGE_SERVICE_PORT", "8002"))
 
 
 @asynccontextmanager
@@ -33,8 +33,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="RAG Microservice",
-    description="Handles document ingestion, retrieval, deletion, and knowledge management.",
+    title="Knowledge Service",
+    description="Handles document APIs, ingestion workflow submission, and retrieval.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -46,7 +46,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-configure_fastapi_metrics(app, "rag-service")
+configure_fastapi_metrics(app, "knowledge-service")
 
 
 @app.get("/healthcheck")

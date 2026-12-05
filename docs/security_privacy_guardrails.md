@@ -23,7 +23,7 @@ flowchart TD
 ## 1. Identity & Authentication (`services/auth-service/src/`)
 
 - **Local Database Authentication**:
-  - The Flask gateway authenticates users with `AuthService` and stores the authenticated identity in a signed Flask session cookie.
+  - The chat service issues an HttpOnly access-token cookie after delegating login to auth-service; chat and knowledge APIs verify the token through auth-service.
   - Password verification and user lookup are implemented by `services/auth-service/src/`.
   - The standalone Authentication FastAPI service can also verify PostgreSQL users and issue bearer JWTs.
 - **JWT Session Management (`jwt_manager.py`)**:
@@ -71,7 +71,7 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `services/chat
   - Search-tool entitlements come from policy groups (`web-search-enabled`, `document-search-enabled`, or `demo-full-access`); chat requests cannot grant themselves tool access. Document-level visibility filtering remains an additional resource-level check.
   - Docker Compose and Helm run OPA with the Rego policy; backend decisions go to `OPA_URL`. There is no local policy fallback or authorization bypass: a missing OPA URL, server error, or malformed response is denied.
   - Exposes `POST /authorize` on the Authentication Service. Knowledge-service uploads, individual document reads, and deletes call the corresponding Rego actions through the knowledge API authorization helper. Document listing and retrieval also retain group-based database filters; see `opa_implementation_gap.md` for the remaining enforcement boundary.
-- **Metadata-Driven Access Control (`services/retriever-service/src/retrieval/filters.py`)**:
+- **Metadata-Driven Access Control (`services/knowledge-service/src/retrieval/filters.py`)**:
   - Every ingested document chunk in the Neo4j-backed vector index carries visibility metadata.
   - At query time, the retriever applies mandatory access predicates to vector and full-text searches, preventing retrieval of unauthorized chunks.
 - **Scoped document retrieval**:
@@ -84,5 +84,5 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `services/chat
 - **No Hardcoded Secrets**: API keys, database passwords, S3 secret keys, Neo4j credentials, and JWT signing secrets are loaded from the shared, git-ignored `config/secrets.env` or container environment variables.
 - **Service Account Credentials**: External cloud credentials (such as `config/google_credentials.json`) are isolated in `config/` and excluded from container build contexts via `.dockerignore`.
 - **Google Workspace OAuth grants**: The optional Workspace integration is deployment-disabled by default, then requires per-user opt-in and Google consent. OAuth uses a one-use state plus PKCE; token JSON is Fernet-encrypted in `google_workspace_accounts` with a deployment-only key. Per-tool MCP calls use a temporary one-user credential directory and remove it after the call. Never log tokens or commit the encryption key. See [Google Workspace Integration](google_workspace_integration.md) for setup and rotation requirements.
-- **Workspace HITL**: Gmail body/attachment reads and Workspace mutations are approved inline. Approvals are bound to the user, chat, exact tool, and argument hash; unrecognized operation names are gated by default, and the backend verifies ownership before accepting an approve/reject decision.
+  - **Workspace HITL**: Gmail body/attachment reads and Workspace mutations are approval-gated. Decisions require an authorized person other than the requester, are bound to the user, chat, exact tool, and argument hash, and transition atomically from pending. Audit logs record actor/request metadata without logging tool arguments.
 - **In-App Privacy Documentation**: English and Italian GDPR/data-privacy notices are bundled directly in the client (`client/src/docs/privacy.en.md`, `privacy.it.md`) and accessible via `/privacy` (`PrivacyPage.tsx`).

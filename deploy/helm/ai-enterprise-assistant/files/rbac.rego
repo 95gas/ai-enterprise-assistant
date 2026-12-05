@@ -4,9 +4,24 @@ import rego.v1
 
 default allow := false
 
-# Admins are allowed to perform any action
+# Admins bypass normal checks, except human decisions which must be made by a
+# different person than the requester.
 allow if {
     "admin" in input.user.groups
+    input.action in {
+        "chat:invoke",
+        "chat:read",
+        "chat:write",
+        "chat:delete",
+        "tool:web_search",
+        "tool:doc_search",
+        "document:upload_common",
+        "document:upload_private",
+        "document:read",
+        "document:delete",
+    }
+    input.action != "hitl:approve"
+    input.action != "hitl:reject"
 }
 
 # Chat actions
@@ -57,10 +72,5 @@ allow if {
     input.action in {"hitl:approve", "hitl:reject"}
     some group in input.user.groups
     group in {"admin", "hitl_approvers", "approvers"}
-}
-
-allow if {
-    input.action in {"hitl:approve", "hitl:reject"}
-    input.user.email != ""
-    input.resource.requested_by == input.user.email
+    input.user.email != input.resource.requested_by
 }

@@ -2,21 +2,21 @@
 
 The primary API document-ingestion path is **Temporal-orchestrated**: raw file → Markdown extraction via `md_maker` → Markdown storage in S3, chunking, and embedding/indexing via `md_ingestor` → Neo4j vector and full-text indexes. `md_maker` writes extracted Markdown pages to staging; `md_ingestor` uploads those pages to S3 and indexes their chunks. The ingestion services also expose task endpoints independently of the Temporal workflow. The system carries **UUIDv7 `KnowledgeSourceID` provenance** (`packages/common/src/domain/knowledge/provenance.py`) into retrieval and citations.
 
-Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`services/gateway-service/api/ingest.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
+Every document, image, web page, and external-KB chunk carries a stable `KnowledgeSourceID` (RFC 9562 UUIDv7) traced from upload (`services/knowledge-service/src/api/routes/ingestion.py` / `DocumentToProcess`) through conversion (`md_maker`), S3 storage and chunking/embedding (`md_ingestor`), Neo4j indexing, retrieval (`normalize_nodes_to_sources`), and final citation (`Source.knowledge_source_id`).
 
 ### Live document processing status
 
-The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed/cancelled states. Events emitted during page processing include that page's zero-based index and the document's page count, allowing the UI to show document-level progress without restarting at each page. The gateway and worker services share the configured Redis Socket.IO message queue so updates are delivered across process boundaries. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
+The upload screen receives `docs-progress` Socket.IO events for its own socket while `POST /general/v0/docs/process` waits on the Temporal workflow. Events report queued, extraction/Markdown conversion, table analysis and description, chunking (with chunk count), embedding, Markdown storage, indexing, and ready/failed/cancelled states. Events emitted during page processing include that page's zero-based index and the document's page count, allowing the UI to show document-level progress without restarting at each page. The knowledge service and workers publish through Redis to `realtime-service`, which owns browser connections. A failed stage includes a safe user-facing error; full diagnostics remain in service logs.
 
 ### Per-document cancellation and indexing
 
-The upload UI can stop an individual queued or active document through `POST /general/v0/docs/process/{source_id}/cancel`; other documents in the same upload continue. Cancellation is owner-scoped and recorded in Redis so the gateway and Temporal workers observe the same request. Extraction and embedding check for cancellation between processing operations; an already-running extraction or embedding request may finish before the stop takes effect.
+The upload UI can stop an individual queued or active document through `POST /general/v0/docs/process/{source_id}/cancel`; other documents in the same upload continue. Cancellation is owner-scoped and recorded in Redis so knowledge-service and Temporal workers observe the same request. Extraction and embedding check for cancellation between processing operations; an already-running extraction or embedding request may finish before the stop takes effect.
 
 `md_ingestor` stages all pages' chunks and embeddings in memory and writes them to the vector store once per document, rather than indexing page-by-page. If cancellation races with the final write, the ingestor removes that document's S3 Markdown and vector-store data. Temporary Markdown and upload provenance are also cleaned up. A cleanup failure is reported as a processing failure rather than a successful stop. Staging a whole document before indexing increases memory use for large documents.
 
 ### Duplicate detection on upload
 
-`POST /general/v0/docs/process` (`services/retriever-service/src/api/routes/ingestion.py`) checks each file for duplicates before it is written to the temporary directory or queued for Temporal. The check is `Neo4jDBManager.check_duplicate_doc(s3_bucket, s3_path, filename)` (`packages/common/src/shared/connectors/neo4j/manager.py`), which counts `Chunk` nodes matching all three values exactly. A match skips the file with `"File already stored."`; skipped files are returned in `result["skipped"]`, and if every file is skipped the endpoint returns HTTP 400. The upload UI also ignores a dropped file whose name is already in the current selection, and the legacy Flask route (`services/gateway-service/api/ingest.py`) additionally rejects a filename repeated within the same request (`"File duplicated."`).
+`POST /general/v0/docs/process` (`services/knowledge-service/src/api/routes/ingestion.py`) checks each file for duplicates before it is written to the temporary directory or queued for Temporal. The check is `Neo4jDBManager.check_duplicate_doc(s3_bucket, s3_path, filename)` (`packages/common/src/shared/connectors/neo4j/manager.py`), which counts `Chunk` nodes matching all three values exactly. A match skips the file with `"File already stored."`; skipped files are returned in `result["skipped"]`, and if every file is skipped the endpoint returns HTTP 400. The upload UI also ignores a dropped file whose name is already in the current selection; duplicate names within a single request are rejected as `"File duplicated."`.
 
 Filenames are normalised with `sanitize_name` before the check: any character outside `a-zA-Z0-9-` in the base name becomes `_`, so `Report v1.pdf` and `Report_v1.pdf` count as the same document.
 
@@ -59,7 +59,7 @@ flowchart LR
         Neo4j[("Neo4j Vector & Full-Text Indexes")]
     end
 
-    subgraph Retrieval["Stage 3: Knowledge Retrieval (services/retriever-service/src/)"]
+    subgraph Retrieval["Stage 3: Knowledge Retrieval (services/knowledge-service/src/)"]
         Filter["Metadata & RBAC Filters<br/>(retrieval/filters.py)"]
         Retriever["Vector + Full-Text Retriever<br/>(retrieval/retriever.py)"]
         Rerank["Cross-Encoder / LLM Reranker<br/>(retrieval/reranker.py)"]
@@ -111,13 +111,13 @@ The **`md_ingestor`** microservice consumes validated Markdown from `md_maker` (
    - Stages all pages for a document before converting its embedded chunks and metadata into vector-store records.
    - Upserts chunk text, embeddings, and metadata into Neo4j via `packages/common/src/domain/knowledge/vector/manager.py`.
 
-## Stage 3: Knowledge-Retrieval (`services/retriever-service/src/`)
+## Stage 3: Knowledge-Retrieval (`services/knowledge-service/src/`)
 
 When a user or agent submits a query, the retriever executes vector and full-text searches against the Neo4j indexes:
 
 ### 1. Pre-Retrieval Metadata & Security Filtering (`retrieval/filters.py`)
 - Translates user RBAC permissions and selected documents, pages, and chunks into backend-native predicates for the indexed chunks.
-- Retrieval and ingestion implementations live under `services/retriever-service/`,
+- Retrieval and ingestion implementations live under `services/knowledge-service/`,
   `services/md-maker/`, and `services/md-ingestor/`; see those service READMEs
   for their current test coverage.
 

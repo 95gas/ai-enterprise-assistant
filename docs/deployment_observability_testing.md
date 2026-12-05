@@ -16,10 +16,9 @@ docker compose --file docker/docker-compose.yml --env-file config/secrets.env up
 
 The Compose file builds each Python API/worker with its own service project and
 lockfile. `docker/services/Dockerfile.microservice` adds `packages/common/src`
-to the runtime image and assembles compatibility import paths. The Flask
-compatibility gateway is the Compose service `server`, built with
-`docker/services/Dockerfile`; its source project is `services/gateway-service/`.
-The gateway initializes the relational schema before serving requests.
+to the runtime image and assembles compatibility import paths. Chat, knowledge,
+and realtime services receive browser requests directly; the one-shot
+`db-migrate` service applies Alembic revisions before API services start.
 
 Use `start-dev.ps1` for the same Compose-backed startup, or select only the
 needed Compose service:
@@ -35,23 +34,23 @@ service under `services/<service>/config/`. See [`config/README.md`](../config/R
 
 ## Temporal and document processing
 
-`temporal-worker` registers extraction, ingestion, and deletion activities on
-the configured task queue. It calls `md-maker` and `md-ingestor`; the retriever
-service starts the document workflows. Evaluation has REST background tasks;
-the evaluation workflow definition is not currently registered with a matching
-worker activity.
+`temporal-worker` registers document workflows and the evaluation activity on
+the configured orchestration queue. The Markdown-maker and ingestor each run
+their own Temporal activity workers; the orchestration worker schedules work on
+`ask-md-maker` and `ask-md-ingestor`. The evaluation API starts Temporal
+workflows for asynchronous runs; poll `/evaluate/workflows/{workflow_id}`.
 
 Useful checks:
 
 ```powershell
 docker compose --file docker/docker-compose.yml --env-file config/secrets.env ps
-docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs --tail 100 server chat-service rag-service
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs --tail 100 chat-service knowledge-service realtime-service
 ```
 
 ## Observability
 
-Prometheus scrapes service `/metrics` endpoints. When enabled, the gateway sends
-OTLP logs and traces through the OpenTelemetry Collector to Loki and Tempo;
+Prometheus scrapes service `/metrics` endpoints. Services send OTLP logs and
+traces through the OpenTelemetry Collector to Loki and Tempo;
 Grafana provides dashboards. Start the optional stack with:
 
 ```powershell
@@ -65,7 +64,8 @@ at `http://localhost:3000`; local demo credentials are controlled by
 
 ## Tests
 
-The currently maintained focused suites are owned by their services:
+The currently maintained focused suites are owned by their services and shared
+packages:
 
 ```powershell
 cd services/chat-service
@@ -75,16 +75,21 @@ uv run python -m pytest tests
 cd ../local-filesystem-agent
 uv sync --locked --group dev
 uv run python -m pytest tests
+
+cd ../..
+$env:PYTHONPATH = "$PWD\packages\common;$PWD"
+uv run --project services/chat-service --locked pytest packages/common/tests
 ```
 
 The local filesystem suite includes the real WebSocket bridge and mounted-folder
-boundary checks. For other services, resolve the environment with
+boundary checks. Shared-package tests cover chat owner-scoping, login throttling,
+and Alembic baseline/rollback behavior. Rego unit tests run with
+`opa test config/opa -v`. For other services, resolve the environment with
 `uv sync --locked` from that service directory before adding/running its tests.
 
 ## Evaluation
 
 The evaluation API listens on port `8012`; its YAML and datasets are under
 `services/evaluation/config/`. Compose mounts result storage at `/app/data/eval_results`.
-The service supports Ragas and NeMo evaluator runs; asynchronous API requests
-use process-local FastAPI background tasks, so use a durable workflow before
-relying on restart-safe evaluation runs.
+The service supports Ragas and NeMo evaluator runs; asynchronous requests are
+accepted only after Temporal confirms workflow start and return a status URL.

@@ -1,21 +1,21 @@
 import os
-from typing import Optional
 
-from src.features.temporal.config import temporal_enabled
 from src.features.temporal.activities import (
+    delete_document_activity,
     extract_document_activity,
     ingest_document_activity,
-    delete_document_activity,
+    run_evaluation_activity,
 )
+from src.features.temporal.config import temporal_enabled
 from src.features.temporal.workflows import ALL_WORKFLOWS
 
 
 async def run_microservices_worker(
-    target: Optional[str] = None,
-    namespace: Optional[str] = None,
-    task_queue: Optional[str] = None,
+    target: str | None = None,
+    namespace: str | None = None,
+    task_queue: str | None = None,
 ) -> None:
-    """Run the microservices Temporal worker executing extraction, ingestion, and deletion activities."""
+    """Run workflow orchestration and evaluation activities."""
     if not temporal_enabled():
         raise RuntimeError("Temporal orchestration is disabled.")
 
@@ -35,25 +35,35 @@ async def run_microservices_worker(
     client = await Client.connect(server_target, namespace=client_namespace)
 
     @activity.defn(name="extract_document_activity")
-    async def extract_activity(payload: dict) -> dict:
-        """Extract activity."""
+    async def legacy_extract_activity(payload: dict) -> dict:
+        """Drain workflows created before service-bound activity queues."""
         return await extract_document_activity(payload)
 
     @activity.defn(name="ingest_document_activity")
-    async def ingest_activity(payload: dict) -> dict:
-        """Run the document-ingestion activity."""
+    async def legacy_ingest_activity(payload: dict) -> dict:
+        """Drain workflows created before service-bound activity queues."""
         return await ingest_document_activity(payload)
 
     @activity.defn(name="delete_document_activity")
-    async def delete_activity(payload: dict) -> dict:
-        """Delete activity."""
+    async def legacy_delete_activity(payload: dict) -> dict:
+        """Drain workflows created before service-bound activity queues."""
         return await delete_document_activity(payload)
+
+    @activity.defn(name="run_evaluation_activity")
+    async def evaluation_activity(payload: dict) -> dict:
+        """Run evaluation work as a Temporal activity."""
+        return await run_evaluation_activity(payload)
 
     worker = Worker(
         client,
         task_queue=queue,
         workflows=ALL_WORKFLOWS,
-        activities=[extract_activity, ingest_activity, delete_activity],
+        activities=[
+            legacy_extract_activity,
+            legacy_ingest_activity,
+            legacy_delete_activity,
+            evaluation_activity,
+        ],
     )
 
     print(

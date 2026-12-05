@@ -11,10 +11,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
-
 
 # ---------------------------------------------------------------------------
 # Enumerations
@@ -76,20 +75,20 @@ class EvalSample(BaseModel):
     )
     question: str = Field(..., description="The user question.")
     answer: str = Field(..., description="The model-generated answer.")
-    contexts: List[str] = Field(
+    contexts: list[str] = Field(
         default_factory=list,
         description="Retrieved context chunks used to generate the answer.",
     )
-    ground_truth: Optional[str] = Field(
+    ground_truth: str | None = Field(
         None,
         description="Reference answer for recall/precision metrics.",
     )
     # Optional provenance link
-    knowledge_source_ids: List[str] = Field(
+    knowledge_source_ids: list[str] = Field(
         default_factory=list,
         description="KnowledgeSourceIDs of the retrieved chunks (provenance).",
     )
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -102,7 +101,7 @@ class MetricResult(BaseModel):
 
     metric: MetricName
     score: float = Field(..., ge=0.0, le=1.0)
-    raw: Optional[Dict[str, Any]] = Field(
+    raw: dict[str, Any] | None = Field(
         None, description="Raw backend payload for debugging."
     )
 
@@ -127,16 +126,16 @@ class EvalRunResult(BaseModel):
     dataset_name: str = Field(..., description="Name of the test dataset used.")
     model_name: str = Field(..., description="LLM / embedding model under evaluation.")
     status: EvalStatus = EvalStatus.PENDING
-    started_at: Optional[datetime] = None
-    finished_at: Optional[datetime] = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
 
     # Aggregate metric scores (mean across all samples)
-    aggregate_scores: Dict[str, float] = Field(default_factory=dict)
+    aggregate_scores: dict[str, float] = Field(default_factory=dict)
     # Per-sample detail
-    sample_results: List[Dict[str, Any]] = Field(default_factory=list)
+    sample_results: list[dict[str, Any]] = Field(default_factory=list)
 
-    error: Optional[str] = None
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
     class Config:
         use_enum_values = True
@@ -158,8 +157,8 @@ class BenchmarkReport(BaseModel):
         default_factory=lambda: str(uuid.uuid4()),
     )
     created_at: datetime = Field(default_factory=datetime.utcnow)
-    runs: List[EvalRunResult] = Field(default_factory=list)
-    summary: Dict[str, Any] = Field(
+    runs: list[EvalRunResult] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(
         default_factory=dict,
         description="High-level digest: best/worst metrics, regression flags, etc.",
     )
@@ -171,7 +170,7 @@ class BenchmarkReport(BaseModel):
 
     def _refresh_summary(self) -> None:
         """Recompute the summary from all attached runs."""
-        all_scores: Dict[str, List[float]] = {}
+        all_scores: dict[str, list[float]] = {}
         for run in self.runs:
             for metric, score in run.aggregate_scores.items():
                 all_scores.setdefault(metric, []).append(score)
@@ -198,11 +197,11 @@ class TriggerEvalRequest(BaseModel):
         "default",
         description="Name of the dataset defined in the evaluation service config.",
     )
-    model_name: Optional[str] = Field(
+    model_name: str | None = Field(
         None,
         description="Override the model to evaluate (uses config default if omitted).",
     )
-    metrics: Optional[List[str]] = Field(
+    metrics: list[str] | None = Field(
         None,
         description="Subset of metrics to run. Runs all configured metrics if omitted.",
     )
@@ -220,6 +219,9 @@ class EvalRunSummary(BaseModel):
     dataset_name: str
     model_name: str
     status: str
-    started_at: Optional[datetime]
-    finished_at: Optional[datetime]
-    aggregate_scores: Dict[str, float]
+    started_at: datetime | None
+    finished_at: datetime | None
+    aggregate_scores: dict[str, float]
+    status_url: str | None = Field(
+        None, description="Poll this URL for a durable asynchronous workflow's status."
+    )

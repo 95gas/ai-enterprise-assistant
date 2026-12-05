@@ -1,8 +1,9 @@
-import os, json, re
+import json
+import os
+import re
 from pathlib import Path
 from flask import Response
-from datetime import datetime, timezone
-from pathvalidate import sanitize_filepath
+from datetime import datetime
 from typing import List, Any, Dict, Union, Optional, Callable
 from src.domain.knowledge.nodes import BaseNode, MetadataMode, TextNode
 
@@ -143,8 +144,11 @@ class DocIngestor:
         :param item: The Document object containing markdown pages to upload.
         """
         pages_payload = []
-        for p in item.markdown_pages:
-            if os.path.exists(p.filepath):
+        page_indexes = []
+        for page_index, p in enumerate(item.markdown_pages):
+            if p.s3_page:
+                continue
+            if p.filepath and os.path.exists(p.filepath):
                 with open(p.filepath, "r", encoding="utf-8") as f:
                     content = f.read()
                 pages_payload.append(
@@ -154,20 +158,27 @@ class DocIngestor:
                         "metadata": {},
                     }
                 )
+                page_indexes.append(page_index)
             else:
                 self.logger.warning(f"File {p.filepath} not found for S3 upload.")
                 raise FileNotFoundError(str(p.filepath))
 
         try:
-            s3_results = self.db_manager_s3.upload_markdowns(
-                filename=item.filename,
-                markdowns=pages_payload,
-                s3_bucket=item.s3_bucket,
-                s3_path=item.s3_path,
+            s3_results = (
+                self.db_manager_s3.upload_markdowns(
+                    filename=item.filename,
+                    markdowns=pages_payload,
+                    s3_bucket=item.s3_bucket,
+                    s3_path=item.s3_path,
+                )
+                if pages_payload
+                else []
             )
             # Update S3 references in the MarkdownPage objects
-            for i, res in enumerate(s3_results):
-                item.markdown_pages[i].s3_page = res.get("metadata", {}).get("s3_page")
+            for page_index, result in zip(page_indexes, s3_results):
+                item.markdown_pages[page_index].s3_page = result.get("metadata", {}).get(
+                    "s3_page"
+                )
             self.logger.success(
                 f"Successfully uploaded {len(pages_payload)} pages to S3 for document: {item.og_filename}"
             )
