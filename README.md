@@ -86,7 +86,37 @@ for the default model configuration.
    .\start-dev.ps1 -Service chat-service
    ```
 
-4. Create a user, if needed:
+4. Optionally provision the development test users. The script prompts for one
+   password and applies it to these local-only accounts; choose a password that
+   is not used anywhere else:
+
+   ```powershell
+   docker compose --file docker/docker-compose.yml `
+     --env-file config/secrets.env exec auth-service `
+     python -m scripts.create_demo_users
+   ```
+
+   These are development-only accounts:
+
+   | Account | Access | Document visibility groups |
+   | --- | --- | --- |
+   | `sales.reader@example.com` | Document search | `demo-sales` |
+   | `sales.uploader@example.com` | Document search, common uploads | `demo-sales` |
+   | `hr.reader@example.com` | Document search | `demo-hr` |
+   | `cross-team.reader@example.com` | Document search | `demo-sales`, `demo-hr` |
+   | `private.uploader@example.com` | Document search, private uploads | `demo-private` |
+   | `web.researcher@example.com` | Web search only | — |
+
+   To try document visibility, sign in as `sales.uploader@example.com`, upload
+   a document to the common collection, and assign visibility group
+   `demo-sales`. The sales and cross-team readers should be able to find it;
+   the HR reader should not. Assign `demo-hr` to an HR document to test the
+   reverse, or both groups to make a document visible to both teams. Collection
+   selection (common/private) controls upload permission; visibility groups
+   control document access. See [Permissions and groups](docs/permissions_and_groups.md#development-personas-and-document-visibility)
+   for more detail.
+
+5. Create an individual account instead, if needed:
 
    ```powershell
    docker compose --file docker/docker-compose.yml `
@@ -130,7 +160,7 @@ for the default model configuration.
    groups during login; see the permissions guide for how those rules interact
    with the saved account.
 
-5. Open `http://localhost:5173`. Service API docs are available on their local
+6. Open `http://localhost:5173`. Service API docs are available on their local
     ports: chat `8001`, knowledge `8002`, auth `8003`, Markdown maker `8005`,
     Markdown ingestor `8006`, realtime `8007`, and evaluation `8012`.
 

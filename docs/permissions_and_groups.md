@@ -59,7 +59,7 @@ independent authorization layers.
 
 ## Create users with different capabilities
 
-The root [Quick start](../README.md#quick-start-with-docker-compose) shows the
+The root [development quick start](../README.md#development-with-docker-compose) shows the
 initial user-creation command. To create additional accounts, run the same
 script from the root; it prompts for a password and creates or updates the
 PostgreSQL-backed account:
@@ -163,6 +163,47 @@ same intended policy/configuration to all relevant services, and do not add
 untrusted user-controlled group names. `config/users.yaml` is loaded by the
 shared settings loader; a Compose service restart may be needed after editing
 configuration that is already loaded into a running process.
+
+## Development personas and document visibility
+
+The development Compose stack mounts `config/users.development.yaml` into the
+auth service. It is intentionally separate from `config/users.yaml`, so these
+test entitlements are not included in production configuration. Create or reset
+the local accounts with:
+
+```powershell
+docker compose --file docker/docker-compose.yml `
+  --env-file config/secrets.env exec auth-service `
+  python -m scripts.create_demo_users
+```
+
+The script prompts for a shared local password and confirmation. It is
+development-only and requires `APP_ENV=development`, which the development
+Compose stack sets.
+
+| Account | Tool access | Visibility groups | Upload permission |
+| --- | --- | --- | --- |
+| `sales.reader@example.com` | Document search | `demo-sales` | None |
+| `sales.uploader@example.com` | Document search | `demo-sales` | Common collection |
+| `hr.reader@example.com` | Document search | `demo-hr` | None |
+| `cross-team.reader@example.com` | Document search | `demo-sales`, `demo-hr` | None |
+| `private.uploader@example.com` | Document search | `demo-private` | Private collection |
+| `web.researcher@example.com` | Web search only | None | None |
+
+To test document isolation, sign in as `sales.uploader@example.com` and upload a
+document to the common collection with visibility group `demo-sales`. The sales
+reader and cross-team reader should be able to find it; the HR reader should
+not. Upload another document with visibility group `demo-hr` to test the reverse
+boundary. A document intended for both teams should have both groups set. For
+private uploads, use `private.uploader@example.com` and set `demo-private` as
+the document visibility group.
+
+The collection (common/private) controls where an upload is stored and requires
+the corresponding upload permission. `visibility_groups` control who can
+discover and access the document; they are separate settings. Use the exact
+group names shown above in the upload form. After changing the development
+mapping file, restart `auth-service` and sign in again for the updated groups to
+take effect.
 
 ## Configure upload permissions by group
 
