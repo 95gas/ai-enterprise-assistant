@@ -98,12 +98,14 @@ Configuration and environment files:
 
 - `settings.py`: Pydantic-backed settings loader for system and model settings.
 - `system.yaml`: ports, origins, theme, worker/device settings, and storage structure.
-- `chat.yaml`: chat history, web search, attachment limits, and chat/guardrail models.
+- `chat.yaml`: chat history, web search, attachment limits, agent model settings,
+  skill selections, and guardrail configuration. Chat-agent system prompts live in
+  `features/rag/chat/agents/skills/` rather than inline YAML.
 - `models.yaml`: providers and model assignments.
 - `ingestion.yaml`: chunking and ingestion limits.
 - `evaluation.yaml`: evaluators, metrics, datasets, and storage.
 - `users.yaml`: default user limits and group mappings.
-- `opa/rbac.rego`: remote OPA policy source.
+- `opa/rbac.rego`: Rego policy source used by Compose and mirrored into the Helm chart (with a sync test).
 - `logger_config.yaml`: Python/Uvicorn logging configuration.
 - `secrets.env.example`: secret/key template. `secrets.env` is local and excluded
   from version control.
@@ -159,7 +161,7 @@ Directory: `features/authentication/`
 - `jwt_manager.py`: JWT creation and validation.
 - `client.py`: FastAPI dependency used by sibling services to verify bearer
   users.
-- `opa.py`: local OPA-style RBAC decisions and permission dependencies.
+- `opa.py`: remote OPA client and fail-closed RBAC decisions.
 - `errors.py`: authentication-specific exceptions.
 
 Typical flow: route dependency `require_user` -> auth client/JWT -> user repository
@@ -187,8 +189,12 @@ Directory: `features/rag/chat/`
   - `orchestrator.py`: plans intent, invokes specialists, and synthesizes results.
   - `planner.py`, `specialists.py`, and `synthesizer.py`: task planning,
     specialized work, and final-answer generation.
-- `tools/`: chat attachment parsing, sandbox execution, document/web search, and
-  `google_workspace.py` (encrypted per-user grant handling, MCP subprocess
+  - `smolagents_code_agent.py`: OpenRouter-backed smolagents CodeAgent using
+    DockerExecutor and chat-scoped approval.
+  - `skills/`: standard `SKILL.md` prompt/metadata definitions, the cached skill
+    registry, and the intent router's few-shot reference examples.
+- `tools/`: chat attachment parsing, document/web search, the smolagents SearXNG
+  adapter, and `google_workspace.py` (encrypted per-user grant handling, MCP subprocess
   lifecycle, full tool discovery, and HITL policy checks).
 - `shared/agent_runtime/`: execution context, streaming events, and the LLM
   factory with centralized token usage recording.
@@ -338,7 +344,6 @@ parsing, telemetry, and evaluation. Tests should import modules by their current
 - `server/DB_initialization.py`: PostgreSQL database initialization.
 - `observability/`: OpenTelemetry, Prometheus, Loki, Tempo, and Grafana configs.
 - `searxng/`: web-search settings.
-- `code-sandbox/`: isolated code-runner assets.
 
 Docker Compose starts backing infrastructure and application entry points. It
 also supplies environment variables and volumes to the services.

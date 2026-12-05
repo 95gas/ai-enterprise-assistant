@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from src.features.authentication.client import require_user
+from src.features.rag.knowledge.api.authorization import require_upload_permission
 from src.features.rag.knowledge.api.common import (
     DATE_FORMAT,
     FAST_SUPPORTED_MIMES,
     convert_paths,
     file_manager,
     logger,
-    require_upload_permission,
     sanitize_name,
 )
 from src.features.rag.knowledge.api.dependencies import get_knowledge_agent
@@ -55,7 +55,7 @@ async def process_files(
                 s3_path = form.get(f"s3_path_{i}", "Common")
                 method = form.get(f"method_{i}", "full")
 
-                require_upload_permission(user, s3_bucket)
+                await require_upload_permission(user, s3_bucket)
                 if s3_bucket == "users":
                     s3_path = "Private"
 
@@ -175,7 +175,7 @@ async def orchestrate_ingestion(
 
         docs = json.loads(docs_str)
         for doc in docs:
-            require_upload_permission(user, doc.get("s3_bucket", "shared"))
+            await require_upload_permission(user, doc.get("s3_bucket", "shared"))
 
         temporal_client = request.app.state.temporal_client
         if temporal_enabled() and temporal_client:

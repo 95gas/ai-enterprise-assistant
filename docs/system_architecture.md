@@ -99,7 +99,7 @@ The document-processing task APIs (`md_maker` and `md_ingestor`) share the task-
   - `api/schemas.py`, `api/common.py`, and `api/dependencies.py`: Request models, shared API helpers, and app-scoped dependencies.
   - `core/service.py` and `core/chat_history.py`: Chat execution, guardrails, file persistence, and conversation context/history management.
   - `agents/`: Composition-based planner, orchestrator, specialists, and final-answer synthesizer.
-   - `tools/`: Attachment parsing, sandbox execution, document/web search, and the per-user `google_workspace_mcp` bridge.
+    - `tools/`: Attachment parsing, document/web search, the SearXNG-backed smolagents tool, and the per-user `google_workspace_mcp` bridge.
    - `shared/agent_runtime/` and `shared/hitl/`: Chat-scoped runtime/events/token accounting and approval handling, including Gmail content reads and Workspace mutations.
    - `api/routes/google_workspace.py`: Preferences and OAuth/account lifecycle for direct bearer-authenticated chat-service clients; the browser-facing equivalents are registered in the Flask gateway's `src/api/conversation.py`.
 
@@ -171,7 +171,7 @@ S3, and NeMo Guardrails load their configuration files directly:
 | `ingestion.yaml` | Chunking, date formatting, and private-document limits. |
 | `users.yaml` | Default account limits, group mappings, and permission rules. |
 | `evaluation.yaml` | Evaluation model, enabled evaluators, metrics, datasets, and result storage. |
-| `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback is implemented in `src/features/authentication/opa.py`. |
+| `opa/rbac.rego` | Authorization policy loaded by the Docker Compose OPA service and mirrored into Helm; the application sends decisions to OPA and fails closed if it is unavailable. |
 
 Google Workspace is an opt-in integration configured through environment
 secrets, not YAML. The browser-facing OAuth routes are served by the Flask

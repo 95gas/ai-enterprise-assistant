@@ -202,7 +202,7 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
               )}
             </PopoverContent>
           </Popover>
-          {(message.length >= 100 || maximize) && (
+          {(message.length >= 100 || message.split("\n").length > 10 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
               {maximize ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
             </Button>

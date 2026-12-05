@@ -18,7 +18,6 @@ from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInpu
 from src.features.rag.chat.agents.orchestrator import OrchestratorAgent
 from src.features.rag.chat.agents.planner import IntentPlanner
 from src.features.rag.chat.shared.agent_runtime.runtime import Context, StartEvent
-from src.features.rag.chat.tools.code_sandbox import CodeSandboxTool
 from src.features.rag.chat.tools.doc_search import process_nodes
 from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 
@@ -145,7 +144,6 @@ def test_small_talk_skips_the_routing_model():
         agent_factory=_Factory(),
         web_search=None,
         doc_search=None,
-        code_sandbox=CodeSandboxTool(),
         vision_runner=None,
         reporter=_Reporter(),
         user=None,
@@ -174,13 +172,19 @@ def test_bounded_retry_runs_once_when_search_finds_nothing():
             calls.append(query)
             if len(calls) == 1:
                 return []
-            return [Source(type="docs", filename="policy.md", text="Refund is 30 days.", id="src-1")]
+            return [
+                Source(
+                    type="docs",
+                    filename="policy.md",
+                    text="Refund is 30 days.",
+                    id="src-1",
+                )
+            ]
 
     deps = OrchestratorDeps(
         agent_factory=_Factory(),
         web_search=None,
         doc_search=Search(),
-        code_sandbox=CodeSandboxTool(),
         vision_runner=None,
         reporter=_Reporter(),
         user=None,
@@ -228,7 +232,6 @@ def test_small_evidence_skips_intermediate_summarization(monkeypatch):
         agent_factory=_Factory(),
         web_search=None,
         doc_search=Search(),
-        code_sandbox=CodeSandboxTool(),
         vision_runner=None,
         reporter=_Reporter(),
         user=None,

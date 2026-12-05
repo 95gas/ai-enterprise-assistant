@@ -7,6 +7,8 @@ export type PendingChatApproval = {
   approvalId: string
   toolName: string
   arguments: Record<string, unknown>
+  targetPath?: string
+  preview?: unknown
   resolve: (approved: boolean) => void
 }
 
@@ -33,6 +35,9 @@ function safePreview(value: unknown, depth = 0): unknown {
 
 function getCategory(toolName: string): { label: string; icon: typeof ShieldAlert; tone: string } {
   const name = toolName.toLowerCase()
+  if (["write_file", "edit_file", "create_directory", "move_file"].includes(name)) {
+    return { label: "Local filesystem change", icon: ShieldAlert, tone: "border-amber-500/40" }
+  }
   if (name.startsWith("gmail") && /get|read|fetch|download/.test(name)) {
     return { label: "Read email", icon: Eye, tone: "border-sky-500/40" }
   }
@@ -49,6 +54,17 @@ export default function ChatApprovalCard({ approval }: { approval: PendingChatAp
   const [deciding, setDeciding] = useState(false)
   const category = getCategory(approval.toolName)
   const Icon = category.icon
+  const isFilesystem = ["write_file", "edit_file", "create_directory", "move_file"].includes(approval.toolName.toLowerCase())
+  const targetPaths = Object.entries(approval.arguments)
+    .filter(([key]) => /^(path|paths|source|destination|from|to|oldpath|newpath)$/i.test(key))
+    .flatMap(([, value]) => Array.isArray(value) ? value : [value])
+    .filter((value): value is string => typeof value === "string")
+  const displayedPaths = approval.targetPath
+    ? [approval.targetPath, ...targetPaths.filter((path) => path !== approval.targetPath)]
+    : targetPaths
+  const preview = Object.fromEntries(
+    Object.entries(approval.arguments).filter(([key]) => /content|text|edit|diff/i.test(key)),
+  )
   const decide = (approved: boolean) => {
     if (deciding) return
     setDeciding(true)
@@ -61,11 +77,21 @@ export default function ChatApprovalCard({ approval }: { approval: PendingChatAp
         <div className="min-w-0 flex-1">
           <p className="font-medium">Approval required · {category.label}</p>
           <p className="break-all text-sm text-muted-foreground">{approval.toolName}</p>
+          {isFilesystem && displayedPaths.map((path) => (
+            <p key={path} className="mt-1 break-all text-sm font-medium">Target: {path}</p>
+          ))}
         </div>
       </div>
-      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-background/70 p-3 text-xs">
-        {JSON.stringify(safePreview(approval.arguments), null, 2) || "No parameters"}
-      </pre>
+      <details className="rounded-md border bg-background/70 p-3">
+        <summary className="cursor-pointer text-sm font-medium">
+          {isFilesystem ? "Preview requested changes" : "Review action details"}
+        </summary>
+        <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
+          {JSON.stringify(safePreview(
+            approval.preview ?? (Object.keys(preview).length ? preview : approval.arguments),
+          ), null, 2) || "No parameters"}
+        </pre>
+      </details>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" disabled={deciding} onClick={() => decide(false)}>
           <X className="mr-1 size-4" /> Deny

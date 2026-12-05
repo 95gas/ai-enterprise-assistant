@@ -17,6 +17,21 @@ backend:
       cpu: "2"
       memory: 4Gi
 
+opa:
+  image:
+    repository: openpolicyagent/opa
+    tag: "1.4.2"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  port: 8181
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
 temporal:
   address: temporal:7233
   namespace: default
@@ -120,21 +135,6 @@ sharedStorage:
 migration:
   enabled: true
   backoffLimit: 3
-
-codeSandbox:
-  enabled: false
-  existingClaim: ""
-  image:
-    repository: ghcr.io/95gas/ai-enterprise-assistant-code-sandbox
-    tag: "0.1.0"
-    pullPolicy: IfNotPresent
-  resources:
-    requests:
-      cpu: 250m
-      memory: 256Mi
-    limits:
-      cpu: "1"
-      memory: 768Mi
 
 ingress:
   enabled: false

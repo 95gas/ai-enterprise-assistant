@@ -872,6 +872,11 @@ async def _handle_chat_interaction(
                 "approval_id": e.approval_id,
                 "tool_name": e.request.tool_name,
                 "arguments": e.request.arguments,
+                "target_path": e.request.arguments.get("path")
+                or e.request.arguments.get("destination"),
+                "preview": e.request.arguments.get("content")
+                or e.request.arguments.get("edits")
+                or e.request.arguments,
                 "message": str(e),
             }
         ), 202

@@ -1,10 +1,9 @@
-from typing import Optional
-
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 
 from src.features.authentication.client import require_user
-from src.features.rag.knowledge.api.common import logger, require_upload_permission
+from src.features.rag.knowledge.api.authorization import require_opa_permission
+from src.features.rag.knowledge.api.common import logger
 from src.features.rag.knowledge.api.dependencies import get_knowledge_agent
 
 router = APIRouter()
@@ -32,12 +31,28 @@ async def get_document_pages(
     s3_bucket: str,
     s3_path: str,
     filename: str,
-    s3_page: Optional[str] = None,
+    s3_page: str | None = None,
     user=Depends(require_user),
     main_agent=Depends(get_knowledge_agent),
 ):
     """Retrieve Markdown pages for a specific document."""
     try:
+        db_manager_neo4j = main_agent.get_neo4j_connection()
+        db_manager_neo4j.config_log(user.email)
+        document = db_manager_neo4j.get_document_metadata(
+            s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+        )
+        if document is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        await require_opa_permission(
+            user,
+            "document:read",
+            resource={
+                "visibility_groups": document.get("visibility_groups") or [],
+                "uploaded_by": document.get("uploaded_by") or "",
+            },
+        )
+
         s3_manager = main_agent.get_s3_connection()
         s3_manager.config_log(user.email)
 
@@ -61,6 +76,8 @@ async def get_document_pages(
             content=page_binary.decode("utf-8"),
             media_type="text/markdown",
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error retrieving pages: {e}")
         raise HTTPException(status_code=404, detail="Pages not found.")
@@ -76,16 +93,29 @@ async def delete_document(
 ):
     """Delete a file from storage and its associated data from Neo4j."""
     try:
-        require_upload_permission(user, s3_bucket)
         if "/markdown/" in s3_path:
             raise HTTPException(
                 status_code=400, detail="s3_path cannot contain '/markdown/'."
             )
 
-        s3_manager = main_agent.get_s3_connection()
-        s3_manager.config_log(user.email)
         db_manager_neo4j = main_agent.get_neo4j_connection()
         db_manager_neo4j.config_log(user.email)
+        document = db_manager_neo4j.get_document_metadata(
+            s3_bucket=s3_bucket, s3_path=s3_path, filename=filename
+        )
+        if document is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        await require_opa_permission(
+            user,
+            "document:delete",
+            resource={
+                "visibility_groups": document.get("visibility_groups") or [],
+                "uploaded_by": document.get("uploaded_by") or "",
+            },
+        )
+
+        s3_manager = main_agent.get_s3_connection()
+        s3_manager.config_log(user.email)
 
         try:
             s3_manager.delete_markdowns(

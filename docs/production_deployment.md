@@ -45,8 +45,8 @@ kubectl config use-context docker-desktop
 kubectl get nodes
 ```
 
-Install Helm if it is not already available. Build or publish the backend,
-frontend, and (if needed) code-sandbox images as described below, and make
+Install Helm if it is not already available. Build or publish the backend and
+frontend images as described below, and make
 their repositories and tags available in a local values file. Docker Desktop
 clusters can use locally built images depending on the cluster/image-store
 configuration; otherwise push the images to a registry accessible from the
@@ -85,15 +85,10 @@ docker build -f docker/services/Dockerfile \
   -t REGISTRY/ai-enterprise-assistant-backend:TAG .
 docker build -f docker/client/Dockerfile.production \
   -t REGISTRY/ai-enterprise-assistant-frontend:TAG .
-docker build -f docker/code-sandbox/Dockerfile \
-  -t REGISTRY/ai-enterprise-assistant-code-sandbox:TAG docker/code-sandbox
-
 docker push REGISTRY/ai-enterprise-assistant-backend:TAG
 docker push REGISTRY/ai-enterprise-assistant-frontend:TAG
-docker push REGISTRY/ai-enterprise-assistant-code-sandbox:TAG
 ```
 
-The code-sandbox image is only required when enabling that optional feature.
 Use your cloud registry's authentication method; prefer workload/managed
 identity for the cluster's image pulls rather than long-lived registry
 passwords. If the cluster cannot use identity-based pulls, configure
@@ -200,8 +195,7 @@ Set `backend.existingSecret` to the Secret name. Put non-secret connection
 settings under `backend.env`, including the external service hostnames and
 ports, `TEMPORAL_ENABLED`, and any service-specific settings. Configure the
 Temporal address and namespace under `temporal`. Set the backend, frontend,
-and (if enabled) code-sandbox image repositories and immutable tags in the
-private values file. The chart's defaults are examples, not production
+  and immutable tags in the private values file. The chart's defaults are examples, not production
 credentials or sizing.
 
 For optional Google Workspace access, put `GOOGLE_OAUTH_CLIENT_ID`,
@@ -216,10 +210,22 @@ storage with `HITL_REDIS_URL` so approval requests can be resolved across pods.
 Follow the [Google Workspace Integration guide](google_workspace_integration.md)
 for redirect URI, OAuth consent, scope, and key-rotation details.
 
-The chart's optional document-staging and code-sandbox volumes use existing
-PVCs. A claim mounted by multiple pods/nodes must support the required
-ReadWriteMany access mode. Prefer durable object storage for documents rather
-than pod-local storage.
+The chart's optional document-staging volume uses an existing PVC. A claim
+mounted by multiple pods/nodes must support the required ReadWriteMany access
+mode. Prefer durable object storage for documents rather than pod-local storage.
+
+The smolagents CodeAgent requires a dedicated Docker daemon reachable through
+`DOCKER_HOST`. Configure that endpoint in the backend Secret, and set
+`SMOLAGENTS_DOCKER_BIND_HOST`, `SMOLAGENTS_DOCKER_PORT`,
+`SMOLAGENTS_DOCKER_NETWORK`, and `SMOLAGENTS_SEARXNG_URL` so the chat pod can
+reach the DockerExecutor's Jupyter Kernel Gateway port and the sandbox can
+reach only the authorized SearXNG service. The configured Docker bridge should
+disable IP masquerading, but do not rely on that alone for egress isolation.
+Enforce firewall restrictions on the dedicated Docker daemon and firewall
+host-gateway access. The network must exist on the dedicated Docker daemon. Do
+not mount the node's unrestricted Docker
+socket into application pods; protect the Docker API with TLS/authentication
+and firewall host-gateway access from sandbox containers.
 
 ## 5. Install and verify
 
@@ -296,9 +302,10 @@ specific, secured connectivity design requires it.
 - A restarted pod can interrupt work that still uses process-local FastAPI
   `BackgroundTasks`. Do not treat an HTTP 202 response as durable acceptance
   unless that execution path has been moved to Temporal.
-- Keep the optional code-execution sandbox disabled until cluster
-  NetworkPolicy enforcement and shared-storage isolation have been validated.
-  When enabled, verify that the CNI enforces the chart's deny-all policy.
+- Keep CodeAgent execution disabled until the dedicated Docker daemon, secure
+  Docker API connection, published Jupyter port, sandbox resource limits, and
+  internal SearXNG-only network have been validated. Firewall host-gateway
+  access from sandbox containers and test cleanup under failure/cancellation.
 - Pin and scan base images and dependencies, use a controlled release process,
   and test upgrades in a staging environment before production.
 

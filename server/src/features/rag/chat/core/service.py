@@ -9,6 +9,9 @@ from src.domain.knowledge.nodes import RelativeScorePostprocessor
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInput
 from src.features.rag.chat.agents.orchestrator import OrchestratorAgent
+from src.features.rag.chat.agents.smolagents_code_agent import (
+    validate_workspace_files,
+)
 from src.features.rag.chat.schemas.schemas import AgentProgress, Metadata
 from src.features.rag.chat.shared.agent_runtime.events import (
     AnswerChunkEvent,
@@ -24,16 +27,14 @@ from src.features.rag.chat.tools.attachments import (
     decode_chat_attachments,
     extract_chat_attachment,
 )
-from src.features.rag.chat.tools.code_sandbox import (
-    CodeSandboxTool,
-    validate_workspace_files,
-)
 from src.features.rag.chat.tools.doc_search import DocSearchTool
 from src.features.rag.chat.tools.google_workspace import (
     GoogleWorkspaceMCPClient,
     WorkspaceNotConfigured,
     get_google_workspace_status,
+    get_user_preferences,
 )
+from src.features.rag.chat.tools.harness_filesystem import FilesystemHarnessClient
 from src.features.rag.chat.tools.web_search import WebSearchTool
 from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 from src.shared.connectors.postgres.chat import ChatRepo
@@ -205,6 +206,21 @@ class ChatService:
                     "The Google Workspace MCP server did not expose any tools."
                 )
 
+        filesystem_client = None
+        filesystem_tools: list[dict[str, Any]] = []
+        allowed_paths = get_user_preferences(db_manager, user.email).get(
+            "mcp_allowed_paths", []
+        )
+        if not isinstance(allowed_paths, list):
+            allowed_paths = []
+        if allowed_paths:
+            filesystem_client = FilesystemHarnessClient(
+                user.email, allowed_paths, default_hitl_gate
+            )
+            filesystem_tools = await filesystem_client.list_tools()
+            if not filesystem_tools:
+                filesystem_client = None
+
         async def vision_runner(**kwargs: Any) -> Any:
             """Run an uploaded-image prompt through the configured vision model."""
             return await LLMService(db_manager=db_manager).arun(
@@ -221,13 +237,15 @@ class ChatService:
             agent_factory=factory,
             web_search=web_search,
             doc_search=doc_search,
-            code_sandbox=CodeSandboxTool(hitl_gate=default_hitl_gate),
             vision_runner=vision_runner,
             reporter=reporter,
             user=user.email,
             session_id=chat_id,
+            code_agent_web_search_enabled=web_search_allowed,
             workspace_mcp=workspace_mcp,
             workspace_tools=workspace_tools,
+            filesystem=filesystem_client,
+            filesystem_tools=filesystem_tools,
         )
         input_data = OrchestratorInput(
             query=query,

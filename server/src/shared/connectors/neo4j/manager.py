@@ -1,9 +1,8 @@
-import os
-from typing import List, Any, Optional, Dict, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 from neo4j import GraphDatabase
-from src.shared.logging.logger import DebugLogger
 from config.settings import SettingsManager
+from src.shared.logging.logger import DebugLogger
 
 settings = SettingsManager.get_instance().get_settings()
 
@@ -148,6 +147,29 @@ class Neo4jDBManager:
         except Exception as e:
             self.logger.error(str(e))
             raise e
+
+    def get_document_metadata(
+        self, s3_bucket: str, s3_path: str, filename: str
+    ) -> dict[str, Any] | None:
+        """Return authorization metadata for an exact document, if it exists."""
+        query = (
+            "MATCH (n:Chunk) "
+            "WHERE n.s3_bucket=$s3_bucket AND n.s3_path=$s3_path "
+            "AND n.filename=$filename "
+            "RETURN n.visibility_groups AS visibility_groups, "
+            "n.uploaded_by AS uploaded_by LIMIT 1"
+        )
+        response = self.query_graph_db(
+            query,
+            params={
+                "s3_bucket": s3_bucket,
+                "s3_path": s3_path,
+                "filename": filename,
+            },
+        )
+        if len(response) < 2:
+            return None
+        return dict(zip(response[0], response[1]))
 
     def get_list_docs(
         self,

@@ -1,7 +1,8 @@
 # Helm deployment
 
 This chart deploys the frontend, Flask/Socket.IO gateway, API services, and a
-separate Temporal worker, with an opt-in isolated code runner. It intentionally
+separate Temporal worker. Code-agent execution uses smolagents' DockerExecutor
+and a separately managed Docker daemon. It intentionally
 does **not** install databases or
 Temporal: configure durable external PostgreSQL, Redis, Neo4j, S3-compatible
 object storage, and a production Temporal cluster before installing the chart.
@@ -18,8 +19,6 @@ docker build -f docker/services/Dockerfile -t REGISTRY/ai-enterprise-assistant-b
 docker push REGISTRY/ai-enterprise-assistant-backend:TAG
 docker build -f docker/client/Dockerfile.production -t REGISTRY/ai-enterprise-assistant-frontend:TAG .
 docker push REGISTRY/ai-enterprise-assistant-frontend:TAG
-docker build -f docker/code-sandbox/Dockerfile -t REGISTRY/ai-enterprise-assistant-code-sandbox:TAG docker/code-sandbox
-docker push REGISTRY/ai-enterprise-assistant-code-sandbox:TAG
 ```
 
 Set those repositories and immutable tags in a private Helm values file. Create
@@ -37,6 +36,13 @@ Helm values. Put passwords in
 the Kubernetes Secret. The chart injects that Secret into backend pods. Update
 all endpoints to the actual managed-service DNS names; the chart does not
 create services for these dependencies.
+
+The chart also deploys an internal OPA service and injects its `OPA_URL` into
+backend pods. OPA loads `files/rbac.rego` from the chart's policy ConfigMap; keep
+this packaged copy in sync with the canonical `server/config/opa/rbac.rego`.
+The Python test suite checks that the two copies match. OPA is not exposed via
+Ingress or a public Service, and backend authorization fails closed if the
+service is unavailable.
 
 ## Install
 
@@ -68,14 +74,19 @@ document-staging path for all backend pods; that PVC must support ReadWriteMany
 if mounted across nodes. Keep durable documents in object storage rather than
 relying on pod-local files.
 
-The optional code execution sandbox is disabled by default. To enable it, set
-`codeSandbox.enabled=true`, provide its image, and set
-`codeSandbox.existingClaim` to a ReadWriteMany PVC shared with gateway/chat
-pods. The runner has a read-only root filesystem, a restricted capability set,
-resource limits, and a deny-all NetworkPolicy; the cluster's CNI must enforce
-NetworkPolicies for network isolation to be effective. This runner executes
-untrusted generated code and should only be enabled after validating the
-cluster's policy enforcement and storage isolation.
+The CodeAgent requires a separately managed Docker daemon. Configure `DOCKER_HOST`
+through the backend Secret and `SMOLAGENTS_DOCKER_BIND_HOST`,
+`SMOLAGENTS_DOCKER_PORT`, `SMOLAGENTS_DOCKER_NETWORK`, and
+`SMOLAGENTS_SEARXNG_URL` through backend environment settings. The chat pod must
+reach the executor's Jupyter Kernel Gateway port, and the sandbox network must
+reach only the authorized SearXNG service with outbound IP masquerading
+disabled. This alone does not guarantee egress isolation; enforce firewall
+rules on the dedicated Docker daemon. The configured Docker network must exist
+on that daemon. Do not mount the Kubernetes node's
+unrestricted Docker socket into an application pod. Use a dedicated daemon,
+enforce resource restrictions, protect the Docker API with TLS/authentication,
+and firewall the daemon host gateway from the sandbox. Do not pass the OpenRouter
+key to the sandbox.
 
 ## Operational boundary
 

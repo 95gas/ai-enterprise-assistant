@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import io
-import json
 import logging
 from types import SimpleNamespace
 
@@ -27,9 +26,7 @@ from src.features.rag.chat.agents.specialists import (
 from src.features.rag.chat.agents.synthesizer import fallback_answer
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.features.rag.chat.shared.agent_runtime.runtime import Context, StartEvent
-from src.features.rag.chat.shared.hitl.gate import HITLApprovalRequired, HITLGate
-from src.features.rag.chat.tools import attachments, code_sandbox
-from src.features.rag.chat.tools.code_sandbox import CodeSandboxTool, validate_workspace
+from src.features.rag.chat.tools import attachments
 from src.features.rag.chat.tools.doc_search import DocSearchTool
 from src.features.rag.chat.tools.web_search import WebSearchTool
 from src.shared.models.messages import ChatMessage, MessageRole
@@ -448,63 +445,6 @@ def test_web_search_returns_deduplicated_bounded_sources(monkeypatch):
     assert len({source.id for source in sources}) == 2
 
 
-def test_code_sandbox_requires_and_consumes_matching_approval():
-    """Require approval once and consume it only for the matching code request."""
-    gate = HITLGate(auto_approve=False)
-    calls = []
-
-    async def fake_run_code(**kwargs):
-        """Capture the sandbox request and return a successful result."""
-        calls.append(kwargs)
-        return "Sandbox run passed."
-
-    tool = CodeSandboxTool(hitl_gate=gate, run_code_fn=fake_run_code)
-    reporter = FakeReporter()
-    workspace = {}
-    approval_ids = []
-
-    async def execute(approval_id=None):
-        """Run the same code request with an optional approval ID."""
-        return await tool.execute(
-            "python",
-            "print('safe')",
-            workspace,
-            run_tests=False,
-            user="alice",
-            session_id="chat-1",
-            approval_id=approval_id,
-            reporter=reporter,
-        )
-
-    async def scenario():
-        """Obtain approval, approve it, and retry the matching execution."""
-        with pytest.raises(HITLApprovalRequired) as required:
-            await execute()
-        approval_ids.append(required.value.approval_id)
-        gate.approve(required.value.approval_id)
-        return await execute(required.value.approval_id)
-
-    assert asyncio.run(scenario()) == "Sandbox run passed."
-    assert len(calls) == 1
-    assert calls[0]["files"] == {"main.py": "print('safe')"}
-    assert gate.get_request(approval_ids[0]).status == "consumed"
-
-
-def test_workspace_validation_rejects_traversal_and_bounds_code():
-    """Enforce workspace path, language, file-count, and size constraints."""
-    assert validate_workspace("python", "print('ok')") == {"main.py": "print('ok')"}
-    with pytest.raises(ValueError, match="Invalid workspace path"):
-        validate_workspace("python", "", {"../outside.py": "print(1)"})
-    with pytest.raises(ValueError, match="Unsupported language"):
-        validate_workspace("bash", "echo unsafe")
-    with pytest.raises(ValueError, match="size limit"):
-        validate_workspace("python", "x" * (code_sandbox.MAX_FILE_BYTES + 1))
-    with pytest.raises(ValueError, match="at most 2 files"):
-        code_sandbox.validate_workspace_files(
-            {"one.py": "", "two.py": "", "three.py": ""}
-        )
-
-
 def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
     """Decode CSV and workbook uploads into readable extracted text."""
     csv_payload = {
@@ -513,9 +453,7 @@ def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
     }
     csv_attachment = attachments.decode_chat_attachments([csv_payload])[0]
     csv_result = attachments.extract_chat_attachment(csv_attachment)
-    assert all(
-        value in csv_result.text for value in ("name", "score", "Ada", "10")
-    )
+    assert all(value in csv_result.text for value in ("name", "score", "Ada", "10"))
 
     workbook = openpyxl.Workbook()
     workbook.active.title = "Scores"
@@ -533,8 +471,7 @@ def test_attachment_decoding_and_extraction_preserve_text_and_workbooks():
     )[0]
     workbook_text = attachments.extract_chat_attachment(xlsx_attachment).text
     assert all(
-        value in workbook_text
-        for value in ("Scores", "name", "score", "Ada", "10")
+        value in workbook_text for value in ("Scores", "name", "score", "Ada", "10")
     )
 
     code_attachment = attachments.decode_chat_attachments(
@@ -619,37 +556,6 @@ def test_attachment_library_enforces_pdf_page_limit(monkeypatch):
         attachments.extract_chat_attachment(attachment)
 
 
-def test_run_code_waits_for_runner_result_and_cleans_job_files(tmp_path, monkeypatch):
-    """Wait for a sandbox result and remove request and result files afterward."""
-    monkeypatch.setenv("CODE_SANDBOX_JOBS_DIR", str(tmp_path))
-
-    async def fake_sleep(_):
-        """Create a successful result when the runner is polled."""
-        requests = list((tmp_path / "requests").glob("*.json"))
-        assert len(requests) == 1
-        job = json.loads(requests[0].read_text(encoding="utf-8"))
-        result_path = tmp_path / "results" / f"{job['job_id']}.json"
-        result_path.write_text(
-            json.dumps(
-                {
-                    "exit_code": 0,
-                    "timed_out": False,
-                    "command": "python main.py",
-                    "output": "ok",
-                }
-            ),
-            encoding="utf-8",
-        )
-
-    monkeypatch.setattr(code_sandbox.asyncio, "sleep", fake_sleep)
-    result = asyncio.run(code_sandbox.run_code(language="python", code="print('ok')"))
-
-    assert "passed" in result
-    assert "ok" in result
-    assert not list((tmp_path / "requests").glob("*.json"))
-    assert not list((tmp_path / "results").glob("*.json"))
-
-
 def test_markdown_generation_is_validated_and_kept_in_memory():
     """Validate generated Markdown and keep the result in execution state."""
 
@@ -716,7 +622,6 @@ def test_orchestrator_runs_independent_searches_concurrently(monkeypatch):
         agent_factory=FakeFactory(),
         web_search=SearchTool("web"),
         doc_search=SearchTool("docs"),
-        code_sandbox=CodeSandboxTool(),
         vision_runner=None,
         reporter=reporter,
         user=None,
@@ -768,7 +673,6 @@ def test_orchestrator_answers_hello_without_fallback():
         agent_factory=factory,
         web_search=None,
         doc_search=None,
-        code_sandbox=CodeSandboxTool(),
         vision_runner=None,
         reporter=reporter,
         user=None,

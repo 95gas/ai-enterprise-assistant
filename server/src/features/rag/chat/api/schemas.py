@@ -40,6 +40,7 @@ class ChatInvokeRequest(BaseModel):
 class UserPreferencesRequest(BaseModel):
     ui_language: Literal["en", "it", "zh"] | None = None
     google_workspace_enabled: bool | None = None
+    mcp_allowed_paths: list[str] | None = None
 
 
 class GoogleOAuthStartRequest(BaseModel):

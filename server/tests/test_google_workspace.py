@@ -58,9 +58,13 @@ def test_workspace_preferences_are_per_user_and_admin_gated(monkeypatch):
         "person@example.com",
         {"ui_language": "it", "google_workspace_enabled": True},
     )
-    assert saved == {"ui_language": "it", "google_workspace_enabled": True}
+    assert saved == {
+        "ui_language": "it",
+        "google_workspace_enabled": True,
+        "mcp_allowed_paths": [],
+    }
     assert get_user_preferences(db, "person@example.com")["google_workspace_enabled"]
-    assert get_user_preferences(db, "other@example.com") == {}
+    assert get_user_preferences(db, "other@example.com") == {"mcp_allowed_paths": []}
 
     monkeypatch.setattr(system, "enable_google_workspace", False)
     with pytest.raises(WorkspaceNotConfigured):

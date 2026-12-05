@@ -167,14 +167,16 @@ def get_user_preferences(db_manager: Any, user_email: str) -> dict[str, Any]:
     """Load user preferences, including Google Workspace opt-in."""
     with db_manager.session() as session:
         record = session.get(UserPreferencesRecord, user_email)
-        return dict(record.preferences or {}) if record else {}
+        preferences = dict(record.preferences or {}) if record else {}
+        preferences.setdefault("mcp_allowed_paths", [])
+        return preferences
 
 
 def save_user_preferences(
     db_manager: Any, user_email: str, preferences: dict[str, Any]
 ) -> dict[str, Any]:
     """Update only supported preference keys for the authenticated user."""
-    supported = {"ui_language", "google_workspace_enabled"}
+    supported = {"ui_language", "google_workspace_enabled", "mcp_allowed_paths"}
     unknown = set(preferences) - supported
     if unknown:
         raise ValueError(f"Unsupported preference(s): {', '.join(sorted(unknown))}")
@@ -192,6 +194,13 @@ def save_user_preferences(
             raise WorkspaceNotConfigured(
                 "Google Workspace is disabled by the deployment administrator."
             )
+    if "mcp_allowed_paths" in preferences:
+        from src.features.rag.chat.tools.harness_filesystem import normalize_allowed_paths
+
+        preferences = dict(preferences)
+        preferences["mcp_allowed_paths"] = normalize_allowed_paths(
+            preferences["mcp_allowed_paths"]
+        )
 
     with db_manager.session() as session:
         record = session.get(UserPreferencesRecord, user_email)
@@ -199,6 +208,7 @@ def save_user_preferences(
             record = UserPreferencesRecord(user_email=user_email, preferences={})
             session.add(record)
         merged = dict(record.preferences or {})
+        merged.setdefault("mcp_allowed_paths", [])
         merged.update(preferences)
         record.preferences = merged
         session.flush()

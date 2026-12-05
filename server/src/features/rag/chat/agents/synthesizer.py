@@ -5,6 +5,7 @@ from pydantic_ai import Agent
 
 from config.settings import SettingsManager
 from src.domain.knowledge.source import Source
+from src.features.rag.chat.agents.skills.registry import SkillRegistry
 from src.features.rag.chat.shared.agent_runtime.events import (
     AnswerChunkEvent,
     ProgressReporter,
@@ -118,7 +119,10 @@ class AnswerSynthesizer:
             )
         )
         try:
-            agent: Agent = self.factory.build(config, name="AnswerSynthesizer")
+            agent: Agent = self.factory.build(
+                config,
+                name=SkillRegistry.get(config.skill).agent_name,
+            )
             answer = ""
             async for text in self.factory.run_stream(
                 agent,

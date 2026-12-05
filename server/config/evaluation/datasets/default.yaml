@@ -25,10 +25,9 @@ samples:
 
   - question: "What RBAC mechanism does AskMe use?"
     ground_truth: >
-      AskMe uses OPA (Open Policy Agent) for role-based access control. Requests are
-      evaluated against Rego policies that define allowed actions per role (viewer,
-      editor, admin, superadmin). A local fallback enforcer is available when the OPA
-      sidecar is not reachable.
+      AskMe uses OPA (Open Policy Agent) for role-based access control. Docker Compose
+      serves the Rego policy from an OPA container, and requests fail closed when OPA
+      is unavailable; there is no local policy fallback.
 
   - question: "How are write operations protected in the agent layer?"
     ground_truth: >

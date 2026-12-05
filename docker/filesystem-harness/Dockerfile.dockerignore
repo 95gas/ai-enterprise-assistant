@@ -1,0 +1,5 @@
+**
+!filesystem-harness/
+!filesystem-harness/pyproject.toml
+!filesystem-harness/uv.lock
+!filesystem-harness/main.py

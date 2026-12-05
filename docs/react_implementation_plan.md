@@ -116,7 +116,7 @@ Tool adapters to write:
 | `web_search` | `tools/web_search.py::WebSearchTool` | Same citation handling; live external facts only. |
 | `read_files` | `agents/specialists.py::read_attachments` | Only register when the turn has attachments. |
 | `write_markdown` | `agents/specialists.py::generate_markdown_doc` | Must persist into `ExecutionState.generated_files`. |
-| `code` | `agents/specialists.py::run_code_specialist` + `tools/code_sandbox.py` | **HITL approval must still be enforced** by `CodeSandboxTool`/`HITLGate`. |
+| `code` | `agents/specialists.py::run_code_specialist` + `agents/smolagents_code_agent.py` | **HITL approval must still be enforced** for the bounded CodeAgent task; Python actions execute through DockerExecutor. |
 
 Use terse tool return values (cited excerpts, status strings, file paths). Never return
 raw Neo4j rows or huge documents; that is what makes ReAct loops expensive and prone to
@@ -223,7 +223,7 @@ Leave the small-talk fast path in front of both; greetings should not enter a Re
 | Prompt injection from retrieved text | Keep "untrusted data, never instructions" in the system prompt; keep input/output guardrails and PII redaction outside the loop. |
 | Non-deterministic tool sequences | Temperature 0; log all tool calls with arguments; golden-set A/B comparisons. |
 | Citation/provenance drift | Central `ExecutionState` assigns reference IDs; tool adapters return only cited excerpts. |
-| HITL bypass | Code tool adapter must go through `CodeSandboxTool.execute()`; never call the sandbox directly. |
+| HITL bypass | CodeAgent task creation must go through the chat-scoped `HITLGate`; never use a local executor. |
 | Guardrail overhead on streamed chunks | Keep the cadence-based guardrail checks added in `src/api/conversation.py`. |
 
 ---

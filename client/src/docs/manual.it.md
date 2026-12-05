@@ -56,6 +56,8 @@ Quando viene inviato un messaggio, esso appare nell’interfaccia della chat con
 
 A seconda del contenuto della risposta, potrebbero essere visualizzate delle citazioni come ID tra parentesi. Tipicamente, questi ID compaiono alla fine delle frasi, riferendosi alla fonte precisa usata. Le citazioni sono raggruppate per tipo (documento o pagina web) sotto la risposta e possono essere esplorate in modo interattivo.
 
+Il codice Python generato dallo specialista di programmazione appare in un blocco comprimibile. Usa **Copia** per copiarlo o **Download .py** per salvare il file Python. L'esecuzione di un'attività di programmazione richiede approvazione; le azioni Python e i test generati vengono eseguiti nel sandbox Docker isolato.
+
 ## Conversazioni
 
 La sezione Conversazioni presenta un elenco cronologico delle conversazioni chat passate, ordinato per ultima modifica.

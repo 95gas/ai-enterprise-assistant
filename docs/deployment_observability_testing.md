@@ -82,7 +82,7 @@ flowchart LR
 2. **`ask-microservices.json` — Microservices Health & Latency**:
    - Request throughput (RPS), HTTP status distributions, p50/p95/p99 latencies across Gateway, Auth, Chat, RAG, MD Maker, and MD Ingestor.
 3. **`ask-runtime.json` — Runtime & Agent Execution**:
-   - Distributed trace waterfalls from Tempo showing time spent in Guardrails, vector retrieval, reranking, and the chat agent/code runner.
+   - Distributed trace waterfalls from Tempo showing time spent in Guardrails, vector retrieval, reranking, and the chat agent/CodeAgent.
 4. **`ask-token-usage.json` — LLM Token & Cost Analytics**:
    - Prompt vs. completion token rates and estimated costs, filterable by model, user, and label in the PostgreSQL token-usage data.
 
@@ -107,15 +107,18 @@ The backend includes a comprehensive **Pytest** suite validating core infrastruc
 | `test_service_layout.py` | Enforces standardized microservice directory and module conventions. |
 | `test_microservices_orchestration.py` | Validates inter-service communication envelopes and orchestration flows. |
 | `test_settings.py` | Verifies YAML configuration loading and Pydantic validation in `config/settings.py`. |
+| `test_agent_skills.py` | Validates skill discovery/frontmatter, prompt rendering, routing examples/actions, and settings prompt resolution. |
 | `test_authentication_hashing.py` | Tests password hashing, salting, and credential verification. |
 | `test_pii_redactor.py` | Validates PII detection and redaction masks across diverse text inputs. |
 | `test_nemo_guardrails.py` | Tests input/output guardrail enforcement, prompt-injection detection, and policy blocking. |
-| `test_opa_rbac.py` | Validates OPA RBAC policy evaluation, visibility-group isolation, and fail-closed behavior. |
+| `test_opa_rbac.py` | Validates the remote OPA request/response contract and fail-closed behavior. |
+| `test_opa_knowledge_permissions.py`, `tests/opa/rbac_test.rego` | Validates knowledge-service OPA action routing, Helm policy synchronization, and Rego authorization rules. |
 | `test_knowledge_provenance.py` | Verifies UUIDv7 `KnowledgeSourceID` generation and end-to-end provenance tracking. |
 | `test_pydantic_ai_and_hitl.py` | Tests `pydantic_ai` model/message adapters and HITL approval gates on write tools. |
 | `test_google_workspace.py` | Tests per-user preference isolation, encrypted Google credential storage, chat opt-in parsing, and fail-closed Workspace tool approval classification. |
 | `test_retriever_filters.py` | Verifies metadata and RBAC filter compilation for Vector and Graph RAG. |
 | `test_orchestrator.py` | Tests intent routing, specialists, upload extraction, final-answer streaming, and approval-gated code execution. |
+| `test_python_code_tools.py` | Tests smolagents Docker configuration, SearXNG tool serialization, artifact normalization, OpenRouter setup, workspace bounds, and approval handling. |
 | `test_huggingface_tokenizer.py` | Validates local/HuggingFace tokenizer loading and token counting accuracy. |
 | `test_postgres_repositories.py` | Integration tests for PostgreSQL chat, user, token, and per-message feedback repositories. |
 | `test_temporal_config.py` | Validates Temporal client, task queue, and worker configuration. |
@@ -123,9 +126,20 @@ The backend includes a comprehensive **Pytest** suite validating core infrastruc
 | `test_evaluation_pipeline.py` | Tests the full LLM evaluation pipeline: Ragas metrics, NeMo Evaluator client, benchmark runner, regression detection, storage, and FastAPI evaluation endpoints. |
 
 ### Running the Test Suite
+
+PowerShell:
+
+```powershell
+cd server
+$env:PYTHONPATH = ".;src"
+uv run python -m pytest -v
+```
+
+Linux/macOS:
+
 ```bash
 cd server
-uv run pytest -v
+PYTHONPATH=.:src uv run python -m pytest -v
 ```
 
 ---

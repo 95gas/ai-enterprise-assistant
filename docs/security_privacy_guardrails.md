@@ -62,10 +62,10 @@ The platform integrates **NVIDIA NeMo Guardrails**, configured in `server/config
 ## 4. OPA RBAC & Document-Level Corpus Isolation (`server/src/features/authentication/opa.py`)
 
 - **Open Policy Agent (OPA) Enforcement (`opa.py`)**:
-  - Enforces role-based and group-based access control across chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), tools (`tool:web_search`, `tool:doc_search`), document ingestion (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL approval decisions (`hitl:approve`, `hitl:reject`).
+  - The Rego policy defines chat (`chat:invoke`, `chat:read`, `chat:write`, `chat:delete`), tool (`tool:web_search`, `tool:doc_search`), document (`document:upload_common`, `document:upload_private`, `document:read`, `document:delete`), and HITL (`hitl:approve`, `hitl:reject`) rules. Tool access, document uploads/individual reads/deletes, and HITL decisions call OPA; chat CRUD remains isolated by per-user database queries.
   - Search-tool entitlements come from policy groups (`web-search-enabled`, `document-search-enabled`, or `demo-full-access`); chat requests cannot grant themselves tool access. Document-level visibility filtering remains an additional resource-level check.
-  - Supports remote OPA server evaluation (`OPA_URL`) with fail-closed behavior (`OPA_FAIL_CLOSED=true`) and deterministic local policy fallback when no external OPA server is configured. `config/opa/rbac.rego` provides the equivalent policy for a separately deployed OPA server.
-  - Exposes `POST /authorize` on the Authentication Service and `require_opa_permission(...)` FastAPI / Flask guards.
+  - Docker Compose and Helm run OPA with the Rego policy; backend decisions go to `OPA_URL`. There is no local policy fallback or authorization bypass: a missing OPA URL, server error, or malformed response is denied.
+  - Exposes `POST /authorize` on the Authentication Service. Knowledge-service uploads, individual document reads, and deletes call the corresponding Rego actions through the knowledge API authorization helper. Document listing and retrieval also retain group-based database filters; see `opa_implementation_gap.md` for the remaining enforcement boundary.
 - **Metadata-Driven Access Control (`server/src/features/rag/knowledge/retrieval/filters.py`)**:
   - Every ingested document chunk in the Neo4j-backed vector index carries visibility metadata.
   - At query time, the retriever applies mandatory access predicates to vector and full-text searches, preventing retrieval of unauthorized chunks.

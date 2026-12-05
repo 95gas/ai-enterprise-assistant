@@ -12,10 +12,12 @@ from src.features.rag.chat.agents.deps import (
     OrchestratorInput,
 )
 from src.features.rag.chat.agents.planner import IntentPlan, IntentPlanner, SubTask
+from src.features.rag.chat.agents.skills.registry import SkillRegistry
 from src.features.rag.chat.agents.specialists import (
     generate_markdown_doc,
     read_attachments,
     run_code_specialist,
+    run_filesystem_specialist,
     run_workspace_specialist,
     summarize_sources,
 )
@@ -76,9 +78,7 @@ class OrchestratorAgent(AgentRuntime):
             # Deterministic fast path: greetings need no routing model call.
             logger.info("Using small-talk routing fast path.")
             plan = IntentPlan()
-            chat_name = (
-                await self._generate_title() if request.generate_title else None
-            )
+            chat_name = await self._generate_title() if request.generate_title else None
             routing_detail = (
                 "fast-path=small_talk; selected=none; "
                 "why=greeting or small talk needs no specialist"
@@ -92,7 +92,9 @@ class OrchestratorAgent(AgentRuntime):
             else:
                 chat_name = None
                 plan = await self.planner.plan(request.query, request, self.deps)
-            available = self.planner.available_actions(request.query, request, self.deps)
+            available = self.planner.available_actions(
+                request.query, request, self.deps
+            )
             routing_detail = (
                 f"available={','.join(available)}; "
                 f"selected={','.join(plan.actions) or 'none'}"
@@ -102,9 +104,7 @@ class OrchestratorAgent(AgentRuntime):
             # frame's `detail` so the persisted "Response details" panel can
             # show both the tool selected and the reason for selecting it.
             reasons = "; ".join(
-                f"{task.action}: {task.reason}"
-                for task in plan.tasks
-                if task.reason
+                f"{task.action}: {task.reason}" for task in plan.tasks if task.reason
             )
             if reasons:
                 routing_detail += f"; why={reasons}"
@@ -196,6 +196,23 @@ class OrchestratorAgent(AgentRuntime):
             )
             summaries.append(("Google Workspace", workspace_result))
 
+        filesystem_task = next(
+            (task for task in tasks if task.action == "filesystem"), None
+        )
+        if filesystem_task is not None and self.deps.filesystem is not None:
+            filesystem_result = await run_filesystem_specialist(
+                self.deps.agent_factory,
+                self.deps.filesystem,
+                self.deps.filesystem_tools,
+                filesystem_task.sub_query.strip() or fallback_query,
+                request.history,
+                self.deps.user,
+                self.deps.session_id or "",
+                request.approval_id,
+                self.deps.reporter,
+            )
+            summaries.append(("Local filesystem", filesystem_result))
+
         if code_tasks and read_tasks:
             context_text = self._specialist_context(summaries, state.sources)
             _, code_summary, _ = await self._run_code(
@@ -241,7 +258,11 @@ class OrchestratorAgent(AgentRuntime):
         lowered = summary.casefold()
         return not any(
             marker in lowered
-            for marker in ("no relevant evidence", "no useful results", "no search results")
+            for marker in (
+                "no relevant evidence",
+                "no useful results",
+                "no search results",
+            )
         )
 
     @staticmethod
@@ -290,7 +311,11 @@ class OrchestratorAgent(AgentRuntime):
         )
         if search is None:
             return
-        config = settings.llm_searchweb if alternative == "web_search" else settings.llm_searchdocs
+        config = (
+            settings.llm_searchweb
+            if alternative == "web_search"
+            else settings.llm_searchdocs
+        )
         name = "Web research" if alternative == "web_search" else "Document search"
         retry_query = self._retry_query(failed_query or self.request.query)
         progress_id = self.deps.reporter.start(
@@ -379,7 +404,6 @@ class OrchestratorAgent(AgentRuntime):
         """Run the code specialist with workspace and retrieved context."""
         result = await run_code_specialist(
             self.deps.agent_factory,
-            self.deps.code_sandbox,
             query,
             self.request.history,
             state.workspace_files,
@@ -388,6 +412,7 @@ class OrchestratorAgent(AgentRuntime):
             self.deps.session_id,
             self.request.approval_id,
             self.deps.reporter,
+            web_search_enabled=self.deps.code_agent_web_search_enabled,
         )
         return "Code", result, []
 
@@ -397,7 +422,10 @@ class OrchestratorAgent(AgentRuntime):
         query = self.request.title_source or self.request.query
         if len(query) > 400:
             query = query[:200] + " [...] " + query[-200:]
-        agent: Agent = self.deps.agent_factory.build(config, name="ChatTitle")
+        agent: Agent = self.deps.agent_factory.build(
+            config,
+            name=SkillRegistry.get(config.skill).agent_name,
+        )
         result = await self.deps.agent_factory.run_agent(
             agent,
             config.user_prompt.format(query=query or "New conversation"),

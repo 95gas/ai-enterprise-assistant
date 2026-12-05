@@ -26,7 +26,7 @@ The core chat pipeline currently exposes five tightly scoped capabilities (`docu
 
 - **Per-request security & visibility injection:** `ChatService.invoke()` (`../server/src/features/rag/chat/core/service.py`) injects OPA tool permissions (`doc_search_allowed`, `web_search_allowed`), user identity, and Neo4j `user.groups` visibility filters directly into `DocSearchTool` and `WebSearchTool`.
 - **Shared execution state & provenance:** `ExecutionState` assigns sequential `reference_id` citations across specialists, and tools register/advance `KnowledgeSourceID` (UUIDv7) provenance records directly.
-- **Streaming progress & HITL approvals:** Tools emit live `ProgressReporter` events (`start`, `complete`, `error`) to the response stream, and `CodeSandboxTool` integrates directly with `HITLGate`.
+- **Streaming progress & HITL approvals:** Tools emit live `ProgressReporter` events (`start`, `complete`, `error`) to the response stream. The smolagents CodeAgent task is bound to the chat-scoped `HITLGate` approval.
 
 Wrapping these in-process or intra-cluster tools behind MCP servers adds serialization and transport hops and requires re-implementing auth, group visibility, provenance, and progress streaming across the MCP boundary—without fixing the actual bottlenecks in routing, scoring, and LLM latency.
 

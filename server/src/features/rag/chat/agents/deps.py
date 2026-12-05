@@ -6,7 +6,6 @@ from src.domain.knowledge.source import Source
 from src.features.rag.chat.shared.agent_runtime.events import ProgressReporter
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.features.rag.chat.tools.attachments import ChatAttachment
-from src.features.rag.chat.tools.code_sandbox import CodeSandboxTool
 from src.features.rag.chat.tools.doc_search import DocSearchTool
 from src.features.rag.chat.tools.web_search import WebSearchTool
 from src.shared.models.messages import ChatMessage
@@ -47,10 +46,12 @@ class OrchestratorDeps:
     agent_factory: AgentFactory
     web_search: WebSearchTool | None
     doc_search: DocSearchTool | None
-    code_sandbox: CodeSandboxTool
     vision_runner: Callable[..., Any] | None
     reporter: ProgressReporter
     user: str | None
     session_id: str | None
+    code_agent_web_search_enabled: bool = True
     workspace_mcp: Any | None = None
     workspace_tools: list[dict[str, Any]] = field(default_factory=list)
+    filesystem: Any | None = None
+    filesystem_tools: list[dict[str, Any]] = field(default_factory=list)

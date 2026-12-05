@@ -9,6 +9,10 @@ from pydantic_ai import Agent
 
 from config.settings import SettingsManager
 from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInput
+from src.features.rag.chat.agents.skills.registry import (
+    SkillRegistry,
+    render_skill_template,
+)
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.shared.models.pydantic_ai_adapter import to_pydantic_ai_messages
 
@@ -22,47 +26,17 @@ Action = Literal[
     "write_markdown",
     "code",
     "workspace",
+    "filesystem",
 ]
 
-# Descriptions are injected into the router prompt only for tools that are
-# actually available this turn. This removes the contradiction between a full
-# tool catalogue and a post-hoc "do NOT select" line.
-SPECIALIST_DESCRIPTIONS: dict[str, str] = {
-    "document_search": (
-        "Search authorized internal documents: policies, regulations, contracts, "
-        "manuals, playbooks, reports, spreadsheets, benchmarks, inventory and "
-        "follow-up questions about facts discussed earlier. Prefer it for factual "
-        "questions unless the answer is clearly time-sensitive."
-    ),
-    "web_search": (
-        "Search the live public web: today's news/weather/prices/status and other "
-        "time-sensitive or external facts an internal knowledge base would not "
-        "contain. Combine with document_search only when both are needed."
-    ),
-    "read_files": (
-        "Read and summarize the files attached to this turn, but only when the "
-        "user asks to read, analyze or use their contents. Never select it merely "
-        "because a file is attached."
-    ),
-    "write_markdown": (
-        "Create a downloadable .md file. Only select it when the user asks for a "
-        "file; mentioning Markdown as a topic is not a file request."
-    ),
-    "code": (
-        "Generate, review, debug or run code. Execution still requires the user's "
-        "approval and is handled separately."
-    ),
-    "workspace": (
-        "Use the connected Google Workspace account for Gmail, Drive, Calendar, "
-        "Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat, Search, and Apps Script. "
-        "Only select for explicit Workspace requests; email-body reads and all "
-        "mutations require user approval."
-    ),
-}
+# Descriptions are injected only for tools available in this turn.
+SPECIALIST_DESCRIPTIONS: dict[str, str] = SkillRegistry.router_descriptions()
 
 
 class SubTask(BaseModel):
-    action: Action = Field(description="Available specialist that must handle this subtask.")
+    action: Action = Field(
+        description="Available specialist that must handle this subtask."
+    )
     sub_query: str = Field(
         description=(
             "Self-contained, keyword-rich instruction for the specialist. Resolve "
@@ -124,7 +98,9 @@ def build_router_plan_type(allowed: Sequence[str]) -> type[BaseModel]:
 
 def _filter_examples(examples: str, allowed: Sequence[str]) -> str:
     """Drop few-shot examples that require a specialist unavailable this turn."""
-    unavailable = [action for action in SPECIALIST_DESCRIPTIONS if action not in allowed]
+    unavailable = [
+        action for action in SPECIALIST_DESCRIPTIONS if action not in allowed
+    ]
     kept: list[str] = []
     for line in examples.splitlines():
         if line.lstrip().startswith("User:") and "tasks:" in line:
@@ -169,6 +145,8 @@ class IntentPlanner:
         allowed.extend(["write_markdown", "code"])
         if getattr(deps, "workspace_mcp", None) is not None:
             allowed.append("workspace")
+        if getattr(deps, "filesystem", None) is not None:
+            allowed.append("filesystem")
         return allowed
 
     @staticmethod
@@ -199,7 +177,8 @@ class IntentPlanner:
         descriptions = "\n".join(
             f"- {action}: {SPECIALIST_DESCRIPTIONS[action]}" for action in allowed
         )
-        system_prompt = config.system_prompt.format(
+        system_prompt = render_skill_template(
+            config.system_prompt,
             available=", ".join(allowed),
             descriptions=descriptions,
             examples=_filter_examples(
@@ -214,7 +193,8 @@ class IntentPlanner:
             attachments=", ".join(
                 name
                 for name in (
-                    getattr(attachment, "filename", "") for attachment in request.attachments
+                    getattr(attachment, "filename", "")
+                    for attachment in request.attachments
                 )
                 if name
             )
@@ -224,10 +204,15 @@ class IntentPlanner:
         )
 
         result_type = build_router_plan_type(allowed)
+        agent_name = (
+            SkillRegistry.get(config.skill).agent_name
+            if config.skill
+            else "IntentRouter"
+        )
         agent: Agent = self.agent_factory.build(
             config,
             result_type=result_type,
-            name="IntentRouter",
+            name=agent_name,
             system_prompt=system_prompt,
         )
         message_history = to_pydantic_ai_messages(history[-8:]) or None

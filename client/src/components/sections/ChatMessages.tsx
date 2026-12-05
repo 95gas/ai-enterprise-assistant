@@ -18,6 +18,7 @@ import { Source } from "@/lib/types/Chat";
 import { getChatFile, getChatFileDownloadUrl, saveMessageFeedback } from "@/api/chat";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { PythonMarkdownFence } from "./PythonCodeBlock";
 
 function MessageTimestamp({ timestamp }: { timestamp?: string }) {
   if (!timestamp) return null
@@ -73,7 +74,11 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
           className="px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap"
           style={{ overflowWrap: "anywhere" }}
         >
-          {message.content}
+          <Markdown components={{
+            pre: ({ children }) => <PythonMarkdownFence>{children}</PythonMarkdownFence>,
+          }}>
+            {message.content}
+          </Markdown>
         </Card>
         {message.attachments && message.attachments.length > 0 && (
           <div
@@ -249,7 +254,7 @@ function AssistantMessageComponent(props: {
             />
           )}
           {props.text.length > 0 && (
-            <StyledMarkdown hideCitations={props.hideCitations}>{props.text}</StyledMarkdown>
+            <StyledMarkdown hideCitations={props.hideCitations} codeTools isStreaming={props.loading}>{props.text}</StyledMarkdown>
           )}
         </div>
       )
@@ -282,7 +287,7 @@ function AssistantMessageComponent(props: {
       const generatedFiles = getGeneratedFiles(messageContent, props.chatId)
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 hyphens-manual">
-          <StyledMarkdown references={inlineCitations} hideCitations={hideCitations}>
+          <StyledMarkdown references={inlineCitations} hideCitations={hideCitations} codeTools isStreaming={props.loading}>
             {messageContent}
           </StyledMarkdown>
           {generatedFiles.map((filename) => (

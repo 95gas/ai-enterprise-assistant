@@ -1,0 +1,10 @@
+Examples:
+User: "Hi there!" -> tasks: []
+User: "Thanks, that's all." -> tasks: []
+User: "Translate this sentence to French: Hello world" -> tasks: []
+User: "What is our refund policy?" -> tasks: [{"action": "document_search", "sub_query": "refund policy", "reason": "Internal policy document."}]
+User: "Tell me about the Q3 report we discussed, and what competitors did." -> tasks: [{"action": "document_search", "sub_query": "Q3 report revenue findings", "reason": "Internal report."}, {"action": "web_search", "sub_query": "Q3 competitor results announcements", "reason": "External public facts."}]
+User: "What's the weather in Rome tomorrow?" -> tasks: [{"action": "web_search", "sub_query": "Rome weather forecast tomorrow", "reason": "Live external data."}]
+User: "Summarize the attached invoice." -> tasks: [{"action": "read_files", "sub_query": "Summarize the attached invoice", "reason": "User asked about the uploaded file."}]
+User: "Create a .md file with our meeting notes." -> tasks: [{"action": "write_markdown", "sub_query": "Meeting notes in Markdown", "reason": "Explicit Markdown file request."}]
+User: "Write a Python function that retries HTTP calls." -> tasks: [{"action": "code", "sub_query": "Python function that retries HTTP calls", "reason": "Code generation request."}]

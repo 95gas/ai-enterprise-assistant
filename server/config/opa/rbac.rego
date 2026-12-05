@@ -46,6 +46,12 @@ allow if {
     group in input.resource.visibility_groups
 }
 
+allow if {
+    input.action in {"document:read", "document:delete"}
+    input.user.email != ""
+    input.resource.uploaded_by == input.user.email
+}
+
 # HITL approval actions
 allow if {
     input.action in {"hitl:approve", "hitl:reject"}
@@ -55,5 +61,6 @@ allow if {
 
 allow if {
     input.action in {"hitl:approve", "hitl:reject"}
+    input.user.email != ""
     input.resource.requested_by == input.user.email
 }

@@ -6,6 +6,8 @@ export type ChatApprovalRequest = {
   approvalId: string
   toolName: string
   arguments: Record<string, unknown>
+  targetPath?: string
+  preview?: unknown
 }
 
 type ChatResponsePayload = {
@@ -13,6 +15,8 @@ type ChatResponsePayload = {
   approval_id?: unknown
   tool_name?: unknown
   arguments?: Record<string, unknown>
+  target_path?: unknown
+  preview?: unknown
   error?: { message?: unknown }
   detail?: unknown
   answer?: unknown
@@ -89,7 +93,7 @@ async function chatCompletion(
   }
 
   if (response.status === 202 && valueResponse.status === "approval_required") {
-    if (approvalAttempts >= 3) {
+    if (approvalAttempts >= 4) {
       throw new Error("The agent requested too many approvals in one turn.")
     }
     if (typeof valueResponse.approval_id !== "string") {
@@ -103,6 +107,8 @@ async function chatCompletion(
       approvalId: valueResponse.approval_id,
       toolName: typeof valueResponse.tool_name === "string" ? valueResponse.tool_name : "Workspace action",
       arguments: valueResponse.arguments ?? {},
+      targetPath: typeof valueResponse.target_path === "string" ? valueResponse.target_path : undefined,
+      preview: valueResponse.preview,
     })
     try {
       const resolution = await resolveApproval(chatId, valueResponse.approval_id, confirmed)

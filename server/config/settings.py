@@ -341,6 +341,10 @@ ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "
 
 
 class LLMConfig(BaseModel):
+    skill: Optional[str] = Field(
+        default=None,
+        description="Skill directory name under agents/skills/ (e.g. 'intent-router').",
+    )
     model_name: str = Field(
         default="openrouter:openrouter/free",
         description=(
@@ -393,6 +397,13 @@ class LLMConfig(BaseModel):
             raise ValueError(
                 "reasoning_max_tokens cannot be combined with reasoning_effort."
             )
+        if self.skill is not None:
+            from src.features.rag.chat.agents.skills.registry import SkillRegistry
+
+            loaded = SkillRegistry.get(self.skill)
+            self.system_prompt = loaded.system_prompt
+            if loaded.examples and not self.examples:
+                self.examples = loaded.examples
         return self
 
     def get_reasoning_config(self) -> Optional[Dict[str, Any]]:
@@ -549,6 +560,8 @@ class Settings(BaseSettings):
     llm_markdown: LLMConfig = Field(default_factory=LLMConfig)
     llm_code: LLMConfig = Field(default_factory=LLMConfig)
     llm_synthesis: LLMConfig = Field(default_factory=LLMConfig)
+    llm_workspace: LLMConfig = Field(default_factory=LLMConfig)
+    llm_filesystem: LLMConfig = Field(default_factory=LLMConfig)
 
     @computed_field
     def STORAGE_PATH(self) -> Path:

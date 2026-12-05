@@ -68,6 +68,7 @@ function Import-DotEnv {
 
 # Load server/config/secrets.env into the current PowerShell process
 Import-DotEnv -Path $secretsEnvPath
+$env:OPA_URL = if ($env:OPA_URL) { $env:OPA_URL } else { "http://127.0.0.1:8181/v1/data/askme/rbac/allow" }
 
 $effectiveTheme = if ($PSBoundParameters.ContainsKey("Theme")) { $Theme } elseif ($env:THEME) { $env:THEME } else { $Theme }
 $effectiveDevice = if ($PSBoundParameters.ContainsKey("Device")) { $Device } elseif ($env:DEVICE) { $env:DEVICE } else { $Device }
@@ -132,6 +133,7 @@ if ($Worker) {
 $requiredCommands = @()
 if ($Services | Where-Object { $_ -ne "frontend" }) {
     $requiredCommands += "uv"
+    $requiredCommands += "docker"
 }
 if ("frontend" -in $Services) {
     $requiredCommands += "yarn"
@@ -145,6 +147,14 @@ foreach ($command in $requiredCommands) {
 $configPath = Join-Path $serverPath "config\system.yaml"
 if (-not (Test-Path $configPath -PathType Leaf)) {
     throw "Required configuration file '$configPath' is missing."
+}
+
+if ($Services | Where-Object { $_ -ne "frontend" }) {
+    $composeFile = Join-Path $root "docker\docker-compose.yml"
+    docker compose -f $composeFile up -d --force-recreate opa searxng
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not start the OPA and SearXNG containers."
+    }
 }
 
 $powerShellCommand = Get-Command powershell.exe -ErrorAction SilentlyContinue
@@ -180,6 +190,11 @@ foreach ($item in $Services) {
 }
 
 Write-Host "Loaded config: $secretsEnvPath"
-Write-Host "Started: $($Services -join ', ')"
+$startedServices = if ($Services | Where-Object { $_ -ne "frontend" }) {
+    @("OPA", "SearXNG") + $Services
+} else {
+    $Services
+}
+Write-Host "Started: $($startedServices -join ', ')"
 Write-Host "Theme: $effectiveTheme | Device: $effectiveDevice"
 Write-Host "Start PostgreSQL, Neo4j, SeaweedFS S3, Redis, and Temporal before the application services."

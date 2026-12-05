@@ -33,6 +33,7 @@
 ## Key Features
 
 - **Multi-Agent Chat Orchestration**: Routes requests to web research, authorized document retrieval, uploaded-file reading, Markdown creation, and code-generation specialists, followed by a dedicated answer synthesizer that streams the user-facing response.
+- **smolagents Coding Agent**: OpenRouter-backed CodeAgent uses authorized SearXNG search and runs Python actions/tests in DockerExecutor. Code-agent tasks require approval, and Python artifacts can be downloaded as `.py` files. See [the feature guide](docs/python_code_testing.md).
 - **Chat File Analysis**: Attach up to five PDF, TXT, CSV, XLS/XLSX, PNG, JPG/JPEG, WEBP, or BMP files for extraction and summarization (10 MB each, 20 MB total, up to 20 PDF pages).
 - **Hybrid Vector Retrieval**: Combines semantic vector similarity and full-text search over the Neo4j-backed vector index, with pre-retrieval RBAC/metadata filtering.
 - **Two-Stage Multimodal Ingestion (`md_maker` + `md_ingestor`)**: Parses PDFs, Office suites (`.docx`, `.pptx`, `.xlsx`), and SharePoint repositories into structured Markdown enriched with VLM/LLM image, slide, and table descriptions before indexing chunks and embeddings into the vector store.
@@ -409,8 +410,9 @@ The React client supports multi-tenant white-labeling via profile folders under 
 The Helm chart at `deploy/helm/ai-enterprise-assistant` deploys the static
 frontend, Flask/Socket.IO gateway, API services, and Temporal worker as
 independently configurable workloads. It supports ingress/WebSockets, probes,
-resource requests/limits, gateway CPU autoscaling, Secret-based configuration,
-and an optional isolated code runner.
+resource requests/limits, gateway CPU autoscaling, and Secret-based configuration.
+CodeAgent execution additionally requires a dedicated, restricted Docker daemon;
+see the [production deployment guide](docs/production_deployment.md).
 
 The chart expects **external** PostgreSQL, Redis, Neo4j, S3-compatible storage,
 and a production Temporal cluster; it does not install stateful infrastructure.
@@ -493,9 +495,9 @@ These are recommended minimums for a local development deployment, not productio
    # but cannot use the web or upload to the private collection
    docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml -f docker/docker-compose.lowmem.yml exec -it server python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers --upload-common
    ```
-   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is granted by the configured OPA policy: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. The local fallback policy is implemented in `server/src/features/authentication/opa.py`; `server/config/opa/rbac.rego` is the policy source for a separately deployed OPA server. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. Markdown creation and code generation are available to authenticated users; code execution still requires the user's approval.
+   Each command prompts for a password. Sign in with the corresponding email and password you entered. Tool access is granted by the OPA policy in `server/config/opa/rbac.rego`: `demo-full-access` grants both web and document search, `web-search-enabled` grants web search, and `document-search-enabled` grants document search. Docker Compose starts the OPA container and points the backend services at it; authorization fails closed if OPA is unavailable. The `demo-full@gmail.com` entry in `server/config/users.yaml` adds the full-access group automatically when that account signs in. Assign these groups through the user's group configuration; there are no web/doc permission flags in the UI or user-creation command. The coding specialist uses smolagents CodeAgent with OpenRouter; authorized web search uses the app's SearXNG service, and Python actions run in smolagents' DockerExecutor. Code-agent tasks require approval and Python artifacts can be downloaded from chat. See [Python Code Agent and Testing](docs/python_code_testing.md) for Docker setup requirements.
 
-   To upload a document, sign in with an account that has the matching `--upload-common` or `--upload-private` permission. Choose **Common** to assign visibility groups to the document (include `demo-readers` for this example), or **Private** to restrict it to the uploader. Upload permissions control who can upload/delete documents; they do not grant read access. A user's `--groups` are separate: users see a common document only when one of their groups intersects that document's visibility groups. Thus both demo accounts can see a common document tagged `demo-readers`, regardless of whether they have `--upload-private`. Document search in chat additionally requires the `document-search-enabled` policy group. The limited account above can search and upload common documents, but cannot use web search or upload private documents. Re-running a command for an existing email updates its password, groups, and upload permissions.
+   To upload a document, sign in with an account that has the matching `--upload-common` or `--upload-private` permission. Choose **Common** to assign visibility groups to the document (include `demo-readers` for this example), or **Private** to restrict it to the uploader. Upload flags grant upload access only. Rego separately authorizes document reads and deletes for users in the document's visibility groups and for its uploader. A user's `--groups` are separate: users see a common document only when one of their groups intersects that document's visibility groups. Thus both demo accounts can see a common document tagged `demo-readers`, regardless of whether they have `--upload-private`. Document search in chat additionally requires the `document-search-enabled` policy group. The limited account above can search and upload common documents, but cannot use web search or upload private documents. Re-running a command for an existing email updates its password, groups, and upload permissions.
    *(If needed, you can manually re-run schema initialization with `docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python DB_initialization.py`.)*
 
 3. **Access the platform**:
@@ -553,19 +555,20 @@ For rapid iteration on backend services or the React UI:
    uv run python -m scripts.create_user --email demo-limited@gmail.com --name "Demo Limited" --groups document-search-enabled,demo-readers --upload-common
    cd ..
    ```
-   Each command prompts for a password. There are no default login credentials. Tool permissions come from the Rego group rules described in Option A, while uploads require the corresponding common/private flag. The flags grant upload/delete privileges, not read access: common-document visibility is determined by the document's visibility groups and the user's `--groups`. For example, a common document tagged `demo-readers` is visible to either demo account because both belong to that group. Run a command again with the same email to change its password, groups, or upload permissions.
+   Each command prompts for a password. There are no default login credentials. Tool permissions come from the Rego group rules described in Option A, while uploads require the corresponding common/private flag. Upload flags do not grant read or delete access: the Rego policy grants those to users in the document's visibility groups and to its uploader. For example, a common document tagged `demo-readers` is visible to either demo account because both belong to that group. Run a command again with the same email to change its password, groups, or upload permissions.
 
 3. **Start the Application Services (Backend & Frontend)**:
    - **On Windows**, run the included multi-service launcher from the repository root (starts `server`, `chat-service`, `auth-service`, `rag-service`, `md-maker`, `md-ingestor`, `temporal-worker`, and `frontend` in separate windows):
-     ```powershell
-     .\start-dev.ps1
-     ```
-     *(Optional flags: `-Theme <name>`, `-Device <cpu|cuda>`, or `-Services <list>` to start a subset of services.)*
+      ```powershell
+      .\start-dev.ps1
+      ```
+      The launcher starts/recreates the OPA and SearXNG containers and configures local backend processes to use them. This also creates the internal SearXNG network used by the DockerExecutor. *(Optional flags: `-Theme <name>`, `-Device <cpu|cuda>`, or `-Services <list>` to start a subset of services.)*
 
-   - **On Linux / macOS** (or manual startup), start each backend service from `server/` in separate terminals (ensure `server/config/system.yaml` points to `localhost`):
-     ```bash
-     cd server
-     ENV_FLAG=prod uv run --locked python app.py                                                                # Gateway (port 8080)
+   - **On Linux / macOS** (or manual startup), first start OPA and SearXNG with `docker compose -f docker/docker-compose.yml up -d opa searxng`, then start each backend service from `server/` in separate terminals (ensure `server/config/system.yaml` points to `localhost` and `OPA_URL` points to `http://127.0.0.1:8181/v1/data/askme/rbac/allow`):
+      ```bash
+      cd server
+      export OPA_URL=http://127.0.0.1:8181/v1/data/askme/rbac/allow
+      ENV_FLAG=prod uv run --locked python app.py                                                                # Gateway (port 8080)
      ENV_FLAG=prod AUTH_SERVICE_PORT=8003 uv run --locked python -m src.features.authentication.app             # Auth service (port 8003)
      ENV_FLAG=prod uv run --locked python -m src.features.rag.chat.app                                        # Chat service (port 8001)
      ENV_FLAG=prod uv run --locked python -m src.features.rag.knowledge.api.app                              # Retrieval service (port 8002)
@@ -586,11 +589,19 @@ For rapid iteration on backend services or the React UI:
 
 ## Running Tests
 
-The backend includes a comprehensive **Pytest** suite covering microservice orchestration, guardrails, PII redaction, retriever filters, chat specialists, code-sandbox approvals, PostgreSQL repositories, and telemetry:
+The backend includes a comprehensive **Pytest** suite covering microservice orchestration, guardrails, PII redaction, retriever filters, chat specialists, smolagents CodeAgent approvals, PostgreSQL repositories, and telemetry:
+
+```powershell
+cd server
+$env:PYTHONPATH = ".;src"
+uv run python -m pytest -v
+```
+
+On Linux or macOS:
 
 ```bash
 cd server
-uv run pytest -v
+PYTHONPATH=.:src uv run python -m pytest -v
 ```
 
 ---
@@ -612,6 +623,7 @@ The README is the high-level system tour. These focused documents add implementa
 - **[System & Microservices Architecture](docs/system_architecture.md)** — Module-level service responsibilities, shared connectors, configuration ownership, and architectural topology.
 - **[Multi-Agent Orchestration & Workflows](docs/multi_agent_and_workflows.md)** — Specialist selection/dependencies, per-agent configuration, progress events, approval gates, and sandbox isolation.
 - **[Google Workspace Integration](docs/google_workspace_integration.md)** — OAuth setup, deployment configuration, encrypted account isolation, all upstream Workspace tools, and chat approval controls.
+- **[Local filesystem access](docs/local_filesystem.md)** — Pydantic AI Harness tools, the isolated filesystem service, Windows companion setup, user path grants, and approval-gated changes without shell access.
 - **[Implementing ReAct in the Chat Orchestrator](docs/react_implementation_plan.md)** — Why the chat pipeline is currently plan-execute only, and how to add a PydanticAI ReAct loop with budgets, safety controls and tests.
 - **[Vector RAG & Document Ingestion Pipeline](docs/hybrid_rag_and_ingestion.md)** — Conversion, multimodal enrichment, chunk metadata/provenance, indexing, access filtering, and retrieval stages.
 - **[API Reference & Real-Time Streaming](docs/api_and_realtime_spec.md)** — Request/response contracts, authentication modes, route details, Socket.IO payloads, and internal service envelopes.

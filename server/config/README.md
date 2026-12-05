@@ -14,7 +14,7 @@ defaults. Malformed YAML and invalid setting values fail at first access.
 | `ingestion.yaml` | Chunking, date formatting, private-document limits, the document-processing LLM, and the configured embedder. |
 | `users.yaml` | Token-limit enforcement, default account limits, and configured groups/permissions. |
 | `evaluation.yaml` | Evaluation LLM settings, enabled evaluators, metrics, datasets, and result storage. The model uses the shared `LLMConfig`; metric-specific prompts remain managed by Ragas. |
-| `opa/rbac.rego` | Policy source for a separately deployed OPA server; the local fallback policy is implemented in `src/features/authentication/opa.py`. |
+| `opa/rbac.rego` | Canonical Rego policy loaded by Docker Compose and mirrored into the Helm chart. Rego tests are in `server/tests/opa/`. The application fails closed if OPA is unavailable. |
 
 Use the closest pipeline file for a setting; keep credentials and other
 environment-specific values out of YAML. Only the settings files listed in

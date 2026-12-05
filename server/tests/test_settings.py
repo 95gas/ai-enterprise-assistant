@@ -10,6 +10,7 @@ from config.settings import (
     Settings,
     SettingsManager,
 )
+
 settings = SettingsManager.get_instance().get_settings()
 
 
@@ -35,7 +36,7 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert settings.credentials.default_values.tot_token_limit == 1000000
     assert settings.credentials.token_limit_enabled is True
     assert settings.llm_chat_name.provider == "openrouter"
-    assert settings.llm_chat_name.model_name == "google/gemini-2.5-flash"
+    assert settings.llm_chat_name.model_name == "openai/gpt-6-luna"
     assert settings.llm_chat_name.max_tokens == 120
     assert "llm_chat" not in Settings.model_fields
     assert "llm_helper" not in Settings.model_fields
@@ -49,9 +50,10 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
     assert "embedder_options" not in Settings.model_fields
     assert "models_info" not in Settings.model_fields
     assert settings.s3.url == "http://localhost:8333"
-    assert settings.llm_intent.model_name == "google/gemini-2.5-flash"
+    assert settings.llm_intent.model_name == "openai/gpt-6-luna"
     assert settings.llm_intent.provider == "openrouter"
     assert settings.llm_intent.examples.strip()
+    assert settings.llm_intent.skill == "intent-router"
     assert settings.STRICT_ROUTER_ENABLED is True
     assert settings.RERANKER_MODE == "semantic_rerank"
     assert settings.guardrail.llm.model_name == "meta-llama/llama-guard-4-12b"
@@ -69,11 +71,15 @@ def test_pipeline_yaml_files_populate_typed_settings(monkeypatch):
         "llm_markdown",
         "llm_code",
         "llm_synthesis",
+        "llm_workspace",
+        "llm_filesystem",
     ):
         llm_config = getattr(settings, llm_name)
         assert isinstance(llm_config, LLMConfig)
         assert llm_config.system_prompt.strip()
         assert llm_config.user_prompt.strip()
+    assert settings.llm_workspace.skill == "google-workspace"
+    assert settings.llm_filesystem.skill == "local-filesystem"
     assert settings.CHAT_HISTORY_BUFFER_SIZE == 8192
     assert settings.WEB_SEARCH_TOP_PAGES == 5
 

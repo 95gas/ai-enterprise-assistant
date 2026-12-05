@@ -3,8 +3,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import HTTPException
-
 from config.settings import SettingsManager
 from src.shared.logging.logger import DebugLogger
 from src.shared.utils.validator import FileManager
@@ -43,15 +41,3 @@ def convert_paths(obj: Any) -> Any:
     return obj
 
 
-def require_upload_permission(user: Any, s3_bucket: str) -> None:
-    """Require permission to upload documents to the selected bucket."""
-    allowed = (
-        user.permissions.upload_private
-        if s3_bucket == "users"
-        else user.permissions.upload_common
-    )
-    if not allowed:
-        raise HTTPException(
-            status_code=403,
-            detail="This action requires document upload privileges.",
-        )

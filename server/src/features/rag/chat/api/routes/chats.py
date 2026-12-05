@@ -293,6 +293,11 @@ async def invoke_chat(
                 "approval_id": e.approval_id,
                 "tool_name": e.request.tool_name,
                 "arguments": e.request.arguments,
+                "target_path": e.request.arguments.get("path")
+                or e.request.arguments.get("destination"),
+                "preview": e.request.arguments.get("content")
+                or e.request.arguments.get("edits")
+                or e.request.arguments,
                 "message": str(e),
             },
         )
@@ -354,6 +359,11 @@ async def invoke_chat_stream(
                     "approval_id": exc.approval_id,
                     "tool_name": exc.request.tool_name,
                     "arguments": exc.request.arguments,
+                    "target_path": exc.request.arguments.get("path")
+                    or exc.request.arguments.get("destination"),
+                    "preview": exc.request.arguments.get("content")
+                    or exc.request.arguments.get("edits")
+                    or exc.request.arguments,
                     "message": str(exc),
                 },
             )

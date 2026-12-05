@@ -14,7 +14,8 @@ The Helm chart deploys:
 - authentication, chat, RAG, Markdown generation, ingestion, and optional
   evaluation services;
 - a dedicated Temporal worker;
-- an optional isolated code-sandbox workload;
+- smolagents CodeAgent integration, using a separately managed Docker daemon
+  for isolated code execution;
 - Kubernetes Services, ingress, startup/readiness/liveness probes, rolling
   update settings, resource requests and limits, and an optional CPU HPA for
   the gateway;
@@ -127,13 +128,17 @@ Complete these items before relying on the system in production:
 7. Add external queue/worker autoscaling when production data shows that CPU
    scaling is insufficient.
 
-The code-sandbox workload must remain disabled until the cluster's CNI
-enforces the chart's deny-all NetworkPolicy and shared-storage isolation has
-been validated.
+The CodeAgent must use a dedicated/restricted Docker daemon, not the node's
+unrestricted socket. Validate the Docker API boundary, published Jupyter port
+reachability, per-job limits, cleanup, and egress controls before enabling code
+execution in a cluster. The sandbox network should have outbound masquerading
+disabled and reach only SearXNG, but enforce egress with daemon/firewall rules
+as well. Firewall host-gateway access and protect the Docker API with
+TLS/authentication.
 
 ## Release requirements
 
-Every production release should use immutable, versioned application and
-code-sandbox images, a private values file, an external Kubernetes Secret,
+Every production release should use immutable, versioned application images,
+a private values file, an external Kubernetes Secret,
 TLS ingress, resource sizing, database backup verification, staging upgrades,
 and a reviewed rollback/recovery procedure.

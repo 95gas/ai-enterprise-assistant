@@ -63,21 +63,21 @@ spec:
               value: {{ $root.Values.temporal.address | default "temporal:7233" | quote }}
             - name: TEMPORAL_NAMESPACE
               value: {{ $root.Values.temporal.namespace | default "default" | quote }}
+            - name: OPA_URL
+              value: "http://{{ include "assistant.fullname" $root }}-opa:{{ $root.Values.opa.port }}/v1/data/askme/rbac/allow"
             {{- if $service.portEnv }}
             - name: {{ $service.portEnv }}
               value: {{ $service.port | quote }}
             {{- end }}
             {{- range $key, $value := $root.Values.backend.env }}
+            {{- if ne $key "OPA_URL" }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
             {{- end }}
             {{- range $service.extraEnv }}
             - name: {{ .name }}
               value: {{ tpl .value $root | quote }}
-            {{- end }}
-            {{- if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-            - name: CODE_SANDBOX_JOBS_DIR
-              value: /sandbox_jobs
             {{- end }}
           {{- if $root.Values.backend.existingSecret }}
           envFrom:
@@ -110,30 +110,12 @@ spec:
           volumeMounts:
             - name: document-staging
               mountPath: {{ $root.Values.sharedStorage.mountPath }}
-          {{- if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-            - name: code-sandbox-jobs
-              mountPath: /sandbox_jobs
-          {{- end }}
-          {{- else if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-          volumeMounts:
-            - name: code-sandbox-jobs
-              mountPath: /sandbox_jobs
           {{- end }}
       {{- if $root.Values.sharedStorage.existingClaim }}
       volumes:
         - name: document-staging
           persistentVolumeClaim:
             claimName: {{ $root.Values.sharedStorage.existingClaim }}
-        {{- if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-        - name: code-sandbox-jobs
-          persistentVolumeClaim:
-            claimName: {{ $root.Values.codeSandbox.existingClaim }}
-        {{- end }}
-      {{- else if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-      volumes:
-        - name: code-sandbox-jobs
-          persistentVolumeClaim:
-            claimName: {{ $root.Values.codeSandbox.existingClaim }}
       {{- end }}
 {{- end }}
 {{- end }}

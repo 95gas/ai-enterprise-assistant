@@ -12,8 +12,10 @@ The root [README](../README.md) provides the system overview. The documents belo
 | :--- | :--- |
 | **[Codebase Structure & Function-Calling Flow](codebase_structure.md)** | Folder/file responsibilities, package boundaries, key entry points, and the main chat, upload, retrieval, ingestion, and authentication call paths. |
 | **[System & Microservices Architecture](system_architecture.md)** | Module-level service boundaries, shared connectors, configuration ownership, persistence details, and request-flow topology beyond the README architecture summary. |
-| **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Specialist responsibilities and dependencies, per-agent configuration, progress reporting, citations, approval gates, and code-runner isolation. |
+| **[Chat Agent and Tools](multi_agent_and_workflows.md)** | Specialist responsibilities and dependencies, per-agent configuration, progress reporting, citations, approval gates, and smolagents Docker execution. |
+| **[Python Code Agent and Testing](python_code_testing.md)** | smolagents CodeAgent, OpenRouter, DockerExecutor setup, SearXNG search, approvals, generated Python tests, and `.py` downloads. |
 | **[Google Workspace Integration](google_workspace_integration.md)** | User opt-in, Google OAuth, encrypted per-user grants, upstream MCP tools, and approval controls for email reads and Workspace mutations. |
+| **[Local filesystem access](local_filesystem.md)** | Pydantic AI Harness tools, isolated filesystem service, Windows companion installation, per-user path grants, and approval-gated mutations. |
 | **[Implementing ReAct in the Chat Orchestrator](react_implementation_plan.md)** | Why the current pipeline is plan-execute only, and the concrete PydanticAI steps, budgets, safety controls and tests needed to replace it with a ReAct loop. |
 | **[Vector RAG & Document Ingestion Pipeline](hybrid_rag_and_ingestion.md)** | Step-by-step parsing, enrichment, chunking, provenance, Neo4j indexing, access filtering, retrieval, and real-time ingestion status. |
 | **[API Reference & Real-Time Streaming](api_and_realtime_spec.md)** | Detailed gateway routes and payloads, cookie/JWT authentication, Socket.IO events, document progress stages, and internal service contracts. |
@@ -32,12 +34,12 @@ The root [README](../README.md) provides the system overview. The documents belo
 | :--- | :--- |
 | **Frontend Client** | React, TypeScript, Vite, Tailwind CSS, Shadcn/Radix UI, Lingui (`en`, `it`, `zh`), PDF.js, WebSockets |
 | **API Gateway & Services** | Python 3.11, Flask/Flask-SocketIO gateway, FastAPI internal services, Pydantic, `uv` dependency management |
-| **Chat Agent & Tooling** | PydanticAI orchestrator and specialists, document/web/file retrieval, Markdown generation, approval-gated code sandbox |
+| **Chat Agent & Tooling** | PydanticAI orchestrator, smolagents CodeAgent, OpenRouter, SearXNG search adapter, DockerExecutor, and approval-gated code tasks |
 | **Workflow Orchestration** | Temporal (`workflows.py`, `activities.py`, `worker.py`) |
 | **Retrieval & Knowledge** | Hybrid vector/full-text search over Neo4j, UUIDv7 `KnowledgeSourceID` Provenance (`provenance.py`), Cross-Encoder/LLM Reranker |
 | **Document Processing** | Multi-format Parsers (PDF, Office, Generic), VLM/LLM Image, Slide & Table Describers, Language Detection |
 | **Persistence & Connectors** | PostgreSQL (primary relational & metadata store), Neo4j (vector store), S3-compatible SeaweedFS storage, Microsoft SharePoint |
-| **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, optional `rbac.rego` for a remote OPA server), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, JWT Auth |
+| **Safety & Governance** | Open Policy Agent (OPA) RBAC (`opa.py`, Rego policy deployed by Compose and Helm), NVIDIA NeMo Guardrails (input, output & prompt injection), Automated PII Redactor, JWT Auth |
 | **Observability & Ops** | Docker & Docker Compose, Nginx, OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana |
 
 ---
@@ -56,7 +58,7 @@ ai-enterprise-assistant/
 │       ├── lib/                # Hooks, token usage forecasting, TypeScript domain types
 │       ├── locales/            # Lingui translation catalogs (en, it, zh)
 │       └── routes/             # Application pages (ask, chats, documents, login, settings, pages)
-├── docker/                     # Container definitions, code sandbox & observability
+├── docker/                     # Container definitions, application stack & observability
 │   ├── docker-compose.yml      # Full multi-container orchestration
 │   ├── observability/          # OpenTelemetry, Prometheus, Loki, Tempo, and Grafana provisioning/dashboards
 │   └── {chat,client,rag,server,services}/  # Service-specific Dockerfiles & DB bootstrap scripts

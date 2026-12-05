@@ -1,6 +1,6 @@
 FROM python:3.11-slim
 
-COPY --from=ghcr.io/astral-sh/uv:0.11.10 /uv /uvx /bin/
+RUN python -m pip install --no-cache-dir uv==0.11.10
 
 WORKDIR /demo/server
 COPY server/pyproject.toml server/uv.lock ./
@@ -14,12 +14,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         poppler-utils \
         tesseract-ocr \
         libtesseract-dev \
+        nodejs \
+        npm \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH="/demo/server/src" \
-    PATH="/demo/server/.venv/bin:$PATH"
+    PATH="/demo/server/.venv/bin:$PATH" \
+    UV_HTTP_TIMEOUT=120 \
+    UV_HTTP_RETRIES=10
 
 RUN uv sync --locked --no-dev \
     && python -c "from marker.util import download_font; download_font()" \

@@ -36,12 +36,16 @@
 | `[DONE]` | **Integrate email connectors** |  |
 | `[DONE]` | **Integrate google drive connectors** |  |
 | `[DONE]` | **Integrate google calendar connectors** |  |
-| `[OPTIONAL]` | **Add file reader in the your pc** | |
+| `[DONE]` | **Add file reader in the your pc** | https://pydantic.dev/docs/ai/harness/filesystem/ |
 | `[DONE]` | **Check grafana if it is working** |  |
-| `[OPTIONAL]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
+| `[DONE]` | **Apply skills for each subagent** |  |
+| `[DONE]` | **BUG + Make folders select from window and discover all of them: add some cmd line tools for navigating the folder look for the files and so** |  |
+| `[DONE]` | **improve the code agent for python with a test tool. Add to the ui a nice code formatter.** |  |
+| `[DONE]` | **Activate opa with container and delete the hardcoded local simluation** |  |
+| `[DONE]` | **Implement code agent using smolagents + sandbox** | https://github.com/huggingface/smolagents |
 | `[ ]` | **Add config for choosing btw react and planner-execute** |  |
 | `[ ]` | **Apply the new ui** |  |
-| `[ ]` | **Activate opa with container and delete the hardcoded local simluation** |  |
+| `[ ]` | **Take a look at PydantiAI** |  |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
 | `[ ]` | **add generation images (if enabled) and add to the obserbabiliy. Make enable/disable in a file for cost management** |  |
 | `[ ]` | **add graphrag** |  |

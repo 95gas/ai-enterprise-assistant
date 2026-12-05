@@ -43,6 +43,7 @@ x-backend-common-env: &backend-common-env
     TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
     TEMPORAL_MICROSERVICES_TASK_QUEUE: ${TEMPORAL_MICROSERVICES_TASK_QUEUE:-demo-microservices}
     SEARXNG_URL: http://searxng:8080
+    OPA_URL: http://opa:8181/v1/data/askme/rbac/allow
 
 services:
 
@@ -138,6 +139,9 @@ services:
         volumes:
             - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
             - searxng_cache:/var/cache/searxng
+        networks:
+            - default
+            - smolagents-search
         restart: unless-stopped
 
     temporal:
@@ -152,34 +156,25 @@ services:
             - temporaldata:/var/lib/temporal
         restart: unless-stopped
 
-    code-runner:
-        build:
-            context: ./code-sandbox
-        container_name: code-runner
-        environment:
-            CODE_SANDBOX_WORKDIR: ${CODE_SANDBOX_WORKDIR:-/tmp/code-sandbox}
-        volumes:
-            - code_sandbox_jobs:/sandbox_jobs
-        network_mode: none
-        read_only: true
-        tmpfs:
-            - /tmp:rw,noexec,nosuid,size=256m,mode=1777
-        security_opt:
-            - no-new-privileges:true
-        cap_drop:
-            - ALL
-        cap_add:
-            - CHOWN
-            - SETUID
-            - SETGID
-        pids_limit: 64
-        mem_limit: 768m
-        cpus: 1.0
-        restart: unless-stopped
-
     # =========================================================================
     # MICROSERVICES
     # =========================================================================
+    opa:
+        image: openpolicyagent/opa:1.4.2
+        container_name: opa
+        command:
+            - run
+            - --server
+            - --addr=0.0.0.0:8181
+            - --log-level=info
+            - --watch
+            - /policies
+        volumes:
+            - ../server/config/opa:/policies:ro
+        ports:
+            - "127.0.0.1:${OPA_PORT:-8181}:8181"
+        restart: unless-stopped
+
     chat-service:
         <<: *common-env-file
         container_name: chat-service
@@ -191,24 +186,21 @@ services:
             AUTH_SERVICE_URL: http://auth-service:8000
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
-            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
             OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
             OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
-        volumes:
-            - code_sandbox_jobs:/sandbox_jobs
         ports:
             - "${CHAT_SERVICE_PORT:-8001}:8000"
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            opa:
+                condition: service_started
             postgres:
                 condition: service_healthy
             auth-service:
                 condition: service_started
             searxng:
-                condition: service_started
-            code-runner:
                 condition: service_started
             redis:
                 condition: service_healthy
@@ -227,6 +219,8 @@ services:
         ports:
             - "${AUTH_SERVICE_PORT:-8003}:8000"
         depends_on:
+            opa:
+                condition: service_started
             postgres:
                 condition: service_healthy
         restart: unless-stopped
@@ -248,6 +242,8 @@ services:
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            opa:
+                condition: service_started
             postgres:
                 condition: service_healthy
             auth-service:
@@ -336,6 +332,25 @@ services:
     # =========================================================================
     # LEGACY MONOLITH (kept for backward compatibility & extraction endpoints)
     # =========================================================================
+    filesystem-harness:
+        build:
+            context: ..
+            dockerfile: docker/filesystem-harness/Dockerfile
+        container_name: filesystem-harness
+        environment:
+            FILESYSTEM_COMPANION_URL: ${FILESYSTEM_COMPANION_URL:-http://host.docker.internal:8765}
+            FILESYSTEM_COMPANION_TOKEN: ${FILESYSTEM_COMPANION_TOKEN:-}
+        expose:
+            - "8766"
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+        healthcheck:
+            test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/health', timeout=3)"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+        restart: unless-stopped
+
     server:
         <<: *common-env-file
         container_name: server
@@ -352,16 +367,19 @@ services:
             <<: *backend-common-env
             OTEL_SERVICE_NAME: demo-server
             TEMPORAL_ENABLED: "true"
-            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
+            FILESYSTEM_COMPANION_URL: ${FILESYSTEM_COMPANION_URL:-http://host.docker.internal:8765}
+            FILESYSTEM_COMPANION_TOKEN: ${FILESYSTEM_COMPANION_TOKEN:-}
+            FILESYSTEM_HARNESS_URL: http://filesystem-harness:8766
         ports:
             - "${SERVER_PORT:-8080}:8080"
         volumes:
             - documentstaging:/tmp/demo-document-staging
-            - code_sandbox_jobs:/sandbox_jobs
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            opa:
+                condition: service_started
             postgres:
                 condition: service_healthy
             redis:
@@ -370,8 +388,8 @@ services:
                 condition: service_started
             temporal-worker:
                 condition: service_started
-            code-runner:
-                condition: service_started
+            filesystem-harness:
+                condition: service_healthy
             neo4j:
                 condition: service_healthy
             seaweedfs:
@@ -531,9 +549,17 @@ volumes:
         driver: local
     eval_results:
         driver: local
-    code_sandbox_jobs:
-        driver: local
     searxng_cache:
         driver: local
     grafanadata:
         driver: local
+
+networks:
+    default: {}
+    smolagents-search:
+        name: ai-enterprise-smolagents-search
+        driver: bridge
+        # Keep the host-published Jupyter port available while avoiding Docker's
+        # normal bridge masquerading. Enforce egress restrictions at the host too.
+        driver_opts:
+            com.docker.network.bridge.enable_ip_masquerade: "false"

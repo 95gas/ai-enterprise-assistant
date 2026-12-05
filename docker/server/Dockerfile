@@ -9,7 +9,7 @@ WORKDIR /demo/server
 COPY /server/pyproject.toml /server/uv.lock ./
 
 # install curl and GnuPG 
-RUN apt-get -y update && apt-get -y install curl && apt-get -y install gnupg
+RUN apt-get -y update && apt-get -y install curl && apt-get -y install gnupg nodejs npm
 
 # Install CUDA
 RUN curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg \
