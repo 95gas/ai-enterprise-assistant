@@ -7,13 +7,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "sonner"
 import { t } from "@lingui/core/macro"
 import { useLingui } from "@lingui/react/macro"
 import { dynamicActivate } from "@/i18n"
 import { Switch } from "@/components/ui/switch"
-import { Input } from "@/components/ui/input"
-import { FileText, Folder, X } from "lucide-react"
+import { ArrowUp, FileText, Folder, FolderOpen, Loader2, X } from "lucide-react"
 import { disconnectGoogleWorkspace, getGoogleWorkspaceStatus, saveUserPreferences, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 import useAuth from "@/lib/hooks/useAuth"
 
@@ -21,6 +21,19 @@ type Preferences = {
   ui_language?: "en" | "it" | "zh"
   google_workspace_enabled?: boolean
   mcp_allowed_paths?: string[]
+}
+
+type LocalPathEntry = {
+  name: string
+  path: string
+  is_dir: boolean
+  size: number | null
+}
+
+type LocalPathListing = {
+  path: string
+  parent: string | null
+  entries: LocalPathEntry[]
 }
 
 async function fetchPreferences(): Promise<Preferences> {
@@ -55,6 +68,19 @@ async function savePreferences(prefs: Preferences): Promise<Preferences> {
   return res.json()
 }
 
+async function browseLocalPaths(path?: string): Promise<LocalPathListing> {
+  const response = await fetch("http://127.0.0.1:8765/browse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(path ? { path } : {}),
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => null)
+    throw new Error(error?.detail ?? `${response.status} ${response.statusText}`)
+  }
+  return response.json()
+}
+
 const LANGUAGES = [
   { id: "en" as const, label: "English" },
   { id: "it" as const, label: "Italiano" },
@@ -67,8 +93,11 @@ function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [prefs, setPrefs] = useState<Preferences>({})
-  const [pathInput, setPathInput] = useState("")
   const [filesystemAgentAvailable, setFilesystemAgentAvailable] = useState<boolean | null>(null)
+  const [pathPickerOpen, setPathPickerOpen] = useState(false)
+  const [pathPickerListing, setPathPickerListing] = useState<LocalPathListing | null>(null)
+  const [pathPickerLoading, setPathPickerLoading] = useState(false)
+  const [pathPickerError, setPathPickerError] = useState<string | null>(null)
   const [workspace, setWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
 
@@ -158,16 +187,40 @@ function SettingsPage() {
     }
   }
 
-  const addAllowedPath = () => {
-    const path = pathInput.trim()
-    if (!path) return
+  const openPathPicker = async () => {
+    setPathPickerOpen(true)
+    setPathPickerListing(null)
+    setPathPickerError(null)
+    setPathPickerLoading(true)
+    try {
+      setPathPickerListing(await browseLocalPaths())
+    } catch (err) {
+      setPathPickerError((err as Error).message)
+    } finally {
+      setPathPickerLoading(false)
+    }
+  }
+
+  const navigatePathPicker = async (path: string) => {
+    setPathPickerLoading(true)
+    setPathPickerError(null)
+    try {
+      setPathPickerListing(await browseLocalPaths(path))
+    } catch (err) {
+      setPathPickerError((err as Error).message)
+    } finally {
+      setPathPickerLoading(false)
+    }
+  }
+
+  const selectAllowedPath = (path: string) => {
     const paths = prefs.mcp_allowed_paths ?? []
     if (paths.includes(path)) {
       toast.error(t`That path is already in the allowed list`)
       return
     }
     setPrefs({ ...prefs, mcp_allowed_paths: [...paths, path] })
-    setPathInput("")
+    setPathPickerOpen(false)
   }
 
   const onWorkspaceToggle = async (enabled: boolean) => {
@@ -262,21 +315,10 @@ function SettingsPage() {
                             </p>
                           )}
                         </div>
-                        <div className="flex flex-col gap-2 sm:flex-row">
-                          <Input
-                            value={pathInput}
-                            placeholder={String.raw`/Users/name/Documents/project or C:\Users\name\notes.txt`}
-                            aria-label={t`Local folder or file path`}
-                            onChange={(event) => setPathInput(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") {
-                                event.preventDefault()
-                                addAllowedPath()
-                              }
-                            }}
-                          />
-                          <Button type="button" variant="outline" onClick={addAllowedPath} disabled={!pathInput.trim()}>
-                            <Trans>Add</Trans>
+                        <div>
+                          <Button type="button" variant="outline" onClick={() => void openPathPicker()}>
+                            <FolderOpen className="mr-2 size-4" aria-hidden="true" />
+                            <Trans>Select folder or file</Trans>
                           </Button>
                         </div>
                         {(prefs.mcp_allowed_paths ?? []).length > 0 ? (
@@ -312,6 +354,90 @@ function SettingsPage() {
                           </p>
                         )}
                       </section>
+
+                      <Dialog open={pathPickerOpen} onOpenChange={setPathPickerOpen}>
+                        <DialogContent className="sm:max-w-2xl">
+                          <DialogHeader>
+                            <DialogTitle><Trans>Select a local folder or file</Trans></DialogTitle>
+                            <DialogDescription>
+                              <Trans>Browse this computer. Selecting a folder or file adds it to the allowed local paths.</Trans>
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="grid min-h-64 gap-3">
+                            {pathPickerListing && (
+                              <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
+                                <span className="min-w-0 flex-1 break-all font-mono text-xs" title={pathPickerListing.path}>
+                                  {pathPickerListing.path}
+                                </span>
+                                {pathPickerListing.parent && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={pathPickerLoading}
+                                    onClick={() => void navigatePathPicker(pathPickerListing.parent!)}
+                                  >
+                                    <ArrowUp className="mr-1 size-4" aria-hidden="true" />
+                                    <Trans>Up</Trans>
+                                  </Button>
+                                )}
+                              </div>
+                            )}
+                            {pathPickerLoading ? (
+                              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground" role="status">
+                                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                                <Trans>Loading folders and files…</Trans>
+                              </div>
+                            ) : pathPickerError ? (
+                              <p className="rounded-md border border-destructive/40 px-3 py-4 text-sm text-destructive" role="alert">
+                                {pathPickerError}
+                              </p>
+                            ) : pathPickerListing && pathPickerListing.entries.length > 0 ? (
+                              <ul className="max-h-80 divide-y overflow-y-auto rounded-md border">
+                                {pathPickerListing.entries.map((entry) => (
+                                  <li key={entry.path} className="flex min-w-0 items-center gap-2 px-3 py-2">
+                                    <button
+                                      type="button"
+                                      className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-1 text-left text-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() => entry.is_dir
+                                        ? void navigatePathPicker(entry.path)
+                                        : selectAllowedPath(entry.path)}
+                                      title={entry.path}
+                                    >
+                                      {entry.is_dir
+                                        ? <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                        : <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                                      <span className="truncate">{entry.name}</span>
+                                      {entry.is_dir && <span className="ml-auto text-xs text-muted-foreground"><Trans>Open</Trans></span>}
+                                    </button>
+                                    {entry.is_dir && (
+                                      <Button type="button" variant="ghost" size="sm" onClick={() => selectAllowedPath(entry.path)}>
+                                        <Trans>Select folder</Trans>
+                                      </Button>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : pathPickerListing ? (
+                              <p className="rounded-md border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
+                                <Trans>This folder is empty.</Trans>
+                              </p>
+                            ) : null}
+                          </div>
+                          <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setPathPickerOpen(false)}>
+                              <Trans>Cancel</Trans>
+                            </Button>
+                            <Button
+                              type="button"
+                              disabled={!pathPickerListing || pathPickerListing.parent === null || pathPickerLoading || Boolean(pathPickerError)}
+                              onClick={() => pathPickerListing && selectAllowedPath(pathPickerListing.path)}
+                            >
+                              <Trans>Select this folder</Trans>
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
 
                       <div className="flex gap-2">
                         <Button onClick={onSave} disabled={saving}>

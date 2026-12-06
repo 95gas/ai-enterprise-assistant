@@ -40,10 +40,11 @@ Copy `services/local-filesystem-agent/.env.example` to
   AskMe.
 - `FILESYSTEM_AGENT_TOKEN`: this user's unique secret, mapped to their
   `FILESYSTEM_AGENT_ID` in the remote backend's `FILESYSTEM_AGENT_TOKENS` JSON.
-- `FILESYSTEM_HOST_ROOT`: one dedicated host folder to mount, such as
-  `C:/Users/alice/Documents`.
-- `FILESYSTEM_HOST_PREFIX`: the same host path, used to map saved absolute host
-  paths into the container's `/workspace-data` mount.
+- `FILESYSTEM_HOST_ROOT`: the host folder to mount. It defaults to the current
+  user's home directory (`USERPROFILE` on Windows, such as `C:/Users/alice`).
+  Override it with a narrower folder such as `C:/Users/alice/Documents` if desired.
+- `FILESYSTEM_HOST_PREFIX`: the host path used to map saved absolute host paths
+  into `/workspace-data`. It defaults to `FILESYSTEM_HOST_ROOT`.
 - `FILESYSTEM_ALLOWED_ORIGINS`: the frontend origin allowed to check local-agent
   health.
 
@@ -54,7 +55,8 @@ docker compose -f docker/docker-compose.local-filesystem-agent.yml `
   --env-file services/local-filesystem-agent/.env up --build
 ```
 
-The container mounts only `FILESYSTEM_HOST_ROOT`, exposes its health endpoint on
+By default, the container mounts the current user's home folder; it mounts only
+the configured `FILESYSTEM_HOST_ROOT`. It exposes its health endpoint on
 `127.0.0.1:8765`, runs with a read-only container filesystem, and connects
 outbound to the backend. Choose the narrowest root that includes the folders
 the user wants to grant. User grants must be files or folders beneath that root;
@@ -62,11 +64,12 @@ folders include descendants, while file grants include only that exact file.
 
 ## Grant files in Settings
 
-Open **Settings → Allowed Local Folders & Files**, enter an absolute path under
-the mounted root, and save it. The local agent checks that each grant exists and
-resolves within the mount before the chat service exposes filesystem tools. The
-agent's health/connection status appears in Settings. The browser no longer
-opens a native file picker; enter the path from the configured mounted root.
+Open **Settings → Allowed Local Folders & Files**, choose **Select folder or
+file**, browse the mounted root, and select the folder or file to grant. The
+picker lists names through the local agent; selecting a path adds it to the
+allowlist but does not save it until you press **Save**. The agent checks that
+each grant exists and resolves within the mount before the chat service exposes
+filesystem tools. Its health/connection status appears in Settings.
 
 In the model's workspace, grants appear under virtual paths such as `grant-0/`
 or `grant-1/report.txt`, not as host paths. Revoking a grant means removing it

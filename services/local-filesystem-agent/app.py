@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import websockets
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,10 @@ class WorkspaceRequest(BaseModel):
     path: str | None = None
     content_base64: str | None = None
     approved: bool = False
+
+
+class BrowseRequest(BaseModel):
+    path: str | None = None
 
 
 def _is_windows_path(path: str) -> bool:
@@ -108,6 +112,89 @@ def _normalize_grants(paths: list[str]) -> list[str]:
             normalized.append(path)
             seen.add(key)
     return normalized
+
+
+def _browse_directory(raw_path: str | None = None) -> dict:
+    """List one directory beneath the mounted root for the local path picker."""
+    prefix = _host_prefix()
+    root = HOST_ROOT.resolve(strict=True)
+    is_windows = _is_windows_path(prefix)
+
+    if raw_path is None or not raw_path.strip():
+        parts: list[str] = []
+    elif is_windows:
+        candidate = ntpath.normpath(raw_path.strip())
+        try:
+            contained = ntpath.commonpath(
+                (ntpath.normcase(prefix), ntpath.normcase(candidate))
+            ) == ntpath.normcase(prefix)
+        except ValueError:
+            contained = False
+        if not contained:
+            raise PermissionError("The selected path is outside the mounted root.")
+        relative = ntpath.relpath(candidate, prefix)
+        parts = [] if relative == "." else relative.split(ntpath.sep)
+    else:
+        candidate = posixpath.normpath(raw_path.strip())
+        try:
+            relative = posixpath.relpath(candidate, prefix)
+        except ValueError as exc:
+            raise PermissionError(
+                "The selected path is outside the mounted root."
+            ) from exc
+        if relative == ".." or relative.startswith(f"..{posixpath.sep}"):
+            raise PermissionError("The selected path is outside the mounted root.")
+        parts = [] if relative == "." else relative.split(posixpath.sep)
+
+    physical = root.joinpath(*parts).resolve(strict=True)
+    if not _within(physical, root):
+        raise PermissionError("The selected path resolves outside the mounted root.")
+    if not physical.is_dir():
+        raise NotADirectoryError("Select a folder to continue browsing.")
+
+    relative_parts = physical.relative_to(root).parts
+    if is_windows:
+        current_path = ntpath.normpath(ntpath.join(prefix, *relative_parts))
+        parent_path = (
+            ntpath.normpath(ntpath.join(prefix, *relative_parts[:-1]))
+            if relative_parts
+            else None
+        )
+    else:
+        current_path = posixpath.normpath(posixpath.join(prefix, *relative_parts))
+        parent_path = (
+            posixpath.normpath(posixpath.join(prefix, *relative_parts[:-1]))
+            if relative_parts
+            else None
+        )
+
+    entries = []
+    for child in physical.iterdir():
+        try:
+            resolved = child.resolve(strict=True)
+            if not _within(resolved, root) or not (
+                resolved.is_dir() or resolved.is_file()
+            ):
+                continue
+            relative_child = resolved.relative_to(root).parts
+            host_path = (
+                ntpath.normpath(ntpath.join(prefix, *relative_child))
+                if is_windows
+                else posixpath.normpath(posixpath.join(prefix, *relative_child))
+            )
+            entries.append(
+                {
+                    "name": child.name,
+                    "path": host_path,
+                    "is_dir": resolved.is_dir(),
+                    "size": resolved.stat().st_size if resolved.is_file() else None,
+                }
+            )
+        except (OSError, RuntimeError):
+            continue
+
+    entries.sort(key=lambda entry: (not entry["is_dir"], entry["name"].casefold()))
+    return {"path": current_path, "parent": parent_path, "entries": entries}
 
 
 def _within(path: Path, parent: Path) -> bool:
@@ -382,3 +469,16 @@ async def health() -> dict[str, bool | str]:
         "agent_id": os.getenv("FILESYSTEM_AGENT_ID", ""),
         "connected": BRIDGE_CONNECTED,
     }
+
+
+@app.post("/browse")
+async def browse(request: BrowseRequest) -> dict:
+    """List folders and files under the mounted root for the settings picker."""
+    try:
+        return _browse_directory(request.path)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Folder not found.") from exc
+    except NotADirectoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc

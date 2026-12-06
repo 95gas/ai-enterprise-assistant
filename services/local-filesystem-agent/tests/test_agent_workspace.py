@@ -47,6 +47,31 @@ def test_agent_rejects_paths_outside_the_mounted_or_granted_root(mounted_workspa
         )
 
 
+def test_folder_picker_lists_only_paths_beneath_the_mounted_root(mounted_workspace):
+    root_listing = main._browse_directory()
+    assert root_listing["path"] == r"C:\Users\person\Documents"
+    assert root_listing["parent"] is None
+    assert [entry["name"] for entry in root_listing["entries"]] == ["Projects"]
+
+    project_listing = main._browse_directory(
+        r"C:\Users\person\Documents\Projects"
+    )
+    assert project_listing["parent"] == r"C:\Users\person\Documents"
+    assert project_listing["entries"] == [
+        {
+            "name": "notes.txt",
+            "path": r"C:\Users\person\Documents\Projects\notes.txt",
+            "is_dir": False,
+            "size": len("local workspace"),
+        }
+    ]
+
+
+def test_folder_picker_rejects_paths_outside_the_mounted_root(mounted_workspace):
+    with pytest.raises(PermissionError, match="outside the mounted root"):
+        main._browse_directory(r"C:\Users\person\Desktop")
+
+
 def test_agent_rejects_files_above_the_transfer_limit(mounted_workspace, monkeypatch):
     monkeypatch.setattr(main, "MAX_CONTENT_BYTES", 3)
     with pytest.raises(ValueError, match="too large"):

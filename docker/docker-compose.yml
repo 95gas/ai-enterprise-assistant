@@ -297,6 +297,7 @@ services:
         command: ["python", "-m", "src.features.rag.knowledge.api.app"]
         environment:
             <<: *backend-common-env
+            AUTH_SERVICE_URL: http://auth-service:8000
             ASKME_SERVICE: knowledge-service
             KNOWLEDGE_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: knowledge-service
