@@ -38,9 +38,16 @@ while Markdown Maker retains its Marker-compatible environment.
 copies the common source, and assembles that service's source under the
 compatibility import layout used by its app entry point. `packages/common/src`
 is copied into each image built with this shared builder; it is source code, not
-a separate container or shared runtime environment. `docker/services/Dockerfile`
+a separate container or shared runtime environment. Only Markdown Maker selects
+the `document-tools` build stage to install FFmpeg, Poppler, and Tesseract; other
+service images do not include the `apt-get` stage. The combined backend image
+retains those document tools because it also includes Markdown Maker, plus the
+X11 runtime libraries required by its combined lock's non-headless OpenCV wheel.
+`docker/services/Dockerfile`
 assembles the combined backend image used by Helm from `docker/backend-runtime`'s
 dependency lock and the service-owned source trees.
+The one-shot `db-migrate` Compose job uses `docker/db-migrate/` and its own small
+lockfile instead of installing the chat service's agent and model dependencies.
 
 ## Configuration ownership
 

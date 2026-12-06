@@ -187,14 +187,7 @@ services:
         pull_policy: build
         build:
             context: ../
-            dockerfile: docker/services/Dockerfile.microservice
-            args:
-                SERVICE_PROJECT: services/chat-service
-                SERVICE_CONFIG_NAME: chat-service
-                SERVICE_SOURCE: services/chat-service/src
-                SERVICE_TARGET: features/rag/chat
-                SERVICE_APP_SOURCE: services/chat-service/app.py
-                SERVICE_APP_TARGET: features/rag/chat/app.py
+            dockerfile: docker/db-migrate/Dockerfile
         command: ["python", "DB_initialization.py"]
         environment:
             <<: *backend-common-env
@@ -349,6 +342,7 @@ services:
                 SERVICE_TARGET: features/md_maker
                 SERVICE_APP_SOURCE: services/md-maker/app.py
                 SERVICE_APP_TARGET: features/md_maker/app.py
+                MICROSERVICE_BASE: document-tools
                 DOWNLOAD_DOCUMENT_RESOURCES: "true"
         command: ["python", "-m", "uvicorn", "src.features.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:

@@ -64,6 +64,25 @@ at `http://localhost:3000`; local demo credentials are controlled by
 
 ## Tests
 
+Each Python service has an isolated `pyproject.toml`, lockfile, and uv-managed
+`.venv`. After changing direct dependencies, regenerate that service's lockfile
+with `uv lock --project services/<service>`.
+
+On Windows, sync each environment, check that imported top-level packages in the
+service and statically reachable shared source are available, and run its
+service-local pytest suite:
+
+```powershell
+./scripts/test-python-services.ps1
+```
+
+Pass service directory names to focus the run, for example:
+`./scripts/test-python-services.ps1 -Service chat-service,realtime-service`.
+The dependency audit checks import availability; pytest remains the behavioral
+test. Functions that need a database, network service, credentials, or meaningful
+input require explicit tests with suitable fixtures or mocks rather than being
+called blindly by a generic test.
+
 The currently maintained focused suites are owned by their services and shared
 packages:
 

@@ -1,0 +1,16 @@
+**
+!config/
+!config/**
+config/secrets.env
+config/google_credentials.json
+config/secret_key.txt
+!packages/
+!packages/common/
+!packages/common/src/
+!packages/common/src/**
+!docker/
+!docker/server/
+!docker/server/DB_initialization.py
+!docker/db-migrate/
+!docker/db-migrate/pyproject.toml
+!docker/db-migrate/uv.lock

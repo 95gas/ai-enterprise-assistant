@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "AskMe Socket.IO endpoint for chat and document progress events"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    "askme-common-source",
     "httpx==0.28.1",
     "python-socketio==5.13.0",
     "redis==7.1.0",
@@ -12,6 +13,9 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+askme-common-source = { path = "../../packages/common" }
 
 [dependency-groups]
 dev = ["pytest==8.3.5"]

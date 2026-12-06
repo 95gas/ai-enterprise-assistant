@@ -82,6 +82,10 @@ version or commit SHA rather than `latest`. The production build Compose file
 builds the backend runtime image and the static Nginx frontend image; it does
 not start application containers or production dependencies:
 
+The backend runtime is configured with CPU-only PyTorch wheels. For GPU-backed
+inference, switch the PyTorch source to a CUDA-compatible wheel and validate it
+against the GPU node's driver/runtime before publishing the image.
+
 ```bash
 BACKEND_IMAGE=REGISTRY/ai-enterprise-assistant-backend:TAG \
 FRONTEND_IMAGE=REGISTRY/ai-enterprise-assistant-frontend:TAG \

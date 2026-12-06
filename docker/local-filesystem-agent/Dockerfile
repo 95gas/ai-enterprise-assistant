@@ -16,4 +16,4 @@ RUN uv sync --locked --no-dev
 COPY services/local-filesystem-agent/app.py ./app.py
 
 EXPOSE 8765
-CMD ["uv", "run", "--no-sync", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8765"]
+CMD ["/app/.venv/bin/uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8765"]
