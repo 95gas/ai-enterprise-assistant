@@ -441,22 +441,6 @@ function SettingsPage() {
                             </div>
 
                             <div className="flex min-h-0 flex-1">
-                              <aside className="hidden w-52 shrink-0 border-r bg-muted/10 p-3 sm:block">
-                                <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  <Trans>Browse</Trans>
-                                </p>
-                                <div className="flex items-center gap-2 rounded-md bg-accent px-2.5 py-2 text-sm font-medium text-accent-foreground">
-                                  <HardDrive className="size-4 shrink-0" aria-hidden="true" />
-                                  <span className="truncate"><Trans>This computer</Trans></span>
-                                </div>
-                                <div className="mt-4 rounded-md border bg-background p-3">
-                                  <p className="text-xs font-medium"><Trans>Allowed locations</Trans></p>
-                                  <p className="mt-1 text-xs text-muted-foreground">
-                                    <Trans>{(prefs.mcp_allowed_paths ?? []).length} paths currently shared</Trans>
-                                  </p>
-                                </div>
-                              </aside>
-
                               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                                 <div className="grid grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-3 border-b px-4 py-2 text-xs font-medium text-muted-foreground sm:grid-cols-[minmax(0,1fr)_8rem_6rem]">
                                   <span><Trans>Name</Trans></span>
