@@ -22,7 +22,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_HTTP_TIMEOUT=120 \
     UV_HTTP_RETRIES=10
 
-RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv,sharing=shared \
+RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv,sharing=locked \
     uv sync --locked --no-dev \
     && python -c "from marker.util import download_font; download_font()" \
     && python -m spacy download en_core_web_sm \

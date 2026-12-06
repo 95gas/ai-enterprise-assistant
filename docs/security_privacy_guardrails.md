@@ -50,14 +50,20 @@ flowchart TD
 The platform integrates **NVIDIA NeMo Guardrails**, configured in `services/chat-service/config/chat.yaml` under `guardrail.llm` and `guardrail.rails`:
 
 - **Input Rails**:
-  - **Jailbreak & Prompt Injection Detection**: Blocks adversarial attempts to override system prompts or extract internal instructions.
-  - **Topical Boundaries**: Ensures conversations remain within authorized enterprise domains and rejects out-of-policy requests.
+  - **Application prompt-injection checks**: `NemoGuardrailsService.check_input` applies deterministic pattern checks before invoking NeMo.
+  - **Llama Guard**: The configured `meta-llama/llama-guard-4-12b` input flow screens requests against the configured safety categories.
   - **Access-controlled document lookups**: Ordinary requests for facts in enterprise documents (including contracts or documents mentioning people) are not unsafe solely because they contain sensitive business context; document-level access controls remain responsible for deciding what each user can retrieve.
 - **Output Rails**:
   - **Toxicity & Compliance Filtering**: Prevents generation of harmful, biased, or non-compliant content.
   - **Grounding & Factuality Verification**: The chat agent is instructed to ground citations in retrieved RAG context and distinguish sourced claims from internal knowledge.
 - The chat service owns the NeMo configuration and applies the checks during
   request processing.
+
+### Local development jailbreak heuristic
+
+When `APP_ENV=development`, the application removes NeMo's `jailbreak detection heuristics` flow from the runtime input-rail configuration. This is a targeted development workaround: the heuristic's no-endpoint fallback loads `gpt2-large` and performs synchronous CPU perplexity checks inside the chat request, which can block the chat service's event loop. The application prompt-injection checks and the Llama Guard input/output flows remain enabled. This reduces one defense layer; those remaining controls are not equivalent substitutes for the heuristic.
+
+Outside development, the heuristic flow remains configured. Set `rails.config.jailbreak_detection.server_endpoint` to a dedicated, monitored heuristic service before deployment. Leaving it empty makes NeMo fall back to the in-process GPT-2 Large implementation; do not use that fallback in a production chat worker.
 
 ---
 

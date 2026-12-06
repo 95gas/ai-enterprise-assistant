@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -73,6 +73,18 @@ function ChatPage() {
   const activeRequest = useRef<AbortController | null>(null)
   const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
+  const streamFrame = useRef<number | null>(null)
+  const pendingStreamText = useRef<string | undefined>()
+  const pendingActionFrames = useRef<AgentActionFrame[]>([])
+
+  const clearPendingStreamUpdates = useCallback(() => {
+    if (streamFrame.current !== null) {
+      window.cancelAnimationFrame(streamFrame.current)
+      streamFrame.current = null
+    }
+    pendingStreamText.current = undefined
+    pendingActionFrames.current = []
+  }, [])
 
   useEffect(() => {
     setUseGoogleWorkspace(false)
@@ -80,7 +92,7 @@ function ChatPage() {
   }, [chatId])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
+    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end", inline: "center" })
   }, [messages, latestUserMessage, latestAssistantMessage, agentActions, loading])
 
   useEffect(() => {
@@ -160,20 +172,35 @@ function ChatPage() {
       socket.on(`chat-${chatId}`, (data) => {
         if (stoppingRef.current) return
         if (isAgentActionFrame(data)) {
-          setAgentActions(prev => [...prev, data])
+          pendingActionFrames.current.push(data)
+        } else if (typeof data === "string") {
+          pendingStreamText.current = data
+        } else {
           return
         }
-        if (typeof data === "string") {
-          setLatestAssistantMessage(data)
+
+        // Socket events can arrive much faster than React can render long
+        // markdown messages. Coalesce them to one update per animation frame.
+        if (streamFrame.current === null) {
+          streamFrame.current = window.requestAnimationFrame(() => {
+            streamFrame.current = null
+            const text = pendingStreamText.current
+            const frames = pendingActionFrames.current
+            pendingStreamText.current = undefined
+            pendingActionFrames.current = []
+            if (text !== undefined) setLatestAssistantMessage(text)
+            if (frames.length > 0) setAgentActions((previous) => [...previous, ...frames])
+          })
         }
       })
 
       return () => {
         socket.off(`chat-${chatId}`)
+        clearPendingStreamUpdates()
       }
     }
 
-  }, [socket, chatId])
+  }, [socket, chatId, clearPendingStreamUpdates])
 
   const callChatCompletion = (
     oldMessages: Message[],
@@ -206,6 +233,7 @@ function ChatPage() {
     }).then((res) => {
       if (!res) return
       if (!controller.signal.aborted && !pageChanged.current && !stoppingRef.current) {
+        clearPendingStreamUpdates()
         notifyTokenUsageUpdated()
         const responseAnswer = typeof res.answer === "string" ? res.answer : ""
         if (!responseAnswer.trim()) {
@@ -279,6 +307,7 @@ function ChatPage() {
   const onStop = async () => {
     const controller = activeRequest.current
     if (!controller || stopping) return
+    clearPendingStreamUpdates()
     pendingApproval?.resolve(false)
     setStopping(true)
     stoppingRef.current = true
@@ -322,6 +351,7 @@ function ChatPage() {
 
   const onSend = async () => {
     if (!chatModel) return
+    clearPendingStreamUpdates()
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
@@ -346,13 +376,13 @@ function ChatPage() {
     setWorkspaceFiles({})
   }
 
-  const onSourceClick = (source: Source, referenceId?: number) => {
+  const onSourceClick = useCallback((source: Source, referenceId?: number) => {
     if (source.type === "docs") {
       setOpenDocuments(true)
       setOpenDocument(source)
       setInitialReferenceId(referenceId)
     }
-  }
+  }, [setOpenDocuments])
 
   return (
     <div className="flex h-full relative">

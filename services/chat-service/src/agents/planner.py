@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
@@ -216,11 +217,17 @@ class IntentPlanner:
             system_prompt=system_prompt,
         )
         message_history = to_pydantic_ai_messages(history[-8:]) or None
+        model_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=intent_router_model")
         result = await self.agent_factory.run_agent(
             agent,
             user_prompt,
             label="IntentRouter",
             message_history=message_history,
+        )
+        logger.info(
+            "chat_pipeline stage_done=intent_router_model elapsed_ms=%.1f",
+            (time.perf_counter() - model_started) * 1000,
         )
         raw_plan: Any = self.agent_factory.output(result)
         raw_tasks = list(getattr(raw_plan, "tasks", None) or [])

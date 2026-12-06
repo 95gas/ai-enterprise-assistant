@@ -11,7 +11,7 @@ import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket"
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { defer, useLoaderData, useNavigate, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
@@ -72,9 +72,21 @@ function AskPage() {
   const activeRequest = useRef<AbortController | null>(null)
   const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
+  const streamFrame = useRef<number | null>(null)
+  const pendingStreamText = useRef<string | undefined>()
+  const pendingActionFrames = useRef<AgentActionFrame[]>([])
+
+  const clearPendingStreamUpdates = useCallback(() => {
+    if (streamFrame.current !== null) {
+      window.cancelAnimationFrame(streamFrame.current)
+      streamFrame.current = null
+    }
+    pendingStreamText.current = undefined
+    pendingActionFrames.current = []
+  }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
+    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end", inline: "center" })
   }, [messages, latestUserMessage, latestAssistantMessage, agentActions, loading])
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
@@ -127,20 +139,35 @@ function AskPage() {
       socket.on(`chat-${chat.id}`, (data) => {
         if (stoppingRef.current) return
         if (isAgentActionFrame(data)) {
-          setAgentActions(prev => [...prev, data])
+          pendingActionFrames.current.push(data)
+        } else if (typeof data === "string") {
+          pendingStreamText.current = data
+        } else {
           return
         }
-        if (typeof data === "string") {
-          setLatestAssistantMessage(data)
+
+        // Coalesce high-frequency socket events so long markdown responses
+        // do not trigger a full render for every individual chunk.
+        if (streamFrame.current === null) {
+          streamFrame.current = window.requestAnimationFrame(() => {
+            streamFrame.current = null
+            const text = pendingStreamText.current
+            const frames = pendingActionFrames.current
+            pendingStreamText.current = undefined
+            pendingActionFrames.current = []
+            if (text !== undefined) setLatestAssistantMessage(text)
+            if (frames.length > 0) setAgentActions((previous) => [...previous, ...frames])
+          })
         }
       })
 
       return () => {
         socket.off(`chat-${chat.id}`)
+        clearPendingStreamUpdates()
       }
     }
 
-  }, [socket, chat])
+  }, [socket, chat, clearPendingStreamUpdates])
 
   const callChatCompletion = async (
     oldMessages: Message[],
@@ -226,6 +253,7 @@ function AskPage() {
           waitForApproval,
         ).then(async (res) => {
           if (controller.signal.aborted || stoppingRef.current) return
+          clearPendingStreamUpdates()
           notifyTokenUsageUpdated()
           const responseAnswer = typeof res.answer === "string" ? res.answer : ""
           if (!responseAnswer.trim()) {
@@ -308,6 +336,7 @@ function AskPage() {
   const onStop = async () => {
     const controller = activeRequest.current
     if (!controller || stopping) return
+    clearPendingStreamUpdates()
     pendingApproval?.resolve(false)
     setStopping(true)
     stoppingRef.current = true
@@ -355,6 +384,7 @@ function AskPage() {
 
   const onSend = async () => {
     if (!chatModel) return
+    clearPendingStreamUpdates()
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
@@ -379,13 +409,13 @@ function AskPage() {
     await callChatCompletion(oldMessages, userMessage)
   }
 
-  const onSourceClick = (source: Source, referenceId?: number) => {
+  const onSourceClick = useCallback((source: Source, referenceId?: number) => {
     if (source.type === "docs") {
       setOpenDocuments(true)
       setOpenDocument(source)
       setInitialReferenceId(referenceId)
     }
-  }
+  }, [])
 
   return (
     <div className="w-full flex flex-col h-screen">

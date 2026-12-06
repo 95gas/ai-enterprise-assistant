@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import date, datetime, timezone
@@ -268,6 +269,8 @@ async def _build_chat_generator(
     if not body.user_question:
         raise HTTPException(status_code=400, detail="'user_question' is required.")
 
+    stage_started = time.perf_counter()
+    logger.info("chat_invoke stage_start=user_access_validation")
     main_agent.user = user.email
     db_manager = main_agent.get_postgres_connection()
     user_repo = UserRepo(db_manager=db_manager)
@@ -278,19 +281,43 @@ async def _build_chat_generator(
     if not provider:
         raise ValueError("The configured chat model must specify a provider.")
     _validate_user_access(user, user_repo, token_manager)
+    logger.info(
+        f"chat_invoke stage_done=user_access_validation elapsed_ms="
+        f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+    )
 
+    stage_started = time.perf_counter()
+    logger.info("chat_invoke stage_start=opa_document_permission")
     doc_search_allowed = (
         await default_opa_enforcer.check_permission(user, "tool:doc_search")
     ).allowed
+    logger.info(
+        f"chat_invoke stage_done=opa_document_permission elapsed_ms="
+        f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+    )
+
+    stage_started = time.perf_counter()
+    logger.info("chat_invoke stage_start=opa_web_permission")
     web_search_allowed = (
         await default_opa_enforcer.check_permission(user, "tool:web_search")
     ).allowed
+    logger.info(
+        f"chat_invoke stage_done=opa_web_permission elapsed_ms="
+        f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+    )
 
+    stage_started = time.perf_counter()
+    logger.info("chat_invoke stage_start=model_client_setup")
     model_manager = ModelManager()
     model_manager.config_log(user.email)
     llm = model_manager.get_model_from_config(model_config)
     vision_llm = model_manager.get_agent_vision_model()
+    logger.info(
+        f"chat_invoke stage_done=model_client_setup elapsed_ms="
+        f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+    )
 
+    logger.info("chat_invoke stage_done=generator_setup")
     chat_service = ChatService(main_agent, pii_redactor, nemo_guardrails)
     return chat_service.invoke(
         chat_id=chat_id,
@@ -315,31 +342,74 @@ async def invoke_chat(
     nemo_guardrails=Depends(get_nemo_guardrails),
 ):
     """Invoke the LLM agent pipeline and return the final response."""
+    request_started = time.perf_counter()
+    logger.info("chat_invoke stage_start=redis_active_turn_lock")
     turn_id = uuid.uuid4().hex
     active_key, cancel_key = _chat_cancel_keys(user.email, chat_id, turn_id)
     if not await _chat_cancel_store.set(active_key, turn_id, ex=3600, nx=True):
         raise HTTPException(status_code=409, detail="A chat turn is already active.")
+    logger.info(
+        f"chat_invoke stage_done=redis_active_turn_lock elapsed_ms="
+        f"{(time.perf_counter() - request_started) * 1000:.1f}"
+    )
 
     try:
+        stage_started = time.perf_counter()
+        logger.info("chat_invoke stage_start=generator_setup")
         response_generator = await _build_chat_generator(
             chat_id, body, user, main_agent, pii_redactor, nemo_guardrails
         )
+        logger.info(
+            f"chat_invoke stage_done=generator_setup elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
         final_response = None
         action_frames = []
+        output_guardrail_checks = 0
         iterator = response_generator.__aiter__()
+        first_item = True
 
         while True:
             try:
+                if first_item:
+                    logger.info("chat_invoke stage_start=first_pipeline_item")
+                    first_item_started = time.perf_counter()
                 response = await _next_chat_item(iterator, cancel_key)
             except StopAsyncIteration:
                 break
+            if first_item:
+                logger.info(
+                    f"chat_invoke stage_done=first_pipeline_item "
+                    f"item_type={type(response).__name__} elapsed_ms="
+                    f"{(time.perf_counter() - first_item_started) * 1000:.1f}"
+                )
+                first_item = False
             if isinstance(response, str):
+                if output_guardrail_checks == 0:
+                    logger.info("chat_invoke stage_start=first_output_guardrail")
+                output_guardrail_started = time.perf_counter()
                 try:
                     moderated = await nemo_guardrails.check_output(
                         body.user_question, response
                     )
                 except GuardrailViolation:
+                    if output_guardrail_checks == 0:
+                        logger.info(
+                            "chat_invoke stage_done=first_output_guardrail "
+                            f"blocked=true elapsed_ms="
+                            f"{(time.perf_counter() - output_guardrail_started) * 1000:.1f}"
+                        )
+                    output_guardrail_checks += 1
                     continue
+                output_guardrail_elapsed_ms = (
+                    time.perf_counter() - output_guardrail_started
+                ) * 1000
+                if output_guardrail_checks == 0 or output_guardrail_elapsed_ms >= 1000:
+                    logger.info(
+                        f"chat_invoke stage_done=first_output_guardrail "
+                        f"elapsed_ms={output_guardrail_elapsed_ms:.1f}"
+                    )
+                output_guardrail_checks += 1
                 if moderated.strip():
                     emit_socket_event(
                         f"chat-{chat_id}", moderated, body.socket_id
@@ -419,6 +489,10 @@ async def invoke_chat(
         logger.error(f"Chat invocation error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error.")
     finally:
+        logger.info(
+            f"chat_invoke stage_start=redis_cleanup elapsed_ms="
+            f"{(time.perf_counter() - request_started) * 1000:.1f}"
+        )
         await _chat_cancel_store.eval(
             """
             if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -431,6 +505,10 @@ async def invoke_chat(
             active_key,
             cancel_key,
             turn_id,
+        )
+        logger.info(
+            f"chat_invoke stage_done=redis_cleanup total_elapsed_ms="
+            f"{(time.perf_counter() - request_started) * 1000:.1f}"
         )
 
 

@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import AsyncGenerator
 from pathlib import PurePath
 from typing import Any
@@ -75,9 +76,24 @@ class ChatService:
         internal_knowledge: bool = True,
     ) -> AsyncGenerator[Any, None]:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
+        pipeline_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=validate_workspace_files")
         workspace_files = validate_workspace_files(request.workspace_files)
-        query = await self.nemo_guardrails.check_input(request.user_question)
+        logger.info(
+            f"chat_pipeline stage_done=validate_workspace_files elapsed_ms="
+            f"{(time.perf_counter() - pipeline_started) * 1000:.1f}"
+        )
 
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=input_guardrail")
+        query = await self.nemo_guardrails.check_input(request.user_question)
+        logger.info(
+            f"chat_pipeline stage_done=input_guardrail elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
+
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=load_chat_history")
         db_manager = self.main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
         conversation = chat_repo.get(user_email=user.email, chat_id=chat_id)
@@ -85,7 +101,13 @@ class ChatService:
         messages = conversation.get("messages", [])
         if request.checkpoint:
             messages = messages[: request.checkpoint]
+        logger.info(
+            f"chat_pipeline stage_done=load_chat_history elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
 
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=decode_attachments")
         decoded_attachments = decode_chat_attachments(request.uploaded_files)
         attachments = [
             ChatAttachment(
@@ -103,7 +125,13 @@ class ChatService:
             for attachment in attachments
         ]
         workspace_files.update(code_workspace_from_attachments(attachments))
+        logger.info(
+            f"chat_pipeline stage_done=decode_attachments elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
 
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=prepare_history")
         history_manager = ChatHistoryManager(
             buffer_size=settings.CHAT_HISTORY_BUFFER_SIZE, user=user.email
         )
@@ -111,6 +139,10 @@ class ChatService:
         chat_history = history_manager.get_history()
         chat_history.append(history_manager._create_user_message(query))
         history_manager.set_history(chat_history)
+        logger.info(
+            f"chat_pipeline stage_done=prepare_history elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
 
         token_repo = TokenRepo(db_manager=db_manager)
         model_configs = {
@@ -157,6 +189,8 @@ class ChatService:
         # Fused RRF scores are relative, so filtering uses a ratio of the best
         # hit instead of the old absolute 0.8 cutoff.
         document_search_enabled = bool(doc_search_allowed and internal_knowledge)
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=initialize_retriever")
         retriever = CustomRetriever(
             database_manager=self.main_agent.get_neo4j_connection(),
             llm=llm,
@@ -168,8 +202,21 @@ class ChatService:
             user=user.email,
         )
         retriever.set_groups(user.groups)
+        logger.info(
+            f"chat_pipeline stage_done=initialize_retriever elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
+        stage_started = time.perf_counter()
+        logger.info(
+            f"chat_pipeline stage_start=document_catalog "
+            f"enabled={document_search_enabled}"
+        )
         document_catalog = (
             retriever.get_document_catalog() if document_search_enabled else []
+        )
+        logger.info(
+            f"chat_pipeline stage_done=document_catalog elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
         )
         doc_search = (
             DocSearchTool(
@@ -208,8 +255,14 @@ class ChatService:
 
         filesystem_client = None
         filesystem_tools: list[dict[str, Any]] = []
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=load_user_preferences")
         allowed_paths = get_user_preferences(db_manager, user.email).get(
             "mcp_allowed_paths", []
+        )
+        logger.info(
+            f"chat_pipeline stage_done=load_user_preferences elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
         )
         if not isinstance(allowed_paths, list):
             allowed_paths = []
@@ -264,7 +317,19 @@ class ChatService:
         orchestrator = OrchestratorAgent(deps, input_data)
         run = orchestrator.run(context=context)
 
+        logger.info(
+            f"chat_pipeline stage_start=orchestrator_stream elapsed_ms="
+            f"{(time.perf_counter() - pipeline_started) * 1000:.1f}"
+        )
+        first_event = True
         async for event in run.stream_events():
+            if first_event:
+                logger.info(
+                    f"chat_pipeline stage_done=first_orchestrator_event "
+                    f"event_type={type(event).__name__} elapsed_ms="
+                    f"{(time.perf_counter() - pipeline_started) * 1000:.1f}"
+                )
+                first_event = False
             if isinstance(event, ProgressEvent):
                 yield (
                     AgentProgress(
@@ -282,7 +347,13 @@ class ChatService:
             elif isinstance(event, AnswerChunkEvent):
                 yield event.text
 
+        stage_started = time.perf_counter()
+        logger.info("chat_pipeline stage_start=await_orchestrator_result")
         result = await run
+        logger.info(
+            f"chat_pipeline stage_done=await_orchestrator_result elapsed_ms="
+            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+        )
         uploaded_summaries = {
             source.get("filename"): source.get("text")
             for source_model in result.sources

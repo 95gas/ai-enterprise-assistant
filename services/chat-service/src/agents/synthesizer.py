@@ -1,4 +1,5 @@
 import re
+import time
 from datetime import datetime
 
 from pydantic_ai import Agent
@@ -119,20 +120,33 @@ class AnswerSynthesizer:
             )
         )
         try:
+            model_started = time.perf_counter()
+            logger.info("chat_pipeline stage_start=answer_synthesis_model")
             agent: Agent = self.factory.build(
                 config,
                 name=SkillRegistry.get(config.skill).agent_name,
             )
             answer = ""
+            first_chunk = True
             async for text in self.factory.run_stream(
                 agent,
                 prompt,
                 label="AnswerSynthesizer",
                 message_history=to_pydantic_ai_messages(history[-6:]) or None,
             ):
+                if first_chunk:
+                    logger.info(
+                        f"chat_pipeline stage_first_chunk=answer_synthesis_model "
+                        f"elapsed_ms={(time.perf_counter() - model_started) * 1000:.1f}"
+                    )
+                    first_chunk = False
                 answer = text
                 if text:
                     context.write_event_to_stream(AnswerChunkEvent(text=text))
+            logger.info(
+                f"chat_pipeline stage_done=answer_synthesis_model "
+                f"elapsed_ms={(time.perf_counter() - model_started) * 1000:.1f}"
+            )
             if not answer.strip():
                 answer = fallback_answer(summaries, sources)
                 if answer:

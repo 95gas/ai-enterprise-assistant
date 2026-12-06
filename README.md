@@ -75,8 +75,7 @@ for the default model configuration.
 3. Start the application and its dependencies:
 
    ```powershell
-   docker compose --file docker/docker-compose.yml `
-     --env-file config/secrets.env up -d --build
+   docker compose --file docker/docker-compose.yml --env-file config/secrets.env up -d --build
    ```
 
    Or use the root launcher to choose services:
@@ -91,9 +90,7 @@ for the default model configuration.
    is not used anywhere else:
 
    ```powershell
-   docker compose --file docker/docker-compose.yml `
-     --env-file config/secrets.env exec auth-service `
-     python -m scripts.create_demo_users
+   docker compose --file docker/docker-compose.yml --env-file config/secrets.env exec auth-service python -m scripts.create_demo_users
    ```
 
    These are development-only accounts:

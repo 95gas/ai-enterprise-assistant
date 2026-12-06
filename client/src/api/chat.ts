@@ -220,24 +220,34 @@ async function getChats() {
 
 async function getChatWithMessages(chatId: string) {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 2000)
+  const timeoutId = setTimeout(
+    () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
+    15_000,
+  )
 
-  const response = await fetch('/api/general/v0/chats/' + chatId, {
-    method: 'GET',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': "application/json; charset=UTF-8",
-    },
-  })
-  clearTimeout(timeoutId)
+  try {
+    const response = await fetch('/api/general/v0/chats/' + encodeURIComponent(chatId), {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': "application/json; charset=UTF-8",
+      },
+      signal: controller.signal,
+    })
 
-  if (!response.ok) {
-    throw new RequestError(response.status, response.statusText)
+    if (!response.ok) {
+      throw new RequestError(response.status, response.statusText)
+    }
+
+    return await response.json() as ChatWithMessages
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("Loading this conversation timed out after 15 seconds. Please try again.")
+    }
+    throw error
+  } finally {
+    clearTimeout(timeoutId)
   }
-
-  const value_response = await response.json()
-
-  return value_response as ChatWithMessages
 }
 
 async function getChatFile(chatId: string, filename: string, signal?: AbortSignal) {
@@ -273,9 +283,17 @@ async function saveChatWithMessages(chatId: string, conversation: Message[], cha
 
 async function chatMutation(url: string, init: RequestInit) {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 10_000)
+  const timeoutId = setTimeout(
+    () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
+    30_000,
+  )
   try {
     return await fetch(url, { ...init, signal: controller.signal })
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("The request timed out after 30 seconds. Please try again.")
+    }
+    throw error
   } finally {
     clearTimeout(timeoutId)
   }

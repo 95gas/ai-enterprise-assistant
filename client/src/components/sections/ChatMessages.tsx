@@ -1,7 +1,7 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
@@ -423,5 +423,5 @@ function ChatMessages({messages, chatId, loading, onSourceClick}: {
   )
 }
 
-export default ChatMessages
+export default memo(ChatMessages)
 export {UserMessageComponent, AssistantMessageComponent}

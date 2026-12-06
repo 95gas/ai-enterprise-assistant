@@ -47,6 +47,16 @@ docker compose --file docker/docker-compose.yml --env-file config/secrets.env ps
 docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs --tail 100 chat-service knowledge-service realtime-service
 ```
 
+### Chat invoke diagnostics
+
+The final chat response is returned by the chat-service HTTP `POST .../invoke`; the WebSocket carries progress and answer updates but does not run the model. Chat-service logs include `chat_invoke stage_*` and `chat_pipeline stage_*` timing markers for access/OPA checks, input guardrails, history/retriever setup, the first pipeline event, synthesis, and output guardrails. Inspect them with:
+
+```powershell
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs --since 5m chat-service | Select-String 'chat_invoke|chat_pipeline'
+```
+
+In local development, the GPT-2 Large jailbreak heuristic is deliberately omitted; Llama Guard and application prompt-injection checks remain active. See [Security and privacy](security_privacy_guardrails.md#local-development-jailbreak-heuristic) for the production endpoint requirement and the security trade-off.
+
 ## Observability
 
 Prometheus scrapes service `/metrics` endpoints. Services send OTLP logs and
@@ -54,8 +64,7 @@ traces through the OpenTelemetry Collector to Loki and Tempo;
 Grafana provides dashboards. Start the optional stack with:
 
 ```powershell
-docker compose --file docker/docker-compose.yml `
-  --env-file config/secrets.env --profile observability up -d --build
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env --profile observability up -d --build
 ```
 
 Set `OTEL_ENABLED=true` only when the profile is running. Grafana is available

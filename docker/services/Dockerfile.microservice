@@ -37,7 +37,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_HTTP_TIMEOUT=120 \
     UV_HTTP_RETRIES=10
 
-RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv,sharing=shared \
+RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv,sharing=locked \
     uv sync --project ${SERVICE_PROJECT} --locked --no-dev
 
 RUN if [ "$DOWNLOAD_DOCUMENT_RESOURCES" = "true" ]; then \
