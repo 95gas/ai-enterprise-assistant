@@ -22,9 +22,9 @@ flowchart LR
     INGEST --> NEO
     INGEST --> S3[(S3-compatible storage)]
     AUTH --> PG[(PostgreSQL)]
-    CHAT -. Socket.IO events .-> REDIS
-    KNOWLEDGE -. document events .-> REDIS
-    INGEST -. progress events .-> REDIS
+    CHAT -.->|Socket.IO events| REDIS
+    KNOWLEDGE -.->|document events| REDIS
+    INGEST -.->|progress events| REDIS
     REDIS --> RT
     LOCAL[Per-user local filesystem agent] <-->|Authenticated outbound WebSocket| CHAT
 ```
@@ -100,9 +100,16 @@ for the default model configuration.
    | `sales.reader@example.com` | Document search | `demo-sales` |
    | `sales.uploader@example.com` | Document search, common uploads | `demo-sales` |
    | `hr.reader@example.com` | Document search | `demo-hr` |
-   | `cross-team.reader@example.com` | Document search | `demo-sales`, `demo-hr` |
-   | `private.uploader@example.com` | Document search, private uploads | `demo-private` |
-   | `web.researcher@example.com` | Web search only | — |
+    | `cross-team.reader@example.com` | Document search | `demo-sales`, `demo-hr` |
+    | `private.uploader@example.com` | Document search, private uploads | `demo-private` |
+     | `web.researcher@example.com` | Web search and filesystem tools (filesystem also needs a connected local agent and saved path grants) | — |
+     | `local.admin@example.com` | Development admin, web and document search, filesystem tools (requires agent and path grants), common and private uploads | `demo-sales`, `demo-hr`, `demo-private` |
+
+    `local.admin@example.com` is a development-only administrator with all
+    currently defined OPA actions and visibility across the demo document groups.
+    The provisioning script prompts for the shared local password. Local
+    filesystem and Google Workspace access still require their separate setup;
+    do not use this account in production.
 
    To try document visibility, sign in as `sales.uploader@example.com`, upload
    a document to the common collection, and assign visibility group

@@ -4,8 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "../../ui/form"
 import { Input } from "../../ui/input"
 import { BasicError } from "@/components/ui/custom/error-alert"
-import { newChat } from "@/api/chat"
-import { Chat } from "@/lib/types/Chat"
 import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 
@@ -13,7 +11,7 @@ function NewChatForm({ formId, setLoading, setError, onSuccess }: {
   formId: string,
   setLoading: (open: boolean) => void,
   setError: (error: BasicError | undefined) => void,
-  onSuccess: (values: { name: string }, response: { id: string }) => void
+  onSuccess: (values: { name: string }) => void
 }) {
   const formSchema = z.object({
     name: z.string().min(1, { message: t`Name required`})
@@ -29,17 +27,14 @@ function NewChatForm({ formId, setLoading, setError, onSuccess }: {
   async function onSubmit(chatName: z.infer<typeof formSchema>) {
     setLoading(true)
     setError(undefined)
-    const new_chat_req = await newChat(chatName.name) 
-
-    if (!new_chat_req.ok) {
-      setError({code: new_chat_req.status, message: new_chat_req.statusText})
-    } else {
-      const res = (await new_chat_req.json()) as Chat
-      const resp_id = {"id" : res.id.toString()}
-      onSuccess(chatName, resp_id)
+    try {
+      onSuccess(chatName)
       form.reset()
+    } catch (error) {
+      setError({ code: undefined, message: error instanceof Error ? error.message : t`Unable to start a new chat.` })
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
 
   }
 

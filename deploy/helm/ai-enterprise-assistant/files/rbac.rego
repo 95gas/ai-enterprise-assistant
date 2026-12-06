@@ -15,6 +15,7 @@ allow if {
         "chat:delete",
         "tool:web_search",
         "tool:doc_search",
+        "tool:filesystem",
         "document:upload_common",
         "document:upload_private",
         "document:read",
@@ -41,6 +42,11 @@ allow if {
     input.action == "tool:doc_search"
     some group in input.user.groups
     group in {"document-search-enabled", "demo-full-access"}
+}
+
+allow if {
+    input.action == "tool:filesystem"
+    "filesystem-access-enabled" in input.user.groups
 }
 
 # Document upload actions

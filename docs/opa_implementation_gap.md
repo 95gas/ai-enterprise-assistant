@@ -15,18 +15,18 @@ the request.
   Compose injects `http://opa:8181/v1/data/askme/rbac/allow` into backend
   containers. For a directly launched process, set `OPA_URL` to the host-local
   endpoint `http://127.0.0.1:8181/v1/data/askme/rbac/allow`.
-- Helm installs an OPA Deployment, ClusterIP Service, and policy ConfigMap. The
-  chart copy at `deploy/helm/ai-enterprise-assistant/files/rbac.rego` is checked
-  against the Compose policy by a test, and backend pods receive the in-cluster
-  `OPA_URL` automatically.
+- Helm installs an OPA Deployment, ClusterIP Service, and policy ConfigMap. CI
+  checks the chart copy at `deploy/helm/ai-enterprise-assistant/files/rbac.rego`
+  against the Compose policy, and backend pods receive the in-cluster `OPA_URL`
+  automatically.
 - Knowledge-service uploads call `document:upload_common` or
   `document:upload_private` according to the target bucket. Document reads and
   deletes load the document's visibility groups/uploader from Neo4j and ask OPA
   with `document:read` or `document:delete`. Missing document metadata is denied.
   Listing remains additionally filtered in the Neo4j query by user groups.
-- The canonical policy is `config/opa/rbac.rego`. No dedicated Rego test files
-  are currently maintained; validate policy changes with OPA tooling and the
-  authorization checks in the owning service.
+- The canonical policy is `config/opa/rbac.rego`; focused Rego tests live in
+  `config/opa/rbac_test.rego` and run with `opa test config/opa -v`. CI also
+  checks that the packaged Helm policy copy matches the canonical file.
 
 ## Remaining enforcement boundary
 
@@ -50,6 +50,7 @@ cluster-internal. If OPA becomes unavailable, authorization requests fail closed
 | `chat:invoke`, `chat:read`, `chat:write`, `chat:delete` | Non-empty user email |
 | `tool:web_search` | `web-search-enabled` or `demo-full-access` group |
 | `tool:doc_search` | `document-search-enabled` or `demo-full-access` group |
+| `tool:filesystem` | `filesystem-access-enabled` group; `admin` also grants enumerated actions |
 | `document:upload_common` / `document:upload_private` | Matching permission is true |
 | `document:read` / `document:delete` | User group matches document visibility or user is the uploader |
 | `hitl:approve` / `hitl:reject` | Approver group and requester differs from actor |

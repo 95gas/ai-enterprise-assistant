@@ -18,6 +18,7 @@ DEMO_USERS = (
     ("cross-team.reader@example.com", "Cross-team Reader"),
     ("private.uploader@example.com", "Private Uploader"),
     ("web.researcher@example.com", "Web Researcher"),
+    ("local.admin@example.com", "Local Development Admin"),
 )
 
 

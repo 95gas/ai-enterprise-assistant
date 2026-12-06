@@ -39,6 +39,19 @@ credentials:
       mode: substitute
       groups:
         - web-search-enabled
+        - filesystem-access-enabled
+    local.admin@example.com:
+      mode: substitute
+      groups:
+        - admin
+        - web-search-enabled
+        - document-search-enabled
+        - filesystem-access-enabled
+        - demo-sales
+        - demo-hr
+        - demo-private
+        - demo-common-uploaders
+        - demo-private-uploaders
   permissions:
     upload_common:
       include:

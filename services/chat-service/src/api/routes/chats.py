@@ -307,6 +307,16 @@ async def _build_chat_generator(
     )
 
     stage_started = time.perf_counter()
+    logger.info("chat_invoke stage_start=opa_filesystem_permission")
+    filesystem_allowed = (
+        await default_opa_enforcer.check_permission(user, "tool:filesystem")
+    ).allowed
+    logger.info(
+        f"chat_invoke stage_done=opa_filesystem_permission elapsed_ms="
+        f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+    )
+
+    stage_started = time.perf_counter()
     logger.info("chat_invoke stage_start=model_client_setup")
     model_manager = ModelManager()
     model_manager.config_log(user.email)
@@ -328,6 +338,7 @@ async def _build_chat_generator(
         provider=provider,
         doc_search_allowed=doc_search_allowed,
         web_search_allowed=web_search_allowed,
+        filesystem_allowed=filesystem_allowed,
         internal_knowledge=body.internal_knowledge,
     )
 

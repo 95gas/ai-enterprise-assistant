@@ -7,6 +7,15 @@ folder, and opens an authenticated outbound WebSocket to chat-service. The
 Harness `FileSystem` tools remain in chat-service; the local container provides
 the workspace operations against the mounted files.
 
+Filesystem tool access is controlled separately from the local agent identity:
+the authenticated user must have the `filesystem-access-enabled` policy group
+(or `admin`) before chat-service will load filesystem tools. The group can be
+assigned with `scripts/create_user.py` or `credentials.groups` in
+`config/users.yaml`; see [Permissions and groups](permissions_and_groups.md).
+After access is granted, the user still needs an agent configured for their
+account and saved path grants in Settings. A group alone does not connect an
+agent or grant access to any files.
+
 Each service has its own Python project and lockfile. The Harness dependency is
 in `services/chat-service/pyproject.toml`; Marker stays in the separate
 `services/md-maker` environment.
@@ -68,8 +77,10 @@ Open **Settings → Allowed Local Folders & Files**, choose **Select folder or
 file**, browse the mounted root, and select the folder or file to grant. The
 picker lists names through the local agent; selecting a path adds it to the
 allowlist but does not save it until you press **Save**. The agent checks that
-each grant exists and resolves within the mount before the chat service exposes
-filesystem tools. Its health/connection status appears in Settings.
+each grant exists and resolves within the mount before chat-service exposes
+filesystem tools. Settings indicates whether the local agent is detected; the
+backend only exposes tools when an agent authenticated for the signed-in user is
+connected.
 
 In the model's workspace, grants appear under virtual paths such as `grant-0/`
 or `grant-1/report.txt`, not as host paths. Revoking a grant means removing it
@@ -88,7 +99,8 @@ toolset protects `.git`, `.env`, key, and secret paths from writes by default.
 
 - **Agent not connected:** check `FILESYSTEM_AGENT_BACKEND_URL`, the shared
   token mapping, the user email in `FILESYSTEM_AGENT_ID`, and the remote WebSocket
-  ingress rule for `/filesystem/agent`.
+  ingress rule for `/filesystem/agent`. Also confirm the user has the
+  `filesystem-access-enabled` group and has saved at least one allowed path.
 - **Grant rejected:** confirm it exists beneath `FILESYSTEM_HOST_PREFIX` and
   that the corresponding host folder is mounted at `/workspace-data`.
 - **No local health status:** check that the local Compose agent is running and

@@ -73,6 +73,7 @@ class ChatService:
         provider: str,
         doc_search_allowed: bool,
         web_search_allowed: bool,
+        filesystem_allowed: bool = False,
         internal_knowledge: bool = True,
     ) -> AsyncGenerator[Any, None]:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
@@ -255,24 +256,25 @@ class ChatService:
 
         filesystem_client = None
         filesystem_tools: list[dict[str, Any]] = []
-        stage_started = time.perf_counter()
-        logger.info("chat_pipeline stage_start=load_user_preferences")
-        allowed_paths = get_user_preferences(db_manager, user.email).get(
-            "mcp_allowed_paths", []
-        )
-        logger.info(
-            f"chat_pipeline stage_done=load_user_preferences elapsed_ms="
-            f"{(time.perf_counter() - stage_started) * 1000:.1f}"
-        )
-        if not isinstance(allowed_paths, list):
-            allowed_paths = []
-        if allowed_paths:
-            filesystem_client = FilesystemHarnessClient(
-                user.email, allowed_paths, default_hitl_gate
+        if filesystem_allowed:
+            stage_started = time.perf_counter()
+            logger.info("chat_pipeline stage_start=load_user_preferences")
+            allowed_paths = get_user_preferences(db_manager, user.email).get(
+                "mcp_allowed_paths", []
             )
-            filesystem_tools = await filesystem_client.list_tools()
-            if not filesystem_tools:
-                filesystem_client = None
+            logger.info(
+                f"chat_pipeline stage_done=load_user_preferences elapsed_ms="
+                f"{(time.perf_counter() - stage_started) * 1000:.1f}"
+            )
+            if not isinstance(allowed_paths, list):
+                allowed_paths = []
+            if allowed_paths:
+                filesystem_client = FilesystemHarnessClient(
+                    user.email, allowed_paths, default_hitl_gate
+                )
+                filesystem_tools = await filesystem_client.list_tools()
+                if not filesystem_tools:
+                    filesystem_client = None
 
         async def vision_runner(**kwargs: Any) -> Any:
             """Run an uploaded-image prompt through the configured vision model."""

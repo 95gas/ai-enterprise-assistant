@@ -4,7 +4,7 @@ import LoadingButton from "@/components/ui/custom/loading-button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Trans } from "@lingui/react/macro";
 import { PropsWithChildren, useState } from "react";
-import { useNavigate, useRevalidator } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 function NewChatDialog({ children }: PropsWithChildren) {
   const [open, setOpen] = useState(false)
@@ -12,7 +12,6 @@ function NewChatDialog({ children }: PropsWithChildren) {
   const [error, setError] = useState<BasicError>()
 
   const navigate = useNavigate()
-  const revalidator = useRevalidator()
 
   const handleDialog = (open: boolean) => {
     if (open) {
@@ -36,9 +35,8 @@ function NewChatDialog({ children }: PropsWithChildren) {
           formId="new_chat2"
           setLoading={setLoading}
           setError={setError}
-          onSuccess={(_values, response) => {
-            revalidator.revalidate()
-            navigate('/chats/' + response.id)
+          onSuccess={(values) => {
+            navigate('/ask', { state: { draftChatName: values.name } })
             setOpen(false)
           }}
         />

@@ -16,10 +16,11 @@ These controls are related, but they are not interchangeable:
 
 | Control | What it governs | How it is assigned |
 | --- | --- | --- |
-| User groups | Search tools, document visibility, administrator and approval rules | `scripts/create_user.py` or `config/users.yaml` |
+| User groups | Search tools, filesystem tool access, document visibility, administrator and approval rules | `scripts/create_user.py` or `config/users.yaml` |
 | Upload permissions | Uploading to the common or private document collection | `--upload-common` / `--upload-private`, or configured permission rules |
 | Document visibility | Which indexed documents a user may list, retrieve, read, or delete | Document visibility groups and uploader identity; enforced in OPA and retrieval filters |
-| Local filesystem grants | Which files/folders a connected local agent can expose; writes have a separate approval gate | Per-user grants in Settings and local-agent configuration |
+| Local filesystem access | Whether the user can invoke filesystem tools | Group `filesystem-access-enabled` (or `admin`) |
+| Local filesystem grants | Which files/folders an authorized, connected local agent can expose; writes have a separate approval gate | Per-user grants in Settings and local-agent configuration |
 | Google Workspace | Whether a user's connected Google account is available to a chat and whether a particular operation needs approval | Deployment enablement, user opt-in, account connection, per-chat toggle, and inline approval |
 
 Grant only the capabilities a user needs. In particular, `admin` is not a
@@ -37,6 +38,7 @@ requested action and (for documents or approvals) resource metadata.
 | Chat invoke/read/write/delete | Authenticated user has a non-empty email. Chat records are additionally scoped to the user's own account in the database. |
 | Web search (`tool:web_search`) | Group `web-search-enabled` or `demo-full-access` |
 | Document search (`tool:doc_search`) | Group `document-search-enabled` or `demo-full-access` |
+| Local filesystem tools (`tool:filesystem`) | Group `filesystem-access-enabled` |
 | Upload to common collection (`document:upload_common`) | `permissions.upload_common` is `true` |
 | Upload to private collection (`document:upload_private`) | `permissions.upload_private` is `true` |
 | Read/delete an individual document | User is in one of the document's `visibility_groups`, or is its uploader |
@@ -80,14 +82,32 @@ specified on the command. Example starting profiles:
 
 | Profile | Example arguments | Result |
 | --- | --- | --- |
-| Basic chat user | No `--groups` or upload flags | Chat access; no web/document search and no uploads |
+| Basic chat user | No `--groups` or upload flags | Chat access; no search or filesystem tools and no uploads |
 | Web researcher | `--groups web-search-enabled` | Web search |
 | Knowledge-base reader | `--groups document-search-enabled` | Document search (subject to document visibility filters) |
+| Local filesystem user | `--groups filesystem-access-enabled` | Filesystem tools, subject to local-agent connection and saved path grants |
 | Research user | `--groups "web-search-enabled,document-search-enabled"` | Both search tools |
 | Common uploader | `--upload-common` | Uploads to common collection; no search access unless separately granted |
 | Private uploader | `--upload-private` | Uploads to private collection; no search access unless separately granted |
 | Full search demo | `--groups demo-full-access` | Both search tools; no upload/admin grant by this group alone |
 | Policy administrator | `--groups admin` | Broad OPA override; reserve for trusted administrators |
+
+For example, create a user who can use the filesystem tool (after their local
+agent and path grants are configured):
+
+```powershell
+docker compose --file docker/docker-compose.yml `
+  --env-file config/secrets.env exec auth-service `
+  python -m scripts.create_user `
+    --email files.user@example.com `
+    --name "Files User" `
+    --groups filesystem-access-enabled
+```
+
+When updating an existing account with `create_user.py`, include its full
+intended group list because the command replaces the stored groups. Alternatively,
+add the group under that user's `credentials.groups` mapping in `config/users.yaml`
+and have the user sign in again to apply the mapping.
 
 For example, give a user both search tools and common-collection upload access:
 
@@ -140,6 +160,7 @@ credentials:
       groups:
         - web-search-enabled
         - document-search-enabled
+        - filesystem-access-enabled
     approver@example.com:
       mode: extend
       groups:
@@ -189,6 +210,14 @@ Compose stack sets.
 | `cross-team.reader@example.com` | Document search | `demo-sales`, `demo-hr` | None |
 | `private.uploader@example.com` | Document search | `demo-private` | Private collection |
 | `web.researcher@example.com` | Web search only | None | None |
+| `local.admin@example.com` | Development admin, web and document search | `demo-sales`, `demo-hr`, `demo-private` | Common and private collections |
+
+`local.admin@example.com` is for local development only. It receives the `admin`
+group plus the demo visibility and upload groups, so it can exercise all
+currently defined OPA actions and see documents assigned to the listed demo
+groups. The `admin` group satisfies the filesystem policy entitlement, but does
+not configure a local agent or grant any paths; Google Workspace still requires
+its separate setup. Never provision this account in production.
 
 To test document isolation, sign in as `sales.uploader@example.com` and upload a
 document to the common collection with visibility group `demo-sales`. The sales
@@ -243,13 +272,13 @@ by user accounts.
 
 ### Local filesystem
 
-Filesystem access is not granted by `web-search-enabled`,
-`document-search-enabled`, or `demo-full-access`. The user needs a connected
-per-user filesystem agent and explicit file/folder grants in Settings, within
-the mounted host root. Write, edit, and directory-creation operations require
-chat approval, and the agent independently checks the mount and grant. Follow
-the [local filesystem guide](local_filesystem.md) for server tokens, mounting,
-grant paths, and troubleshooting.
+Filesystem tool access is granted by `filesystem-access-enabled` (or `admin`);
+`web-search-enabled`, `document-search-enabled`, and `demo-full-access` do not
+grant it. The user also needs a connected per-user filesystem agent and explicit
+file/folder grants in Settings, within the mounted host root. Write, edit, and
+directory-creation operations require chat approval, and the agent independently
+checks the mount and grant. Follow the [local filesystem guide](local_filesystem.md)
+for server tokens, mounting, grant paths, and troubleshooting.
 
 ### Google Workspace
 

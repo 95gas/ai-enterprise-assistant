@@ -12,7 +12,7 @@ import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { defer, useLoaderData, useNavigate, useRevalidator } from "react-router-dom"
+import { defer, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -35,6 +35,7 @@ function AskPage() {
   // a single delayed revalidation 3 s after the closing envelope.
   const revalidator = useRevalidator()
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [openDocuments, setOpenDocuments] = useState(false)
   const socket = useSocket()
@@ -67,6 +68,7 @@ function AskPage() {
 
   const [messages, setMessages] = useState<Message[]>([])
   const [chat, setChat] = useState<Chat | undefined>(undefined)
+  const [draftChatName, setDraftChatName] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
   const activeRequest = useRef<AbortController | null>(null)
@@ -75,6 +77,14 @@ function AskPage() {
   const streamFrame = useRef<number | null>(null)
   const pendingStreamText = useRef<string | undefined>()
   const pendingActionFrames = useRef<AgentActionFrame[]>([])
+
+  useEffect(() => {
+    const state = location.state as { draftChatName?: unknown } | null
+    if (typeof state?.draftChatName !== "string") return
+
+    setDraftChatName(state.draftChatName)
+    navigate(location.pathname, { replace: true, state: null })
+  }, [location.key, location.pathname, location.state, navigate])
 
   const clearPendingStreamUpdates = useCallback(() => {
     if (streamFrame.current !== null) {
@@ -181,10 +191,11 @@ function AskPage() {
 
     try {
       if (tmpChat === undefined) {
-        const req = await newChat(null)
+        const req = await newChat(draftChatName)
         if (req.ok) {
           tmpChat = await req.json() as Chat
           setChat(tmpChat)
+          setDraftChatName(null)
         }
       }
       if (controller.signal.aborted) {
@@ -533,7 +544,7 @@ const AskRoute: Route = {
     return defer({ chatWithMessages, chatModelStatus })
   },
   handle: {
-    getPageName: () => import.meta.env.VITE_NAME,
+    getPageName: () => t`New chat`,
     getPageSidebar: () => ({
       group: "workarea",
       icon: <BotMessageSquare className='h-4 w-4'/>

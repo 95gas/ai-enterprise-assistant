@@ -426,7 +426,6 @@ function ChatPage() {
         </div>
         <ChatTextbox
           disabled={tokensBlock || dateBlock}
-          centered={messages.length === 0 && latestUserMessage === undefined && !loading}
           message={message}
           setMessage={setMessage}
           chatModel={chatModel}

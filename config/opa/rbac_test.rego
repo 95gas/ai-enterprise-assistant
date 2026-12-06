@@ -49,3 +49,17 @@ test_admin_cannot_bypass_policy_for_unknown_action if {
         "resource": {},
     }
 }
+
+test_filesystem_access_requires_entitlement if {
+    allow with input as {
+        "action": "tool:filesystem",
+        "user": {"email": "filesystem@example.com", "groups": ["filesystem-access-enabled"]},
+    }
+}
+
+test_filesystem_access_is_denied_without_entitlement if {
+    not allow with input as {
+        "action": "tool:filesystem",
+        "user": {"email": "basic@example.com", "groups": []},
+    }
+}
