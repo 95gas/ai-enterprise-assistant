@@ -1,5 +1,5 @@
 import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
-import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments"
+import ChatDocuments, { getDocumentSources, hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
 import ChatTextbox from "@/components/sections/ChatTextbox"
@@ -461,16 +461,16 @@ function AskPage() {
     <div className="w-full flex flex-col h-screen">
       <Navigation>
         {hasDocumentSources(messages) && (
-          <Toggle onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
-            <Book className="h-4 w-4 mr-0 md:mr-2" /> <span className="hidden md:block"><Trans>Documents list</Trans></span>
+          <Toggle className="h-8 rounded-lg border-border/70 px-2.5 text-xs data-[state=on]:border-primary/30 data-[state=on]:bg-primary/10" onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
+            <Book className="mr-2 h-3.5 w-3.5" /> <span><Trans>Documents</Trans></span>
+            <span className="ml-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{getDocumentSources(messages).length}</span>
           </Toggle>
         )}
       </Navigation>
       <main className="h-full overflow-hidden">
         <div className="flex h-full relative">
-          <ScrollArea className="w-full h-full relative">
-            <div className="flex justify-center pt-4">
-              <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
+          <ScrollArea className="min-w-0 flex-1 h-full relative">
+            <div className="chat-thread">
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
                 {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurn.current?.userMessage.attachments}} />}
@@ -486,7 +486,6 @@ function AskPage() {
                 )}
                 {pendingApproval && <ChatApprovalCard approval={pendingApproval} />}
                 <div className="pt-[18.5rem]" ref={bottomRef} />
-              </div>
             </div>
             <ChatTextbox
               disabled={tokensBlock || dateBlock}

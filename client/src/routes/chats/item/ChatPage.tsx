@@ -8,7 +8,7 @@ import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevali
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Repeat from "@/components/ui/custom/repeat";
-import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments";
+import ChatDocuments, { getDocumentSources, hasDocumentSources } from "@/components/sections/ChatDocuments";
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages";
 import ChatHeader from "@/components/sections/ChatHeader";
 import ChatTextbox from "@/components/sections/ChatTextbox";
@@ -33,10 +33,11 @@ const streamListeners = { current: new Map<string, (data: unknown) => void>() }
 
 function ChatPage() {
   const { user } = useAuth()
-  const { openDocuments, setOpenDocuments, setHasCitedDocuments } = useOutletContext() as {
+  const { openDocuments, setOpenDocuments, setHasCitedDocuments, setSourceCount } = useOutletContext() as {
     openDocuments: boolean
     setOpenDocuments: (value: boolean) => void
     setHasCitedDocuments: (value: boolean) => void
+    setSourceCount: (value: number) => void
   }
   const socket = useSocket()
   // Phase 44 round-4 (EW-44.16) — drive the sidebar refresh
@@ -104,8 +105,9 @@ function ChatPage() {
   useEffect(() => {
     const hasSources = hasDocumentSources(messages)
     setHasCitedDocuments(hasSources)
+    setSourceCount(getDocumentSources(messages).length)
     if (!hasSources) setOpenDocuments(false)
-  }, [messages, setHasCitedDocuments, setOpenDocuments])
+  }, [messages, setHasCitedDocuments, setOpenDocuments, setSourceCount])
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
@@ -542,9 +544,8 @@ function ChatPage() {
 
   return (
     <div className="flex h-full relative">
-      <ScrollArea className="w-full h-full relative">
-        <div className="flex justify-center pt-4">
-          <div className="flex flex-col space-y-4 w-full max-w-[58rem] mx-4">
+      <ScrollArea className="min-w-0 flex-1 h-full relative">
+        <div className="chat-thread">
             <ChatHeader />
             <Suspense
               fallback={(
@@ -578,7 +579,6 @@ function ChatPage() {
             )}
             {pendingApproval && <ChatApprovalCard approval={pendingApproval} />}
             <div className="pt-[18.5rem]" ref={bottomRef} />
-          </div>
         </div>
         <ChatTextbox
           disabled={tokensBlock || dateBlock || savingCurrentConversation}

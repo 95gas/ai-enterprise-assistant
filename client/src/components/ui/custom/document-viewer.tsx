@@ -172,20 +172,20 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col items-center overflow-hidden space-y-4">
       <ScrollArea className="w-full min-h-0 flex-1 border rounded-md">
-        <div ref={scrollAreaRef} className="grid min-h-full grid-cols-1 p-4">
+        <div ref={scrollAreaRef} className="chat-document-reader grid min-h-full grid-cols-1 p-5 text-sm leading-[1.7]">
           <MarkdownRenderer s3Bucket={s3Bucket} s3Path={s3Path} filename={filename} pages={pages} setPages={setPages} pageNumber={pageNumber} highlight={references?.find(r => r.reference_id === referenceId)?.reference_index} scrollAreaRef={scrollAreaRef}/>
         </div>
         <ScrollBar orientation="vertical" />
       </ScrollArea>
       {pages.length > 1 && (
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-1.5 font-mono tabular-nums">
           <Button variant="outline" size="icon" disabled={pageNumber <= 1} onClick={() => onPageNumberChange(1)}>
             <ChevronsLeft className="h-4 w-4"/>
           </Button>
           <Button variant="outline" size="icon" disabled={pageNumber <= 1} onClick={() => onPageNumberChange(pageNumber - 1)}>
             <ChevronLeft className="h-4 w-4"/>
           </Button>
-          <p className="px-2"><Trans>Page {pageNumber} of {pages.length}</Trans></p>
+          <p className="px-2 text-xs text-muted-foreground"><Trans>Page {pageNumber} of {pages.length}</Trans></p>
           <Button variant="outline" size="icon" disabled={pageNumber >= pages.length} onClick={() => onPageNumberChange(pageNumber + 1)}>
             <ChevronRight className="h-4 w-4"/>
           </Button>
@@ -195,17 +195,17 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
         </div>
       )}
       {references && (
-        <ScrollArea className="flex-none w-full h-16 pb-4">
+          <ScrollArea className="flex-none w-full h-14 px-4 pb-3">
           <ToggleGroup
             type="single"
             variant="outline"
-            className="mt-2"
+            className="mt-1 gap-1"
             value={referenceId?.toString() ?? ""}
             onValueChange={(value) => onReferenceChange(Number(value))}
           >
             {references.map(reference => (
-              <ToggleGroupItem key={reference.reference_id} value={reference.reference_id.toString()}>
-                {reference.reference_id}
+              <ToggleGroupItem key={reference.reference_id} value={reference.reference_id.toString()} className="h-8 min-w-8 rounded-md border-border/70 px-2 font-mono text-xs tabular-nums data-[state=on]:border-primary data-[state=on]:bg-primary/15 data-[state=on]:text-primary">
+                {reference.chunk_number ?? reference.reference_id}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>

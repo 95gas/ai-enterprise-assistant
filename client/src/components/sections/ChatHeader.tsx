@@ -1,5 +1,4 @@
 import useAuth from "@/lib/hooks/useAuth"
-import { TypographyH4 } from "../ui/typography/h4"
 import { Trans } from "@lingui/react/macro"
 // import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
 // import { BookOpenText, HelpCircle, PencilLine, Pickaxe } from "lucide-react"
@@ -14,12 +13,12 @@ function ChatHeader() {
   const { user } = useAuth()
 
   return (
-    <div className="mt-20 flex flex-col items-center space-y-6 mb-2">
-      <img src={"/logo.svg"} alt={import.meta.env.VITE_NAME} className="h-24"/>
-      <div className="flex flex-col items-center space-y-2">
-        <TypographyH4>
+    <div className="mb-1 flex flex-col items-start gap-2">
+      <span className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{import.meta.env.VITE_NAME}</span>
+      <div className="flex flex-col">
+        <h1 className="text-[22px] font-semibold tracking-[-0.03em]">
           <Trans>Hello {user?.name ? getFirstName(user.name) : "Guest"}, how can I help you today?</Trans>
-        </TypographyH4>
+        </h1>
       </div>
       {/* <div className="flex flex-wrap justify-center gap-4">
         <Card className="grow w-52 hover:bg-border cursor-pointer" onClick={() => onClick("Riassumi il seguente documento: ")}>

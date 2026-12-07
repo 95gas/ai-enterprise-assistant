@@ -233,7 +233,7 @@ function CitationToken({
   children: React.ReactNode
 }) {
   const className =
-    "rounded bg-primary/10 px-1 font-medium text-primary hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    "chat-citation rounded px-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   const target = reference?.onClick
     ? (
       <button

@@ -13,14 +13,16 @@ import ChatsTableCard from "./ChatsTableCard"
 function ChatsPage() {
   const [openDocuments, setOpenDocuments] = useState(false)
   const [hasCitedDocuments, setHasCitedDocuments] = useState(false)
-  const outlet = useOutlet({ openDocuments, setOpenDocuments, setHasCitedDocuments })
+  const [sourceCount, setSourceCount] = useState(0)
+  const outlet = useOutlet({ openDocuments, setOpenDocuments, setHasCitedDocuments, setSourceCount })
 
   return (
     <div className="w-full flex flex-col h-screen">
       <Navigation>
         {outlet && hasCitedDocuments && (
-          <Toggle onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
-            <Book className="h-4 w-4 mr-0 md:mr-2" /> <span className="hidden md:block"><Trans>Documents list</Trans></span>
+          <Toggle className="h-8 rounded-lg border-border/70 px-2.5 text-xs data-[state=on]:border-primary/30 data-[state=on]:bg-primary/10" onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
+            <Book className="mr-2 h-3.5 w-3.5" /> <span><Trans>Documents</Trans></span>
+            <span className="ml-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{sourceCount}</span>
           </Toggle>
         )}
       </Navigation>

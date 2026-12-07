@@ -88,9 +88,9 @@ function DocumentPreview({ document, onClose, initialReferenceId }: {
   initialReferenceId?: number
 }) {
   return (
-    <div className="h-full min-h-0 flex flex-col p-6 pt-0 space-y-2">
+    <div className="h-full min-h-0 flex flex-col p-4 pt-0 space-y-3">
       <div className="flex flex-none space-x-2">
-        <Button variant="outline" size="icon" className="flex-none" onClick={onClose}>
+        <Button variant="ghost" size="icon" className="flex-none" aria-label="Back to document list" onClick={onClose}>
           <ChevronsLeft className="h-4 w-4" />
         </Button>
         <DocumentButton document={document} onClick={() => undefined} />
@@ -121,7 +121,10 @@ function DocumentButton({ document, onClick }: {
     >
       <div className="flex justify-between w-full items-center">
         <FileText className="h-4 w-4 mr-2 flex-none" />
-        <div className="w-28 flex-1 truncate text-left">{document.filename} - {document.references.map(r => r.reference_id).join(", ")}</div>
+        <div className="min-w-0 flex-1 truncate text-left">
+          <div className="truncate font-mono text-xs">{document.filename}</div>
+          <div className="truncate text-[10px] text-muted-foreground">{document.references.length} matched {document.references.length === 1 ? "chunk" : "chunks"}</div>
+        </div>
       </div>
     </Button>
   )
@@ -136,10 +139,10 @@ function ChatDocuments({ messages, openDocument, setOpenDocument, initialReferen
   if (!hasDocumentSources(messages)) return null
 
   return (
-    <Card className="w-[calc(100%-2rem)] h-[calc(100%-2rem)] max-w-full m-4 absolute right-0 flex flex-col overflow-hidden lg:static lg:max-w-[40rem]">
-      <CardHeader className="flex-none">
-        <CardTitle><Trans>Documents list</Trans></CardTitle>
-        <CardDescription><Trans>List of documents referenced in the conversation</Trans></CardDescription>
+    <Card className="chat-inspector m-0 flex h-full w-full shrink-0 flex-col overflow-hidden rounded-none border-y-0 border-r-0 border-l bg-background shadow-none md:w-[400px]">
+      <CardHeader className="flex-none space-y-1 border-b border-border/70 px-5 py-4">
+        <CardTitle className="text-sm font-semibold"><Trans>Documents list</Trans></CardTitle>
+        <CardDescription className="text-xs"><Trans>List of documents referenced in the conversation</Trans></CardDescription>
       </CardHeader>
       <div className="flex-1 min-h-0 overflow-hidden">
         {openDocument
