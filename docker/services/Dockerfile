@@ -9,6 +9,7 @@ COPY docker/backend-runtime/pyproject.toml docker/backend-runtime/uv.lock ./
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg \
+        g++ \
         libsm6 \
         libxext6 \
         poppler-utils \
