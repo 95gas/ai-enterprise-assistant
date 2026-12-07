@@ -1,4 +1,4 @@
-import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat";
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatTurnStatus, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
@@ -140,10 +140,46 @@ function ChatPage() {
         const streamState = activeStreamStates.current.get(c.id)
         setLatestAssistantMessage(streamState?.text ?? "")
         setAgentActions(streamState?.actions ?? [])
+      } else if (!activeRequest) {
+        // Component and module state are lost on a full page reload. Recover
+        // the server-side turn status so the user can still stop that turn.
+        void getChatTurnStatus(c.id).then((active) => {
+          if (cancelled || !active || activeRequests.current.has(c.id)) return
+          setActiveTurnConflict(true)
+          setLoading(true)
+          setLatestAssistantMessage(t`This response is still running. Its live stream was disconnected when the page reloaded.`)
+        }).catch((error) => {
+          console.warn("Unable to restore chat turn status:", error)
+        })
       }
     })
     return () => { cancelled = true }
   }, [data.chatWithMessages])
+
+  // A turn recovered after reload has no client-side stream to receive its
+  // completion envelope. Poll the server status and reload persisted messages
+  // once the turn finishes so the Stop control does not remain stale.
+  useEffect(() => {
+    if (!activeTurnConflict || !chatId || activeRequests.current.has(chatId)) return
+
+    let cancelled = false
+    const intervalId = window.setInterval(() => {
+      void getChatTurnStatus(chatId).then((active) => {
+        if (cancelled || active) return
+        setActiveTurnConflict(false)
+        setLoading(false)
+        setLatestAssistantMessage(undefined)
+        revalidator.revalidate()
+      }).catch((error) => {
+        console.warn("Unable to refresh chat turn status:", error)
+      })
+    }, 1500)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(intervalId)
+    }
+  }, [activeTurnConflict, chatId, revalidator])
 
   // A different route can unmount ChatPage during generation. On return, the
   // request's original listener still updates the shared stream snapshot; mirror
@@ -406,6 +442,7 @@ function ChatPage() {
       try {
         const stopped = await cancelActiveChatTurn(chatId)
         setActiveTurnConflict(!stopped)
+        setLoading(!stopped)
         setLatestAssistantMessage(stopped
           ? t`The active response was stopped. You can retry your message now.`
           : t`Cancellation was requested, but the response is still active. Try stopping it again in a moment.`)

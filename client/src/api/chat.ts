@@ -410,7 +410,11 @@ async function cancelChatAnswer(chatId: string): Promise<void> {
       credentials: 'same-origin',
     },
   )
-  if (!response.ok) {
+  // The invoke request is aborted at the same time as this request is sent.
+  // The server may clean up the active-turn lock first, in which case cancel
+  // correctly responds 409 because there is nothing left to cancel. Treat that
+  // race as an already-stopped turn rather than showing a misleading failure.
+  if (!response.ok && response.status !== 409) {
     throw new RequestError(response.status, response.statusText)
   }
 }
@@ -438,6 +442,18 @@ async function cancelActiveChatTurn(chatId: string): Promise<boolean> {
   return false
 }
 
+async function getChatTurnStatus(chatId: string): Promise<boolean> {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/active`,
+    { credentials: "same-origin" },
+  )
+  if (!response.ok) {
+    throw new RequestError(response.status, response.statusText)
+  }
+  const status = await response.json() as { active?: unknown }
+  return status.active === true
+}
+
 export default chatCompletion
 export {
   newChat,
@@ -452,4 +468,5 @@ export {
   resolveApproval,
   cancelChatAnswer,
   cancelActiveChatTurn,
+  getChatTurnStatus,
 }

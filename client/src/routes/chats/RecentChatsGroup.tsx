@@ -173,7 +173,13 @@ function RecentChatItem({
   )
 }
 
-function ResolvedRecentChats({ chats }: { chats: Chat[] }) {
+function ResolvedRecentChats({
+  chats,
+  onDeleted,
+}: {
+  chats: Chat[]
+  onDeleted: (chatId: string) => void
+}) {
   const [visibleChats, setVisibleChats] = useState(chats)
 
   useEffect(() => {
@@ -182,6 +188,7 @@ function ResolvedRecentChats({ chats }: { chats: Chat[] }) {
 
   const removeChat = (chatId: string) => {
     setVisibleChats((current) => current.filter((chat) => chat.id !== chatId))
+    onDeleted(chatId)
   }
   const renameChat = (chatId: string, name: string) => {
     const last_edit = new Date().toISOString().replace(/-/g, "/").replace("T", " ").slice(0, 19)
@@ -207,9 +214,11 @@ function ResolvedRecentChats({ chats }: { chats: Chat[] }) {
 function RecentChatsGroup({
   chats,
   open,
+  onDeleted,
 }: {
   chats: Chat[] | Promise<Chat[]>
   open: boolean
+  onDeleted: (chatId: string) => void
 }) {
   const [searchOpen, setSearchOpen] = useState(false)
 
@@ -229,7 +238,7 @@ function RecentChatsGroup({
           <Suspense fallback={<Repeat times={5}><SidebarMenuSkeleton showIcon /></Repeat>}>
             <Await resolve={chats} errorElement={<RecentChatsError open={open} />}>
               {(resolvedChats: Chat[]) => (
-                <ResolvedRecentChats chats={resolvedChats} />
+                <ResolvedRecentChats chats={resolvedChats} onDeleted={onDeleted} />
               )}
             </Await>
           </Suspense>

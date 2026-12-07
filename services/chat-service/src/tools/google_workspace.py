@@ -18,16 +18,16 @@ from typing import Any, ClassVar
 from urllib.parse import quote, urlencode
 
 import httpx
+from config.settings import SettingsManager
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import delete
 
-from config.settings import SettingsManager
-from src.shared.hitl.gate import HITLGate
 from src.shared.connectors.postgres.models import (
     GoogleWorkspaceAccountRecord,
     GoogleWorkspaceOAuthStateRecord,
     UserPreferencesRecord,
 )
+from src.shared.hitl.gate import HITLGate
 
 logger = logging.getLogger(__name__)
 settings = SettingsManager.get_instance().get_settings()
@@ -193,7 +193,9 @@ def save_user_preferences(
                 "Google Workspace is disabled by the deployment administrator."
             )
     if "mcp_allowed_paths" in preferences:
-        from src.features.rag.chat.tools.harness_filesystem import normalize_allowed_paths
+        from src.features.rag.chat.tools.harness_filesystem import (
+            normalize_allowed_paths,
+        )
 
         preferences = dict(preferences)
         preferences["mcp_allowed_paths"] = normalize_allowed_paths(
@@ -644,15 +646,3 @@ class GoogleWorkspaceMCPClient:
                 explicit_user_approval=True,
             )
         return await self._run(tool_name, arguments)
-
-
-def workspace_catalog(tools: list[dict[str, Any]]) -> str:
-    """Format every discovered tool; descriptions/schemas remain reference data."""
-    entries = []
-    for tool in tools:
-        schema = json.dumps(tool.get("input_schema") or {}, ensure_ascii=False)
-        entries.append(
-            f"- {tool['name']}: {tool.get('description', '')[:350]}\n"
-            f"  input schema: {schema[:2400]}"
-        )
-    return "\n".join(entries)

@@ -41,6 +41,15 @@ settings = SettingsManager.get_instance().get_settings()
 logger = logging.getLogger(__name__)
 
 _SEARCH_ACTIONS = {"web_search", "document_search"}
+_SPECIALIST_NAMES = {
+    "web_search": "Web search",
+    "document_search": "Document search",
+    "read_files": "Uploaded-file reading",
+    "write_markdown": "Markdown creation",
+    "code": "Code specialist",
+    "workspace": "Google Workspace",
+    "filesystem": "Local filesystem",
+}
 
 
 class OrchestratorResponse(StopEvent):
@@ -76,7 +85,47 @@ class OrchestratorAgent(AgentRuntime):
             "reasoning", "Reasoning", "Understanding your request"
         )
 
-        if self.planner.is_small_talk(request.query, request):
+        approved_workspace_request = None
+        if request.approval_id and self.deps.workspace_mcp is not None:
+            hitl_gate = getattr(self.deps.workspace_mcp, "hitl_gate", None)
+            get_request = getattr(hitl_gate, "get_request", None)
+            if callable(get_request):
+                candidate = get_request(request.approval_id)
+                workspace_tool_names = {
+                    tool.get("name") for tool in self.deps.workspace_tools
+                }
+                if (
+                    candidate is not None
+                    and candidate.status == "approved"
+                    and candidate.user == self.deps.user
+                    and candidate.chat_id == self.deps.session_id
+                    and candidate.tool_name in workspace_tool_names
+                ):
+                    approved_workspace_request = candidate
+
+        if approved_workspace_request is not None:
+            # Approval resumes must continue the exact approved Workspace call.
+            # Re-running the planner here can route the same request elsewhere.
+            plan = IntentPlan(
+                resolved_query=request.query,
+                tasks=[
+                    SubTask(
+                        goal_id=1,
+                        action="workspace",
+                        sub_query=request.query,
+                        reason="Resume the exact approved Workspace tool call.",
+                    )
+                ],
+            )
+            chat_name = (
+                await self._generate_title() if request.generate_title else None
+            )
+            routing_detail = (
+                "available=workspace; selected=workspace; "
+                f"approved_tool={approved_workspace_request.tool_name}; "
+                "why=resume the exact approved Workspace call"
+            )
+        elif self.planner.is_small_talk(request.query, request):
             # Deterministic fast path: greetings need no routing model call.
             logger.info("Using small-talk routing fast path.")
             plan = IntentPlan()
@@ -101,6 +150,10 @@ class OrchestratorAgent(AgentRuntime):
                 f"available={','.join(available)}; "
                 f"selected={','.join(plan.actions) or 'none'}"
             )
+            if plan.unavailable_tasks:
+                routing_detail += "; unavailable=" + ",".join(
+                    dict.fromkeys(task.action for task in plan.unavailable_tasks)
+                )
             # The planner emits one short clause per selected specialist
             # explaining *why* it was picked. Surface it in the reasoning
             # frame's `detail` so the persisted "Response details" panel can
@@ -119,11 +172,34 @@ class OrchestratorAgent(AgentRuntime):
             detail=routing_detail,
         )
 
-        fallback_query = request.query.strip()
+        fallback_query = plan.resolved_query.strip() or request.query.strip()
         tasks: list[SubTask] = list(plan.tasks)
         actions = {task.action for task in tasks}
 
         summaries: list[tuple[str, str]] = []
+        for unavailable_task in plan.unavailable_tasks:
+            specialist_name = _SPECIALIST_NAMES.get(
+                unavailable_task.action, unavailable_task.action
+            )
+            if unavailable_task.action == "workspace":
+                unavailable_summary = (
+                    "The user's email mailbox was not searched because Google "
+                    "Workspace is unavailable for this chat turn. Ask the user to "
+                    "enable the Google Workspace chat switch and connect an account "
+                    "in Settings. Do not substitute internal-document or web results."
+                )
+            else:
+                unavailable_summary = (
+                    f"{specialist_name} was unavailable for this chat turn. The "
+                    "requested work was not performed and no substitute specialist "
+                    "was used."
+                )
+            summaries.append(
+                (
+                    f"{specialist_name} availability",
+                    unavailable_summary,
+                )
+            )
         pending: list[tuple[str, str, object]] = []
         read_tasks = [task for task in tasks if task.action == "read_files"]
         code_tasks = [task for task in tasks if task.action == "code"]

@@ -5,7 +5,8 @@ CHAT_ATTACHMENT_MAX_FILE_BYTES: 10000000
 CHAT_ATTACHMENT_MAX_TOTAL_BYTES: 20000000
 CHAT_ATTACHMENT_MAX_PDF_PAGES: 20
 
-# Strict router: only self-contained tasks and only tools available this turn.
+# Strict router: self-contained, history-resolved intents; runtime executes only
+# specialists available and authorized for this turn.
 STRICT_ROUTER_ENABLED: true
 # Skip the intermediate evidence-summary call for small result sets.
 SEARCH_SUMMARY_MAX_CHARS: 12000
@@ -106,6 +107,25 @@ llm_chat_name:
     {query}
     
 
+llm_query_rewrite:
+  skill: "query-rewriter"
+  model_name: "openai/gpt-6-luna"
+  provider: "openrouter"
+  temperature: 0.0
+  max_tokens: 500
+  reasoning_enabled: false
+  user_prompt: |
+    Reference date: {today}
+    Indexed documents visible to you: {catalog}
+    Attached files in this turn: {attachments}
+    Workspace code files: {workspace}
+
+    Rewrite the current request as a standalone request using only relevant
+    conversation history. Return the current request's meaning without answering it.
+
+    Current request:
+    {query}
+
 llm_intent:
   skill: "intent-router"
   # Routing is a classification task: a small, non-reasoning model is faster and
@@ -116,12 +136,11 @@ llm_intent:
   max_tokens: 2000
   reasoning_enabled: false
   user_prompt: |
-    Reference date: {today}
     Indexed documents visible to you: {catalog}
     Attached files in this turn: {attachments}
     Workspace code files: {workspace}
 
-    Current request:
+    Rewritten current request:
     {query}
 
 llm_searchweb:

@@ -127,3 +127,15 @@ samples:
     question: "Which group does demo-full@gmail.com belong to?"
     available_actions: [document_search, web_search, write_markdown, code]
     expected_actions: [document_search]
+  - id: workspace_find_email
+    question: "In my Gmail, find the latest email from Priya about the renewal."
+    available_actions: [workspace]
+    expected_actions: [workspace]
+  - id: workspace_calendar_lookup
+    question: "Check my Google Calendar for meetings next Monday."
+    available_actions: [workspace]
+    expected_actions: [workspace]
+  - id: workspace_not_explicit
+    question: "Write a short thank-you email to Priya."
+    available_actions: [workspace]
+    expected_actions: []

@@ -280,10 +280,10 @@ async def delete_chat(
     try:
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
-        resp = chat_repo.delete(user.email, chat_id)
-        if resp.get("deleted") != 1:
-            raise HTTPException(status_code=404, detail="Chat not found.")
-        return resp
+        # DELETE is idempotent: a stale sidebar entry may already have been
+        # removed (for example, in another tab), and that is still a successful
+        # outcome for the caller.
+        return chat_repo.delete(user.email, chat_id)
     except HTTPException:
         raise
     except Exception as e:

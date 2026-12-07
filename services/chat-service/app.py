@@ -4,25 +4,26 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 
+from config.settings import SettingsManager
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-
-from config.settings import SettingsManager
 from features.rag.chat.api.common import logger
 from features.rag.chat.api.routes.auth import router as auth_router
 from features.rag.chat.api.routes.chats import router as chats_router
+from features.rag.chat.api.routes.google_workspace import (
+    router as google_workspace_router,
+)
 from features.rag.chat.api.routes.hitl import router as hitl_router
-from features.rag.chat.api.routes.google_workspace import router as google_workspace_router
 from features.rag.chat.api.routes.system import router as system_router
-from src.features.rag.knowledge.dependencies import get_main_agent
 from src.features.rag.chat.agents.code_agent_config import is_code_agent_enabled
 from src.features.rag.chat.agents.smolagents_code_agent import default_sandbox_pool
-from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
-from src.shared.privacy.pii_redactor import get_default_redactor
-from src.shared.telemetry import configure_fastapi_metrics
 from src.features.rag.chat.tools.local_agent_bridge import (
     local_filesystem_agent_registry,
 )
+from src.features.rag.knowledge.dependencies import get_main_agent
+from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
+from src.shared.privacy.pii_redactor import get_default_redactor
+from src.shared.telemetry import configure_fastapi_metrics
 
 settings = SettingsManager.get_instance().get_settings()
 ORIGINS = settings.system.allowed_origins
@@ -70,7 +71,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-configure_fastapi_metrics(app, "chat-service")
+configure_fastapi_metrics(app, "chat-service", trace_requests=True)
 
 app.include_router(system_router)
 app.include_router(auth_router)

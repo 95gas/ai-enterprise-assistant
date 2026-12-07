@@ -25,11 +25,11 @@ from src.features.rag.chat.agents.smolagents_code_agent import (
 )
 from src.features.rag.chat.shared.agent_runtime.events import ProgressReporter
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
-from src.shared.hitl.gate import HITLRejectedError
 from src.features.rag.chat.tools.attachments import (
     ChatAttachment,
     extract_chat_attachment,
 )
+from src.shared.hitl.gate import HITLApprovalRequired, HITLRejectedError
 from src.shared.models.messages import ChatMessage
 
 settings = SettingsManager.get_instance().get_settings()
@@ -93,9 +93,9 @@ async def run_workspace_specialist(
 ) -> str:
     """Select and call Workspace tools sequentially, enforcing HITL gates."""
     from src.features.rag.chat.tools.google_workspace import (
-        workspace_catalog,
         workspace_tool_requires_approval,
     )
+    from src.tools.workspace_catalog import workspace_catalog
 
     catalog = workspace_catalog(tools)
     history_text = (
@@ -114,6 +114,21 @@ async def run_workspace_specialist(
     )
     tool_results: list[str] = []
     active_progress_id: str | None = None
+    approved_request = None
+    if approval_id:
+        hitl_gate = getattr(workspace_mcp, "hitl_gate", None)
+        get_request = getattr(hitl_gate, "get_request", None)
+        if callable(get_request):
+            candidate = get_request(approval_id)
+            known_tool_names = {tool["name"] for tool in tools}
+            if (
+                candidate is not None
+                and candidate.status == "approved"
+                and candidate.user == user
+                and candidate.chat_id == chat_id
+                and candidate.tool_name in known_tool_names
+            ):
+                approved_request = candidate
     try:
         for _ in range(WORKSPACE_MAX_TOOL_CALLS):
             prior_results = "\n\n".join(tool_results) or "(No tools called yet.)"
@@ -124,12 +139,20 @@ async def run_workspace_specialist(
                 f"{prior_results}\n\n"
                 "Select the next necessary tool, or return a null tool_name if the request is fulfilled."
             )
-            result = await factory.run_agent(
-                agent, prompt, label="GoogleWorkspace"
-            )
-            selected = factory.output(result)
-            if not isinstance(selected, WorkspaceToolRequest):
-                selected = WorkspaceToolRequest.model_validate(selected)
+            if _ == 0 and approved_request is not None:
+                # Do not ask the model to select again after approval: execute
+                # exactly the tool and arguments shown in the approval request.
+                selected = WorkspaceToolRequest(
+                    tool_name=approved_request.tool_name,
+                    arguments=dict(approved_request.arguments),
+                )
+            else:
+                result = await factory.run_agent(
+                    agent, prompt, label="GoogleWorkspace"
+                )
+                selected = factory.output(result)
+                if not isinstance(selected, WorkspaceToolRequest):
+                    selected = WorkspaceToolRequest.model_validate(selected)
             if not selected.tool_name:
                 break
 
@@ -172,6 +195,16 @@ async def run_workspace_specialist(
                 )
                 tool_results.append(denial)
                 break
+            except HITLApprovalRequired:
+                reporter.awaiting_approval(
+                    active_progress_id,
+                    "google_workspace",
+                    "Google Workspace",
+                    "Waiting for your approval",
+                    detail=selected.tool_name,
+                )
+                active_progress_id = None
+                raise
 
             reporter.complete(
                 active_progress_id,

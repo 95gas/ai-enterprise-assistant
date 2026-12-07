@@ -609,6 +609,7 @@ class Settings(BaseSettings):
             embedding_dimensions=4096,
         )
     )
+    llm_query_rewrite: LLMConfig = Field(default_factory=LLMConfig)
     llm_intent: LLMConfig = Field(default_factory=LLMConfig)
     llm_searchweb: LLMConfig = Field(default_factory=LLMConfig)
     llm_searchdocs: LLMConfig = Field(default_factory=LLMConfig)

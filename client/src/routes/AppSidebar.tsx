@@ -83,6 +83,12 @@ function AppSidebar() {
     }
   }
 
+  const removeRecentChat = (chatId: string) => {
+    setRecentChats((current) =>
+      Promise.resolve(current).then((chats) => chats.filter((chat) => chat.id !== chatId)),
+    )
+  }
+
   useEffect(() => {
     if (revalidator.state === "idle") {
       setRecentChats(getChats())
@@ -194,7 +200,7 @@ function AppSidebar() {
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        <RecentChatsGroup chats={recentChats} open />
+        <RecentChatsGroup chats={recentChats} open onDeleted={removeRecentChat} />
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

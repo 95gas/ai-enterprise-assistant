@@ -84,6 +84,7 @@ def _sample_deps(available: Sequence[str]) -> Any:
         {
             "doc_search": object() if "document_search" in available else None,
             "web_search": object() if "web_search" in available else None,
+            "workspace_mcp": object() if "workspace" in available else None,
             "agent_factory": None,
         },
     )()
