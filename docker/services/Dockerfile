@@ -7,7 +7,9 @@ RUN python -m pip install --no-cache-dir 'wheel>=0.46.2' uv==0.13.10
 WORKDIR /demo/server
 COPY docker/backend-runtime/pyproject.toml docker/backend-runtime/uv.lock ./
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
         ffmpeg \
         g++ \
         libsm6 \
