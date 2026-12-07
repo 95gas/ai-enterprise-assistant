@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm
 
-RUN python -m pip install --no-cache-dir uv==0.13.10
+RUN python -m pip install --no-cache-dir 'wheel>=0.46.2' uv==0.13.10
 
 WORKDIR /demo/server
 COPY docker/backend-runtime/pyproject.toml docker/backend-runtime/uv.lock ./

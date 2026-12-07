@@ -29,6 +29,7 @@ Each deployable Python application also has a README under `services/`.
 
 | Guide | Focus |
 | --- | --- |
+| [Continuous integration](ci.md) | CI triggers, validation and security jobs, and when container images are published and signed. |
 | [Deployment, observability, and testing](deployment_observability_testing.md) | Compose, service checks, telemetry, and development tests. |
 | [Production deployment](production_deployment.md) | Helm, managed dependencies, image publishing, and production operations. |
 | [Architecture and scalability recommendations](scalability_and_architecture.md) | Known operational constraints and future scale-out work. |

@@ -17,7 +17,7 @@ dependencies = [
     "ragas>=0.3",
     "rich==13.9.4",
     "sqlalchemy==2.0.44",
-    "temporalio==1.19.0",
+    "temporalio==1.35.0",
 ]
 
 [tool.uv]

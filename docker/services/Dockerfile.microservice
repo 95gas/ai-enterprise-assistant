@@ -2,13 +2,13 @@
 
 ARG MICROSERVICE_BASE=base
 
-FROM python:3.11-slim AS base
+FROM python:3.11-slim-bookworm AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         g++ \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python -m pip install --no-cache-dir uv==0.13.10
+RUN python -m pip install --no-cache-dir 'wheel>=0.46.2' uv==0.13.10
 
 FROM base AS document-tools
 
