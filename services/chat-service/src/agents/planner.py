@@ -344,7 +344,7 @@ class IntentPlanner:
             )
 
         tasks, unavailable_tasks = self._apply_mailbox_source_policy(
-            planner_query,
+            query,
             resolved_query,
             request,
             allowed,

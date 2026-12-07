@@ -12,7 +12,7 @@ import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { defer, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router-dom"
+import { useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -571,7 +571,7 @@ const AskRoute: Route = {
     const chatWithMessages = new Promise((res) => res({messages: []}))
     const chatModelStatus = getChatModelStatus()
 
-    return defer({ chatWithMessages, chatModelStatus })
+    return { chatWithMessages, chatModelStatus }
   },
   handle: {
     getPageName: () => t`New chat`,
