@@ -1,7 +1,7 @@
 import { Book } from "lucide-react"
 import { useState } from "react"
 import { Route } from "../../lib/types/Route"
-import { defer, Navigate, useOutlet } from "react-router-dom"
+import { Navigate, useOutlet } from "react-router-dom"
 import { Toggle } from "@/components/ui/toggle"
 import ChatRoute from "./item/ChatPage"
 import Navigation from "@/components/ui/custom/navigation"
@@ -46,7 +46,7 @@ const ChatsRoute: Route = {
           </div>
         </ScrollArea>
       ),
-      loader: async () => defer({ chats: getChats() }),
+      loader: async () => ({ chats: getChats() }),
     },
     ChatRoute
   ],
