@@ -2,7 +2,6 @@ import Navigation from "@/components/ui/custom/navigation"
 import { Route } from "@/lib/types/Route"
 import { Folder } from "lucide-react"
 import { getDocuments } from "@/api/document"
-import { defer } from "react-router-dom"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import DocumentsTableCard from "./DocumentsTableCard"
 import { Trans } from "@lingui/react/macro"
@@ -40,7 +39,7 @@ const DocumentRoute: Route = {
   loader: async () => {
     const documents = getDocuments()
 
-    return defer({ documents })
+    return { documents }
   },
   handle: {
     getPageName: () => <Trans>Documents</Trans>,

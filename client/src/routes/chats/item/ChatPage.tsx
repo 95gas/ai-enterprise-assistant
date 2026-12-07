@@ -4,7 +4,7 @@ import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
+import { Await, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Repeat from "@/components/ui/custom/repeat";
@@ -676,7 +676,7 @@ const ChatRoute: Route = {
     const chatWithMessages = getChatWithMessages(chatId)
     const chatModelStatus = getChatModelStatus()
 
-    return defer({ id: params.chatId, chatWithMessages, chatModelStatus })
+    return { id: params.chatId, chatWithMessages, chatModelStatus }
   },
   handle: {
     getPageName: (data) => {
