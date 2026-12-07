@@ -71,7 +71,7 @@ function UserMessageComponent({ message }: { message: UserMessage }) {
     <div className="group/message w-full flex space-x-2">
       <div className="max-w-full min-w-0 ml-auto flex flex-col space-y-1">
         <Card
-          className="px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap"
+          className="max-w-[min(42rem,88vw)] rounded-2xl border border-foreground/[0.08] bg-foreground/[0.055] px-4 py-3 text-sm text-foreground shadow-none whitespace-pre-wrap"
           style={{ overflowWrap: "anywhere" }}
         >
           <Markdown components={{
@@ -254,7 +254,7 @@ function AssistantMessageComponent(props: {
             />
           )}
           {props.text.length > 0 && (
-            <StyledMarkdown hideCitations={props.hideCitations} codeTools isStreaming={props.loading}>{props.text}</StyledMarkdown>
+          <div className="chat-markdown"><StyledMarkdown hideCitations={props.hideCitations} codeTools isStreaming={props.loading}>{props.text}</StyledMarkdown></div>
           )}
         </div>
       )
@@ -304,17 +304,17 @@ function AssistantMessageComponent(props: {
   
   return (
     <>
-      <div className="group/message w-full flex space-x-2">
-        <Avatar className="p-1 bg-background shrink-0">
+      <div className="group/message w-full flex">
+        <Avatar className="hidden p-1 bg-background shrink-0">
           <AvatarImage src={"/icon.svg"} alt="@assistant"/>
           <AvatarFallback>CA</AvatarFallback>
         </Avatar>
-        <div className="max-w-full mr-auto flex flex-col space-y-1">
+        <div className="max-w-full min-w-0 mr-auto flex flex-col space-y-1">
           <Card
-            className={`text-sm ${"text" in props ? "px-4 py-3" : "px-3 py-2"}`}
+            className={`border-none bg-transparent p-0 text-sm shadow-none ${"text" in props ? "" : ""}`}
             style={{ overflowWrap: "anywhere" }}
           >
-            {renderMessage()}
+            <div className="chat-markdown">{renderMessage()}</div>
           </Card>
           {!("text" in props) && (() => {
             const msg = props.fullChat[props.messageIndex] as AssistantMessage
@@ -413,13 +413,13 @@ function ChatMessages({messages, chatId, loading, onSourceClick}: {
   }
 
   return (
-    <>
+    <div className="flex flex-col gap-8">
       {messages?.map((message, index) => {
         if (message.role === "assistant") return <div key={"message " + index}><AssistantMessageComponent chatId={chatId} messageIndex={index} fullChat={messages} loading={loading && index === (messages.length - 1)} onSourceClick={onSourceClick} messageRating={messageRatings[index]} feedbackPending={pendingRatings[index]} onFeedback={(rating) => submitRating(index, rating)}/></div>
         if (message.role === "user") return <div key={"message " + index}><UserMessageComponent message={message} /></div>
         return <></>
       })}
-    </>
+    </div>
   )
 }
 

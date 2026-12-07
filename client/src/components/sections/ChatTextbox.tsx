@@ -104,8 +104,8 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   }
 
   return (
-  <div className="absolute bottom-0 flex w-full flex-col items-center bg-gradient-to-t from-90% from-background px-4 pb-4">
-    <div className="mb-3 flex w-full max-w-3xl flex-col gap-3 rounded-2xl border border-border/80 bg-card/95 p-3 shadow-2xl backdrop-blur-md ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 sm:p-4">
+  <div className="absolute bottom-0 flex w-full flex-col items-center bg-gradient-to-t from-90% from-background px-4 pb-4 pt-12">
+    <div className="chat-composer mb-3 flex w-full max-w-[45rem] flex-col gap-3 rounded-2xl border p-3 backdrop-blur-xl ring-offset-background transition-[border-color,box-shadow] duration-200 focus-within:border-ring/50 focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.12)] sm:p-4">
       {uploadedFiles.length > 0 && (
         <div className="flex flex-wrap gap-3" aria-label="Attached files">
           {uploadedFiles.map((file) => (
@@ -137,7 +137,7 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
       )}
       <Textarea
         disabled={disabled}
-        className="border-none resize-none p-0 ring-offset-card bg-card focus-visible:ring-card focus-visible:ring-0"
+        className="resize-none border-none bg-transparent p-0 ring-0 ring-offset-card focus-visible:ring-0"
         placeholder={import.meta.env.VITE_NAME}
         value={message}
         rows={maximize ? 24 : 2}
@@ -208,15 +208,15 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
             {activeTurnConflict ? <Trans>Stop active turn</Trans> : <Trans>Stop</Trans>}
           </Button>
         ) : (
-          <Button size="icon" onClick={handleClick} disabled={disableSend}>
+       <Button size="icon" className="rounded-xl" onClick={handleClick} disabled={disableSend}>
             <Send className="h-4 w-4"/>
           </Button>
         )}
       </div>
     </div>
-    <TypographyMuted>
-      <Trans>Keep in mind that {import.meta.env.VITE_NAME} uses AI. Always double check important information.</Trans>
-    </TypographyMuted>
+    <div className="chat-composer-caption">
+      <TypographyMuted><Trans>Keep in mind that {import.meta.env.VITE_NAME} uses AI. Always double check important information.</Trans></TypographyMuted>
+    </div>
   </div>
   )
 }

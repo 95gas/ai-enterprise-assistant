@@ -6,9 +6,13 @@ import { Separator } from "../separator"
 import { SidebarTrigger, useSidebar } from "../sidebar"
 import { DropdownMenu } from "@radix-ui/react-dropdown-menu"
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../dropdown-menu"
+import { Button } from "../button"
+import { Moon, Sun } from "lucide-react"
+import { useTheme } from "@/lib/hooks/useTheme"
 
 function Navigation({ children }: PropsWithChildren) {
   const { isMobile } = useSidebar()
+  const { theme, setTheme } = useTheme()
   const matches = useMatches()
 
   const breadcrumbs = useMemo(() => {
@@ -22,7 +26,7 @@ function Navigation({ children }: PropsWithChildren) {
   }, [matches])
 
   return (
-    <header className="flex h-16 items-center justify-between gap-2 border-b">
+    <header className="chat-workspace-header flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 px-4">
         <SidebarTrigger/>
         <Separator orientation={"vertical"} className="mr-2 h-4"/>
@@ -69,6 +73,17 @@ function Navigation({ children }: PropsWithChildren) {
         </Breadcrumb>
       </div>
       <div className="flex items-center gap-2 px-4">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground"
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Light theme" : "Dark theme"}
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+        >
+          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
         {children}
       </div>
     </header>
