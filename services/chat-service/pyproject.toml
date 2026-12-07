@@ -2,7 +2,7 @@
 name = "askme-chat-service"
 version = "0.1.0"
 description = "AskMe chat microservice"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.11.5,<3.12"
 dependencies = [
     "askme-common-source",
     "attachments[csv-pandas,html,image,ocr,pdf,xls,xlsx]==1.1.0",
@@ -44,6 +44,7 @@ dependencies = [
     "redis==7.1.0",
     "rich==13.9.4",
     "sqlalchemy==2.0.44",
+    "soupsieve>=4.0.0,<5.0.0",
     "tiktoken>=0.8,<1.0",
     "torch>=2.2,<3.0",
     "transformers>=5.10.0,<6.0",

@@ -2,7 +2,7 @@
 name = "askme-md-maker"
 version = "0.1.0"
 description = "AskMe document parsing and Markdown conversion service"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.11.5,<3.12"
 dependencies = [
     "askme-common-source",
     "audio-extract==0.7.0",
@@ -44,6 +44,7 @@ dependencies = [
     "setuptools==80.9.0",
     "spacy==3.8.14",
     "sqlalchemy==2.0.44",
+    "soupsieve>=4.0.0,<5.0.0",
     "temporalio==1.19.0",
     "tqdm==4.70.1",
     "unstructured==0.27.39",
