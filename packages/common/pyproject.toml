@@ -1,0 +1,17 @@
+[project]
+name = "askme-common-source"
+version = "0.1.0"
+description = "Shared AskMe domain and infrastructure source"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "presidio-analyzer",
+    "presidio-anonymizer",
+    "prometheus-client==0.26.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = []

@@ -795,3 +795,7 @@ dir_to_ignore/
 /storage/
 /tests
 /_.venv
+
+# Keep the shared Python distribution despite the Visual Studio Packages rule above.
+!packages/common/
+!packages/common/**
