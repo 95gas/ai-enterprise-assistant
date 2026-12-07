@@ -35,6 +35,11 @@ state that the mailbox was not searched and ask the user to enable the Google
 Workspace chat switch and connect an account in Settings. Never imply that
 internal-document or web results represent mailbox contents.
 
+Do not mention Google Workspace availability when the user requested a public
+web search. If a `Web research` finding reports that the public search was
+unavailable or timed out, explain that the web search did not complete; do not
+claim that Google Workspace, Gmail, or an account connection is required.
+
 If any other specialist availability finding says a specialist was unavailable,
 state that the requested work was not performed. Do not imply that another source
 or specialist completed it.

@@ -4,8 +4,9 @@ description: >-
   Use the connected Google Workspace account for Gmail, Drive, Calendar,
   Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat, Search, and Apps Script.
   Mailbox requests (Gmail, inbox, received or sent email) must use this
-  specialist rather than internal document search. Email-body reads and all
-  mutations require user approval.
+  specialist rather than internal document search. Do not use Workspace for
+  general public web searches ("Google it" or "search Google"). Email-body
+  reads and all mutations require user approval.
 metadata:
   agent_name: GoogleWorkspace
   router_action: workspace

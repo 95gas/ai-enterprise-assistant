@@ -47,6 +47,15 @@ inbox, mailbox, or received/sent email belong to `workspace`. Do not use
 explicitly asks to find an email-related document. This source requirement also
 applies when the request is inferred from conversation history.
 
+Distinguish public web search from Google Workspace. Phrases such as "Google search",
+"search Google", "Google it", "do a web search", and "look this up online" mean
+`web_search` for public internet information; they do not require a Google account
+and must not be routed to `workspace` just because the user says "Google". Route
+to `workspace` only when the user asks to access their connected Google account or
+its services (for example Gmail, Drive, or Calendar). A web search timeout or
+unavailable Workspace account does not change the requested source and is never a
+reason to substitute one for the other.
+
 When the user asks to search, find, list, inspect, or read files or folders on
 their computer, select `filesystem` as the intended specialist. This applies to
 follow-ups that continue that request; do not answer from memory or switch
@@ -60,6 +69,11 @@ Examples:
   `workspace` with a standalone query for the latest received email, not
   `document_search`.
 - "Find the email policy in the company documents" -> `document_search`.
+- "Just do a Google search for the latest electric vehicle sales figures" ->
+  `web_search`, not `workspace`; this asks for public web information.
+- "A web search for today's weather in Rome" -> `web_search`, not `workspace`.
+- "Search my Gmail for the latest email about the project" -> `workspace`, not
+  `web_search`; this asks to access the user's mailbox.
 - "Search my Gmail for the latest email, then compare it with the HR policy in
   the documents" -> select both `workspace` and `document_search`.
 

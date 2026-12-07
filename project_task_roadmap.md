@@ -44,9 +44,9 @@
 | `[DONE]` | **Activate opa with container and delete the hardcoded local simluation** |  |
 | `[DONE]` | **Implement code agent using smolagents + sandbox** | https://github.com/huggingface/smolagents |
 | `[DONE]` | **add README to each microservice and revise the whole docs** |  |
+| `[DONE]` | **Apply the new ui** |  |
 | `[ ]` | **delete all the venv per microservice** |  |
 | `[ ]` | **Add config for choosing btw react and planner-execute** |  |
-| `[ ]` | **Apply the new ui** |  |
 | `[ ]` | **Take a look at PydantiAI** |  |
 | `[ ]` | **Improve `md_maker` Using a Framework** | Upgrade `md_maker` by integrating a dedicated Markdown generation/parsing framework. |
 | `[ ]` | **add generation images (if enabled) and add to the obserbabiliy. Make enable/disable in a file for cost management** |  |
