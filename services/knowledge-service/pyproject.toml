@@ -6,7 +6,7 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
     "askme-common-source",
     "boto3==1.42.76",
-    "fastapi==0.128.0",
+    "fastapi==0.139.1",
     "flask==3.1.0",
     "google-auth>=2.56.0,<3.0.0",
     "google-cloud-discoveryengine==0.15.0",
