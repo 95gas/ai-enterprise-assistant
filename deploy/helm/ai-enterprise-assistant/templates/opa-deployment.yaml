@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "assistant.fullname" . }}-opa
+  labels:
+    {{- include "assistant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: opa
+spec:
+  replicas: {{ .Values.opa.replicas | default 1 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: opa
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: opa
+      annotations:
+        checksum/policy: {{ .Files.Get "files/rbac.rego" | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "assistant.fullname" . }}-opa
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: opa
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: opa
+          image: {{- if .Values.opa.image.digest }} {{ printf "%s@%s" .Values.opa.image.repository .Values.opa.image.digest | quote }}{{- else }} {{ printf "%s:%s" .Values.opa.image.repository .Values.opa.image.tag | quote }}{{- end }}
+          imagePullPolicy: {{ .Values.opa.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          command: ["/opa"]
+          args:
+            - run
+            - --server
+            - --addr=0.0.0.0:{{ .Values.opa.port }}
+            - --log-level=info
+            - /policies/rbac.rego
+          ports:
+            - name: http
+              containerPort: {{ .Values.opa.port }}
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+          resources:
+            {{- toYaml .Values.opa.resources | nindent 12 }}
+          volumeMounts:
+            - name: policy
+              mountPath: /policies
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: policy
+          configMap:
+            name: {{ include "assistant.fullname" . }}-opa-policy
+        - name: tmp
+          emptyDir: {}

@@ -16,10 +16,10 @@ scrape_configs:
       - targets: ["chat-service:8000"]
 
   # Standalone FastAPI RAG service
-  - job_name: rag-service
+  - job_name: knowledge-service
     metrics_path: /metrics
     static_configs:
-      - targets: ["rag-service:8000"]
+      - targets: ["knowledge-service:8000"]
 
   # Standalone authentication service
   - job_name: auth-service

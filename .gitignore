@@ -201,7 +201,6 @@ dist/
 downloads/
 eggs/
 .eggs/
-server/*lib/
 lib64/
 parts/
 sdist/
@@ -776,31 +775,17 @@ scripts/empty_database.bat
 *.cfs
 *.si
 *.liv
-server/*.env
 .venv*/
 
-# ignore database
-/server/database/*
-!/server/database/config/
-/server/database/config/*
-
-/server/minio/*
-
-# but not these subfolders
-#!/server/database/data/
-!/server/database/config/jvm.options.d/
-
-/server/neo4j/*
-
 # Local-only configuration credentials
-/server/config/secrets.env
-/server/config/google_credentials.json
-/server/config/secret_key.txt
+/config/secrets.env
+/config/google_credentials.json
+/config/secret_key.txt
+/services/evaluation/data/eval_results/
 /docker/.env
 
 # Folder to ignore
 dir_to_ignore/
-**/server/poppler
 /resources/markdown/
 /resources/output
 /scripts/output
@@ -809,6 +794,4 @@ dir_to_ignore/
 /.askmegraph
 /storage/
 /tests
-server/test_env.ipynb
-server/test_env.py
 /_.venv

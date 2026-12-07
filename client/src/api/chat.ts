@@ -2,8 +2,49 @@ import { Chat, ChatWithMessages, Invoke } from "@/lib/types/Chat"
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message"
 import RequestError from "@/lib/types/RequestError";
 
+export type ChatApprovalRequest = {
+  approvalId: string
+  toolName: string
+  arguments: Record<string, unknown>
+  targetPath?: string
+  preview?: unknown
+}
+
+export type ChatApprovalChoice = "deny" | "once" | "chat"
+
+type ChatResponsePayload = {
+  status?: unknown
+  approval_id?: unknown
+  tool_name?: unknown
+  arguments?: Record<string, unknown>
+  target_path?: unknown
+  preview?: unknown
+  error?: { message?: unknown }
+  detail?: unknown
+  answer?: unknown
+  sources?: Invoke["sources"]
+  attachments?: Invoke["attachments"]
+  metadata?: Invoke["metadata"]
+}
+
+export class ActiveChatTurnError extends Error {
+  constructor() {
+    super("A chat turn is already active.")
+    this.name = "ActiveChatTurnError"
+  }
+}
+
+function friendlyChatErrorFallback(): string {
+  const locale = localStorage.getItem("vite-ui-locale") ?? import.meta.env.VITE_LOCALE
+  if (locale === "it") return "Mi dispiace, non sono riuscito a completare la richiesta. Riprova tra poco."
+  if (locale === "zh") return "抱歉，我现在无法完成这项请求。请稍后再试。"
+  return "Sorry, I couldn't complete that just now. Please try again in a moment."
+}
+
 export function isPlaceholderChatName(name: string | null | undefined): boolean {
-  return name?.trim().toLowerCase() === "conversation title generation request"
+  const normalizedName = name?.trim().toLowerCase()
+  return normalizedName === "new chat"
+    || normalizedName === "conversation title generation request"
 }
 
 async function chatCompletion(
@@ -20,6 +61,8 @@ async function chatCompletion(
   signal?: AbortSignal,
   approvalId: string | null = null,
   approvalAttempts = 0,
+  useGoogleWorkspace = false,
+  onApproval?: (approval: ChatApprovalRequest) => Promise<ChatApprovalChoice>,
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
   const uploadedFilePayload = await Promise.all(uploadedFiles.map(async (file) => {
@@ -50,6 +93,7 @@ async function chatCompletion(
       workspace_files: workspaceFiles,
       uploaded_files: uploadedFilePayload,
       approval_id: approvalId,
+      use_google_workspace: useGoogleWorkspace,
     }),
     signal,
     headers: {
@@ -57,47 +101,51 @@ async function chatCompletion(
     },
   })
 
-  let valueResponse: any
+  let valueResponse: ChatResponsePayload
   try {
-    valueResponse = await response.json()
+    valueResponse = await response.json() as ChatResponsePayload
   } catch {
+    if (response.status >= 500) {
+      return {
+        answer: friendlyChatErrorFallback(),
+        sources: [],
+        metadata: { input_tokens: 0, output_tokens: 0, llm_model: "None" },
+      }
+    }
     throw new Error(
-      `The chat server returned an invalid response (${response.status}).`,
+      "The request could not be completed. Please try again.",
     )
   }
 
   if (response.status === 202 && valueResponse.status === "approval_required") {
-    if (approvalAttempts >= 3) {
-      throw new Error("The agent requested too many code execution approvals.")
+    if (approvalAttempts >= 4) {
+      throw new Error("The agent requested too many approvals in one turn.")
     }
     if (typeof valueResponse.approval_id !== "string") {
       throw new Error("The approval response did not include an approval ID.")
     }
 
-    const args = valueResponse.arguments ?? {}
-    const language = String(args.language ?? "code")
-    const preview = typeof args.code === "string"
-      ? args.code
-      : Object.entries(args.files ?? {})
-        .map(([name, content]) => `${name}\n${String(content)}`)
-        .join("\n\n")
-    const truncated = preview.length > 1200 ? `${preview.slice(0, 1200)}\n\n[preview truncated]` : preview
-    const confirmed = window.confirm(
-      `The assistant wants to run ${language} ${args.run_tests ? "tests" : "code"} in an isolated temporary workspace. ` +
-      "Networking is disabled; only supplied workspace files are available.\n\n" +
-      (truncated || "(No source preview available)"),
-    )
-    const resolution = await resolveApproval(
-      chatId,
-      valueResponse.approval_id,
-      confirmed,
-    )
-    if (!resolution.resolved) {
-      throw new Error("The code execution approval could not be resolved.")
+    if (typeof onApproval !== "function") {
+      throw new Error("An approval is required, but no approval UI is available.")
     }
-    if (!confirmed) {
+    const choice = await onApproval({
+      approvalId: valueResponse.approval_id,
+      toolName: typeof valueResponse.tool_name === "string" ? valueResponse.tool_name : "Workspace action",
+      arguments: valueResponse.arguments ?? {},
+      targetPath: typeof valueResponse.target_path === "string" ? valueResponse.target_path : undefined,
+      preview: valueResponse.preview,
+    })
+    try {
+      const resolution = await resolveApproval(valueResponse.approval_id, choice)
+      if (!resolution.resolved) throw new Error("The approval request could not be resolved.")
+    } catch (error) {
+      throw new Error(`The approval could not be resolved: ${(error as Error).message}`)
+    }
+    if (choice === "deny") {
       return {
-        answer: "Code execution was not approved, so the code was not run.",
+        answer: valueResponse.tool_name === "run_code_agent"
+          ? "The Python task was declined, so it was not run."
+          : "The requested action was declined and was not carried out.",
         sources: [],
         metadata: { input_tokens: 0, output_tokens: 0, llm_model: "None" },
       }
@@ -117,14 +165,22 @@ async function chatCompletion(
       signal,
       valueResponse.approval_id,
       approvalAttempts + 1,
+      useGoogleWorkspace,
+      onApproval,
     )
   }
   
   if (!response.ok) {
-    const errorMessage =
+    if (response.status === 409 && valueResponse?.detail === "A chat turn is already active.") {
+      throw new ActiveChatTurnError()
+    }
+    const errorMessage = response.status >= 500
+      ? friendlyChatErrorFallback()
+      : (
       valueResponse?.error?.message ||
       valueResponse?.detail ||
-      `The request failed (${response.status}).`
+      "The request could not be completed. Please try again."
+      )
     return {
       answer: typeof errorMessage === "string" ? errorMessage : String(errorMessage),
       sources: [],
@@ -136,7 +192,7 @@ async function chatCompletion(
     }
   }
 
-  return valueResponse
+  return valueResponse as Invoke
 }
 
 async function newChat(chat_name: string | null) {
@@ -197,24 +253,37 @@ async function getChats() {
 
 async function getChatWithMessages(chatId: string) {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 2000)
+  const timeoutId = setTimeout(
+    () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
+    15_000,
+  )
 
-  const response = await fetch('/api/general/v0/chats/' + chatId, {
-    method: 'GET',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': "application/json; charset=UTF-8",
-    },
-  })
-  clearTimeout(timeoutId)
+  try {
+    const response = await fetch('/api/general/v0/chats/' + encodeURIComponent(chatId), {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': "application/json; charset=UTF-8",
+      },
+      signal: controller.signal,
+    })
 
-  if (!response.ok) {
-    throw new RequestError(response.status, response.statusText)
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Response("Chat not found.", { status: 404 })
+      }
+      throw new RequestError(response.status, response.statusText)
+    }
+
+    return await response.json() as ChatWithMessages
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("Loading this conversation timed out after 15 seconds. Please try again.")
+    }
+    throw error
+  } finally {
+    clearTimeout(timeoutId)
   }
-
-  const value_response = await response.json()
-
-  return value_response as ChatWithMessages
 }
 
 async function getChatFile(chatId: string, filename: string, signal?: AbortSignal) {
@@ -250,9 +319,17 @@ async function saveChatWithMessages(chatId: string, conversation: Message[], cha
 
 async function chatMutation(url: string, init: RequestInit) {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 10_000)
+  const timeoutId = setTimeout(
+    () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
+    30_000,
+  )
   try {
     return await fetch(url, { ...init, signal: controller.signal })
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("The request timed out after 30 seconds. Please try again.")
+    }
+    throw error
   } finally {
     clearTimeout(timeoutId)
   }
@@ -304,35 +381,25 @@ async function saveMessageFeedback(
 /**
  * Phase 48.A — resolve an in-flight HITL approval from the chat UI.
  *
- * The chip-row's `awaiting_approval` chip renders Approve / Deny
- * inline action buttons that call this helper with `confirmed: true`
- * (Approve) or `false` (Deny). The backend's `ApprovalManager` signals
- * the paused engine, which then either runs the underlying tool or
- * raises `HITLDenied`. The chip then collapses to a `complete` /
- * `error` frame emitted by the backend's `emit_hitl_resolved`.
+ * The inline approval card calls this helper with `confirmed: true` or
+ * `false`. The decision applies to one chat-scoped, argument-bound request.
  *
- * Backend route: `POST /api/general/v0/chats/{chatId}/approvals/{taskId}`.
- * Body: `{confirmed: boolean, justification: string | null}`.
- * Returns: 200 `{resolved: true}` on success; 409 if already resolved;
- * 404 if the task isn't pending for this chat.
+ * Resolve the pending approval in chat-service before resuming the turn.
  */
 async function resolveApproval(
-  chatId: string,
   taskId: string,
-  confirmed: boolean,
-  justification?: string | null,
+  choice: boolean | ChatApprovalChoice,
 ): Promise<{ resolved: boolean; status: number }> {
-  const response = await fetch(
-    `/api/general/v0/chats/${chatId}/approvals/${taskId}`,
-    {
-      method: 'POST',
-      credentials: 'same-origin',
-      body: JSON.stringify({ confirmed, justification: justification ?? null }),
-      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-    },
-  )
-  const ok = response.ok
-  return { resolved: ok, status: response.status }
+  const normalizedChoice = typeof choice === "boolean"
+    ? (choice ? "once" : "deny")
+    : choice
+  const decision = normalizedChoice === "deny" ? "reject" : "approve"
+  const scope = normalizedChoice === "chat" ? "?allow_all_in_chat=true" : ""
+  const response = await fetch(`/api/hitl/${encodeURIComponent(taskId)}/${decision}${scope}`, {
+    method: "POST",
+    credentials: "same-origin",
+  })
+  return { resolved: response.ok, status: response.status }
 }
 
 async function cancelChatAnswer(chatId: string): Promise<void> {
@@ -343,9 +410,48 @@ async function cancelChatAnswer(chatId: string): Promise<void> {
       credentials: 'same-origin',
     },
   )
+  // The invoke request is aborted at the same time as this request is sent.
+  // The server may clean up the active-turn lock first, in which case cancel
+  // correctly responds 409 because there is nothing left to cancel. Treat that
+  // race as an already-stopped turn rather than showing a misleading failure.
+  if (!response.ok && response.status !== 409) {
+    throw new RequestError(response.status, response.statusText)
+  }
+}
+
+async function cancelActiveChatTurn(chatId: string): Promise<boolean> {
+  const cancelResponse = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/cancel`,
+    { method: "POST", credentials: "same-origin" },
+  )
+  // It may have completed between the conflict response and this action.
+  if (!cancelResponse.ok && cancelResponse.status !== 409) {
+    throw new RequestError(cancelResponse.status, cancelResponse.statusText)
+  }
+
+  const statusUrl = `/api/general/v0/chats/${encodeURIComponent(chatId)}/active`
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const statusResponse = await fetch(statusUrl, { credentials: "same-origin" })
+    if (!statusResponse.ok) {
+      throw new RequestError(statusResponse.status, statusResponse.statusText)
+    }
+    const status = await statusResponse.json() as { active?: unknown }
+    if (status.active !== true) return true
+    await new Promise((resolve) => window.setTimeout(resolve, 500))
+  }
+  return false
+}
+
+async function getChatTurnStatus(chatId: string): Promise<boolean> {
+  const response = await fetch(
+    `/api/general/v0/chats/${encodeURIComponent(chatId)}/active`,
+    { credentials: "same-origin" },
+  )
   if (!response.ok) {
     throw new RequestError(response.status, response.statusText)
   }
+  const status = await response.json() as { active?: unknown }
+  return status.active === true
 }
 
 export default chatCompletion
@@ -361,4 +467,6 @@ export {
   saveMessageFeedback,
   resolveApproval,
   cancelChatAnswer,
+  cancelActiveChatTurn,
+  getChatTurnStatus,
 }

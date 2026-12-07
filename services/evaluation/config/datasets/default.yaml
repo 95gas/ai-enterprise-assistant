@@ -1,0 +1,37 @@
+# AskMe — Default RAG evaluation dataset
+# Each entry: question, ground_truth, (optional) expected_contexts
+samples:
+  - question: "What is AskMe and what are its main features?"
+    ground_truth: >
+      AskMe is an enterprise AI assistant platform that provides multi-agent
+      conversational search, hybrid RAG (vector + graph), document ingestion,
+      and role-based access control. Its main features include real-time chat,
+      structured knowledge retrieval, provenance tracing, and HITL approval gates.
+
+  - question: "How does the hybrid RAG pipeline work?"
+    ground_truth: >
+      The hybrid RAG pipeline combines vector similarity search (via Neo4j vector
+      index and sentence-transformer embeddings) with full-text keyword search
+      (Lucene). Retrieved chunks are reranked and merged before being passed to
+      the LLM for answer generation.
+
+  - question: "What is a KnowledgeSourceID and how is it used?"
+    ground_truth: >
+      A KnowledgeSourceID is a UUIDv7 assigned to every ingested document, image,
+      web page, or external knowledge chunk at upload time. It is propagated through
+      every stage of the ingestion pipeline (extraction, chunking, embedding, indexing)
+      and is attached to retrieved sources in chat responses to provide full provenance
+      tracing.
+
+  - question: "What RBAC mechanism does AskMe use?"
+    ground_truth: >
+      AskMe uses OPA (Open Policy Agent) for role-based access control. Docker Compose
+      serves the Rego policy from an OPA container, and requests fail closed when OPA
+      is unavailable; there is no local policy fallback.
+
+  - question: "How are write operations protected in the agent layer?"
+    ground_truth: >
+      Code execution requires explicit approval before it runs. The approval is
+      bound to the exact code and workspace contents, so changing the requested
+      code requires a new approval. Markdown reports are saved in the current
+      chat and can be previewed by that chat's owner.

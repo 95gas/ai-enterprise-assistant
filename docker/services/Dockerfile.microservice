@@ -1,0 +1,65 @@
+# syntax=docker/dockerfile:1.7
+
+ARG MICROSERVICE_BASE=base
+
+FROM python:3.11-slim AS base
+
+RUN python -m pip install --no-cache-dir uv==0.13.10
+
+FROM base AS document-tools
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        poppler-utils \
+        tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM ${MICROSERVICE_BASE} AS service
+
+ARG SERVICE_PROJECT
+ARG SERVICE_CONFIG_NAME
+ARG SERVICE_SOURCE
+ARG SERVICE_TARGET
+ARG SERVICE_APP_SOURCE
+ARG SERVICE_APP_TARGET
+ARG DOWNLOAD_DOCUMENT_RESOURCES=false
+
+WORKDIR /demo/server
+RUN mkdir -p ${SERVICE_PROJECT} packages/common
+COPY ${SERVICE_PROJECT}/pyproject.toml ${SERVICE_PROJECT}/uv.lock ${SERVICE_PROJECT}/
+COPY packages/common/pyproject.toml packages/common/pyproject.toml
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH="/demo/server:/demo/server/src" \
+    PATH="/demo/server/.venv/bin:$PATH" \
+    UV_PROJECT_ENVIRONMENT="/demo/server/.venv" \
+    UV_HTTP_TIMEOUT=120 \
+    UV_HTTP_RETRIES=10
+
+RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv,sharing=locked \
+    uv sync --project ${SERVICE_PROJECT} --locked --no-dev
+
+RUN if [ "$DOWNLOAD_DOCUMENT_RESOURCES" = "true" ]; then \
+        python -c "from marker.util import download_font; download_font()" && \
+        python -m spacy download en_core_web_sm && \
+        python -c "from unstructured.nlp.tokenize import download_nltk_packages; download_nltk_packages()"; \
+    fi
+
+COPY packages/common/src/ /demo/server/src/
+COPY config/ /demo/server/config/
+COPY scripts/ /demo/server/scripts/
+COPY docker/server/DB_initialization.py /demo/server/DB_initialization.py
+COPY ${SERVICE_PROJECT}/config/ /demo/server/config/services/${SERVICE_CONFIG_NAME}/
+COPY services/chat-service/src/ /demo/server/src/features/rag/chat/
+COPY services/chat-service/app.py /demo/server/src/features/rag/chat/app.py
+COPY services/chat-service/src/shared/ /demo/server/src/shared/
+COPY services/chat-service/src/tools/ /demo/server/src/tools/
+COPY services/auth-service/src/ /demo/server/src/features/authentication/
+COPY services/knowledge-service/src/ /demo/server/src/features/rag/knowledge/
+COPY services/temporal-worker/src/ /demo/server/src/features/temporal/
+COPY services/evaluation/evaluation/ /demo/server/src/features/evaluation/
+COPY ${SERVICE_SOURCE}/ /demo/server/src/${SERVICE_TARGET}/
+COPY ${SERVICE_APP_SOURCE} /demo/server/src/${SERVICE_APP_TARGET}
+
+EXPOSE 8000

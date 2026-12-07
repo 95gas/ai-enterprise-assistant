@@ -1,0 +1,63 @@
+# Development-only test personas. Mounted over users.yaml by docker-compose.yml.
+# These are authorization groups, not application accounts; run
+# `python -m scripts.create_demo_users` in auth-service to create the accounts.
+credentials:
+  token_limit_enabled: true
+  default_values:
+    tot_token_limit: 1000000
+    tot_limit_reset_period: day
+  groups:
+    sales.reader@example.com:
+      mode: substitute
+      groups:
+        - document-search-enabled
+        - demo-sales
+    sales.uploader@example.com:
+      mode: substitute
+      groups:
+        - document-search-enabled
+        - demo-sales
+        - demo-common-uploaders
+    hr.reader@example.com:
+      mode: substitute
+      groups:
+        - document-search-enabled
+        - demo-hr
+    cross-team.reader@example.com:
+      mode: substitute
+      groups:
+        - document-search-enabled
+        - demo-sales
+        - demo-hr
+    private.uploader@example.com:
+      mode: substitute
+      groups:
+        - document-search-enabled
+        - demo-private
+        - demo-private-uploaders
+    web.researcher@example.com:
+      mode: substitute
+      groups:
+        - web-search-enabled
+        - filesystem-access-enabled
+    local.admin@example.com:
+      mode: substitute
+      groups:
+        - admin
+        - web-search-enabled
+        - document-search-enabled
+        - filesystem-access-enabled
+        - demo-sales
+        - demo-hr
+        - demo-private
+        - demo-common-uploaders
+        - demo-private-uploaders
+  permissions:
+    upload_common:
+      include:
+        - demo-common-uploaders
+      exclude: []
+    upload_private:
+      include:
+        - demo-private-uploaders
+      exclude: []

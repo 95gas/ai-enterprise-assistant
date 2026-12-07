@@ -1,0 +1,45 @@
+[project]
+name = "askme-auth-service"
+version = "0.1.0"
+description = "AskMe authentication service"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "askme-common-source",
+    "email-validator==2.3.0",
+    "fastapi==0.128.0",
+    "httpx==0.28.1",
+    "platformdirs==4.5.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic==2.12.4",
+    "pydantic-settings==2.12.0",
+    "pyjwt==2.10.1",
+    "python-dateutil==2.8.2",
+    "python-dotenv==1.1.0",
+    "pyyaml==6.0.3",
+    "redis==7.1.0",
+    "rich==13.9.4",
+    "sqlalchemy==2.0.44",
+    "uvicorn==0.34.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+askme-common-source = { path = "../../packages/common" }
+
+[dependency-groups]
+dev = [
+    "pytest==8.3.5",
+    "pytest-asyncio==1.3.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.14.0",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.format]
+quote-style = "double"
+

@@ -1,21 +1,27 @@
 # =============================================================================
-# Docker Compose — Microservices Architecture
+# Docker Compose — Development Microservices Stack
 # =============================================================================
-# Single env source: ../server/config/secrets.env
+# Shared environment source: ../config/secrets.env
 #
 # Run from `docker/` with:
-#   docker compose --env-file ../server/config/secrets.env up
+#   docker compose --env-file ../config/secrets.env up
+# This stack runs the Vite development server and development infrastructure.
+# Do not use it as the production deployment; use the production image build
+# file and Helm chart documented in docs/production_deployment.md instead.
 #
 # (In PyCharm/IntelliJ: Edit Run Configuration -> Environment variables /
-#  Env file -> select `server/config/secrets.env` to run with one click.)
+#  Env file -> select `config/secrets.env` to run with one click.)
 # =============================================================================
 
 x-common-env-file: &common-env-file
     env_file:
-        - path: ../server/config/secrets.env
+        - path: ../config/secrets.env
           required: false
 
 x-backend-common-env: &backend-common-env
+    APP_ENV: development
+    THEME: ${THEME:-askme}
+    DEVICE: ${DEVICE:-cpu}
     POSTGRES_HOST: postgres
     POSTGRES_PORT: 5432
     POSTGRES_DB: ${POSTGRES_DB:-demo}
@@ -43,6 +49,7 @@ x-backend-common-env: &backend-common-env
     TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
     TEMPORAL_MICROSERVICES_TASK_QUEUE: ${TEMPORAL_MICROSERVICES_TASK_QUEUE:-demo-microservices}
     SEARXNG_URL: http://searxng:8080
+    OPA_URL: http://opa:8181/v1/data/askme/rbac/allow
 
 services:
 
@@ -152,102 +159,178 @@ services:
             - temporaldata:/var/lib/temporal
         restart: unless-stopped
 
-    code-runner:
-        build:
-            context: ./code-sandbox
-        container_name: code-runner
-        environment:
-            CODE_SANDBOX_WORKDIR: ${CODE_SANDBOX_WORKDIR:-/tmp/code-sandbox}
-        volumes:
-            - code_sandbox_jobs:/sandbox_jobs
-        network_mode: none
-        read_only: true
-        tmpfs:
-            - /tmp:rw,noexec,nosuid,size=256m,mode=1777
-        security_opt:
-            - no-new-privileges:true
-        cap_drop:
-            - ALL
-        cap_add:
-            - CHOWN
-            - SETUID
-            - SETGID
-        pids_limit: 64
-        mem_limit: 768m
-        cpus: 1.0
-        restart: unless-stopped
-
     # =========================================================================
     # MICROSERVICES
     # =========================================================================
+    opa:
+        image: openpolicyagent/opa:1.4.2
+        container_name: opa
+        command:
+            - run
+            - --server
+            - --addr=0.0.0.0:8181
+            - --log-level=info
+            - --watch
+            - /policies
+        volumes:
+            - ../config/opa:/policies:ro
+        ports:
+            - "127.0.0.1:${OPA_PORT:-8181}:8181"
+        restart: unless-stopped
+
+    db-migrate:
+        <<: *common-env-file
+        image: askme-db-migrate:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/db-migrate/Dockerfile
+        command: ["python", "DB_initialization.py"]
+        environment:
+            <<: *backend-common-env
+            ASKME_SERVICE: db-migrate
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: "no"
+
     chat-service:
         <<: *common-env-file
         container_name: chat-service
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-chat-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/chat-service
+                SERVICE_CONFIG_NAME: chat-service
+                SERVICE_SOURCE: services/chat-service/src
+                SERVICE_TARGET: features/rag/chat
+                SERVICE_APP_SOURCE: services/chat-service/app.py
+                SERVICE_APP_TARGET: features/rag/chat/app.py
         command: ["python", "-m", "src.features.rag.chat.app"]
         environment:
             <<: *backend-common-env
             AUTH_SERVICE_URL: http://auth-service:8000
+            AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+            ASKME_SERVICE: chat-service
             CHAT_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: chat-service
-            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
             NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-true}
+            FILESYSTEM_AGENT_TOKENS: ${FILESYSTEM_AGENT_TOKENS:-}
             OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
             OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
-        volumes:
-            - code_sandbox_jobs:/sandbox_jobs
+            SMOLAGENTS_CODE_AGENT_ENABLED: ${SMOLAGENTS_CODE_AGENT_ENABLED:-true}
+            SMOLAGENTS_CODE_AGENT_WEB_SEARCH_ENABLED: "false"
+            SMOLAGENTS_DOCKER_WARM_POOL_ENABLED: ${SMOLAGENTS_DOCKER_WARM_POOL_ENABLED:-true}
+            DOCKER_HOST: tcp://smolagents-docker:2376
+            DOCKER_TLS_VERIFY: "1"
+            DOCKER_CERT_PATH: /run/secrets/smolagents-docker-client
+            SMOLAGENTS_DOCKER_BIND_HOST: ${SMOLAGENTS_DOCKER_BIND_HOST:-172.30.253.10}
+            SMOLAGENTS_DOCKER_PORT: ${SMOLAGENTS_DOCKER_PORT:-8888}
+            SMOLAGENTS_DOCKER_NETWORK: ${SMOLAGENTS_DOCKER_NETWORK:-ai-enterprise-smolagents-search}
+            SMOLAGENTS_DOCKER_IMAGE: ${SMOLAGENTS_DOCKER_IMAGE:-ai-enterprise-smolagents-sandbox:1.26.0-v2}
         ports:
             - "${CHAT_SERVICE_PORT:-8001}:8000"
+        volumes:
+            - type: volume
+              source: smolagents_docker_certs
+              target: /run/secrets/smolagents-docker-client
+              read_only: true
+              volume:
+                  subpath: client
         extra_hosts:
             - "host.docker.internal:host-gateway"
+        networks:
+            - default
+            - smolagents-control
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            opa:
+                condition: service_started
             postgres:
                 condition: service_healthy
             auth-service:
                 condition: service_started
             searxng:
                 condition: service_started
-            code-runner:
-                condition: service_started
             redis:
                 condition: service_healthy
+            smolagents-sandbox-init:
+                condition: service_completed_successfully
         restart: unless-stopped
 
     auth-service:
         <<: *common-env-file
         container_name: auth-service
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-auth-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/auth-service
+                SERVICE_CONFIG_NAME: auth-service
+                SERVICE_SOURCE: services/auth-service/src
+                SERVICE_TARGET: features/authentication
+                SERVICE_APP_SOURCE: services/auth-service/app.py
+                SERVICE_APP_TARGET: features/authentication/app.py
         command: ["python", "-m", "src.features.authentication.app"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: auth-service
             AUTH_SERVICE_PORT: 8000
             OTEL_SERVICE_NAME: auth-service
+        volumes:
+            - ../config/users.development.yaml:/demo/server/config/users.yaml:ro
         ports:
             - "${AUTH_SERVICE_PORT:-8003}:8000"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            opa:
+                condition: service_started
             postgres:
+                condition: service_healthy
+            redis:
                 condition: service_healthy
         restart: unless-stopped
 
-    rag-service:
+    knowledge-service:
         <<: *common-env-file
-        container_name: rag-service
-        image: demo-backend-services:latest
-        pull_policy: never
+        container_name: knowledge-service
+        image: askme-knowledge-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/knowledge-service
+                SERVICE_CONFIG_NAME: knowledge-service
+                SERVICE_SOURCE: services/knowledge-service/src
+                SERVICE_TARGET: features/rag/knowledge
+                SERVICE_APP_SOURCE: services/knowledge-service/src/api/app.py
+                SERVICE_APP_TARGET: features/rag/knowledge/api/app.py
         command: ["python", "-m", "src.features.rag.knowledge.api.app"]
         environment:
             <<: *backend-common-env
-            RAG_SERVICE_PORT: 8000
-            OTEL_SERVICE_NAME: rag-service
+            AUTH_SERVICE_URL: http://auth-service:8000
+            ASKME_SERVICE: knowledge-service
+            KNOWLEDGE_SERVICE_PORT: 8000
+            OTEL_SERVICE_NAME: knowledge-service
         ports:
-            - "${RAG_SERVICE_PORT:-8002}:8000"
+            - "${KNOWLEDGE_SERVICE_PORT:-8002}:8000"
         volumes:
             - documentstaging:/tmp/demo-document-staging
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            opa:
+                condition: service_started
             postgres:
                 condition: service_healthy
             auth-service:
@@ -267,11 +350,25 @@ services:
     md-maker:
         <<: *common-env-file
         container_name: md-maker
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-md-maker:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/md-maker
+                SERVICE_CONFIG_NAME: md-maker
+                SERVICE_SOURCE: services/md-maker/src
+                SERVICE_TARGET: features/md_maker
+                SERVICE_APP_SOURCE: services/md-maker/app.py
+                SERVICE_APP_TARGET: features/md_maker/app.py
+                MICROSERVICE_BASE: document-tools
+                DOWNLOAD_DOCUMENT_RESOURCES: "true"
         command: ["python", "-m", "uvicorn", "src.features.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: md-maker
+            TEMPORAL_ACTIVITY_JWT_SECRET: ${TEMPORAL_ACTIVITY_JWT_SECRET:-}
             OTEL_SERVICE_NAME: md-maker
         ports:
             - "${MD_MAKER_PORT:-8005}:8000"
@@ -280,6 +377,10 @@ services:
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            temporal:
+                condition: service_started
             postgres:
                 condition: service_healthy
             redis:
@@ -289,11 +390,23 @@ services:
     md-ingestor:
         <<: *common-env-file
         container_name: md-ingestor
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-md-ingestor:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/md-ingestor
+                SERVICE_CONFIG_NAME: md-ingestor
+                SERVICE_SOURCE: services/md-ingestor/src
+                SERVICE_TARGET: features/md_ingestor
+                SERVICE_APP_SOURCE: services/md-ingestor/app.py
+                SERVICE_APP_TARGET: features/md_ingestor/app.py
         command: ["python", "-m", "uvicorn", "src.features.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: md-ingestor
+            TEMPORAL_ACTIVITY_JWT_SECRET: ${TEMPORAL_ACTIVITY_JWT_SECRET:-}
             OTEL_SERVICE_NAME: md-ingestor
         ports:
             - "${MD_INGESTOR_PORT:-8006}:8000"
@@ -302,6 +415,10 @@ services:
         extra_hosts:
             - "host.docker.internal:host-gateway"
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            temporal:
+                condition: service_started
             postgres:
                 condition: service_healthy
             redis:
@@ -315,16 +432,30 @@ services:
     temporal-worker:
         <<: *common-env-file
         container_name: temporal-worker
-        image: demo-backend-services:latest
-        pull_policy: never
+        image: askme-temporal-worker:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/temporal-worker
+                SERVICE_CONFIG_NAME: temporal-worker
+                SERVICE_SOURCE: services/temporal-worker/src
+                SERVICE_TARGET: features/temporal
+                SERVICE_APP_SOURCE: services/temporal-worker/src/worker.py
+                SERVICE_APP_TARGET: features/temporal/worker.py
         command: ["python", "-m", "src.features.temporal.worker"]
         environment:
             <<: *backend-common-env
+            ASKME_SERVICE: temporal-worker
             TEMPORAL_ENABLED: "true"
+            TEMPORAL_ACTIVITY_JWT_SECRET: ${TEMPORAL_ACTIVITY_JWT_SECRET:-}
             MD_MAKER_URL: http://md-maker:8000
             MD_INGESTOR_URL: http://md-ingestor:8000
             OTEL_SERVICE_NAME: temporal-worker
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
             temporal:
                 condition: service_started
             md-maker:
@@ -333,66 +464,125 @@ services:
                 condition: service_started
         restart: unless-stopped
 
-    # =========================================================================
-    # LEGACY MONOLITH (kept for backward compatibility & extraction endpoints)
-    # =========================================================================
-    server:
+    realtime-service:
         <<: *common-env-file
-        container_name: server
-        image: demo-backend-services:latest
-        pull_policy: never
-        command: >
-            bash -c '
-            export ENV_FLAG="docker";
-            export CONTAINER_SERVER_NAME="server";
-            python DB_initialization.py &&
-            python app.py;
-            '
+        container_name: realtime-service
+        image: askme-realtime-service:latest
+        pull_policy: build
+        build:
+            context: ../
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/realtime-service
+                SERVICE_CONFIG_NAME: realtime-service
+                SERVICE_SOURCE: services/realtime-service/src
+                SERVICE_TARGET: features/realtime
+                SERVICE_APP_SOURCE: services/realtime-service/app.py
+                SERVICE_APP_TARGET: features/realtime/app.py
+        command: ["python", "-m", "uvicorn", "src.features.realtime.app:app", "--host", "0.0.0.0", "--port", "8000"]
         environment:
             <<: *backend-common-env
-            OTEL_SERVICE_NAME: demo-server
-            TEMPORAL_ENABLED: "true"
-            CODE_SANDBOX_JOBS_DIR: /sandbox_jobs
-            NEMO_GUARDRAILS_ENABLED: ${NEMO_GUARDRAILS_ENABLED:-false}
+            ASKME_SERVICE: realtime-service
+            AUTH_SERVICE_URL: http://auth-service:8000
+            AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+            SOCKETIO_ALLOWED_ORIGINS: ${SOCKETIO_ALLOWED_ORIGINS:-http://localhost:5173,http://askme.local:5173}
+            OTEL_SERVICE_NAME: realtime-service
         ports:
-            - "${SERVER_PORT:-8080}:8080"
-        volumes:
-            - documentstaging:/tmp/demo-document-staging
-            - code_sandbox_jobs:/sandbox_jobs
-        extra_hosts:
-            - "host.docker.internal:host-gateway"
+            - "${REALTIME_SERVICE_PORT:-8007}:8000"
         depends_on:
-            postgres:
-                condition: service_healthy
+            auth-service:
+                condition: service_started
             redis:
                 condition: service_healthy
-            temporal:
-                condition: service_started
-            temporal-worker:
-                condition: service_started
-            code-runner:
-                condition: service_started
-            neo4j:
-                condition: service_healthy
-            seaweedfs:
-                condition: service_started
         restart: unless-stopped
+
+    # Local development only: isolate the Docker API and generated-code network
+    # from the host daemon. This dedicated daemon runs in Docker Desktop's VM.
+    smolagents-docker:
+        image: docker:27.5.1-dind
+        hostname: smolagents-docker
+        privileged: true
+        environment:
+            DOCKER_TLS_CERTDIR: /certs
+            DOCKER_TLS_SAN: DNS:smolagents-docker
+        dns:
+            - ${SMOLAGENTS_DOCKER_DNS:-1.1.1.1}
+        volumes:
+            - smolagents_docker_certs:/certs
+            - smolagents_docker_engine_data:/var/lib/docker
+        networks:
+            smolagents-control:
+                ipv4_address: ${SMOLAGENTS_DOCKER_BIND_HOST:-172.30.253.10}
+            smolagents-egress: {}
+        mem_limit: 4g
+        cpus: 2.0
+        pids_limit: 512
+        healthcheck:
+            test: ["CMD-SHELL", "docker info >/dev/null 2>&1"]
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        restart: unless-stopped
+
+    smolagents-sandbox-init:
+        image: docker:27.5.1-cli
+        entrypoint: ["/bin/sh", "-ec"]
+        command:
+            - >-
+              docker network inspect "${SMOLAGENTS_DOCKER_NETWORK:-ai-enterprise-smolagents-search}"
+              >/dev/null 2>&1 || docker network create --driver bridge
+              --opt com.docker.network.bridge.enable_ip_masquerade=false
+              "${SMOLAGENTS_DOCKER_NETWORK:-ai-enterprise-smolagents-search}";
+              docker pull python:3.11-slim;
+              docker image inspect "${SMOLAGENTS_DOCKER_IMAGE:-ai-enterprise-smolagents-sandbox:1.26.0-v2}"
+              >/dev/null 2>&1 || { mkdir -p /tmp/empty-context && docker build --network=host
+              -f /sandbox.Dockerfile
+              -t "${SMOLAGENTS_DOCKER_IMAGE:-ai-enterprise-smolagents-sandbox:1.26.0-v2}"
+              /tmp/empty-context; }
+        environment:
+            DOCKER_HOST: tcp://smolagents-docker:2376
+            DOCKER_TLS_VERIFY: "1"
+            DOCKER_CERT_PATH: /run/secrets/smolagents-docker-client
+            DOCKER_BUILDKIT: "0"
+        volumes:
+            - type: volume
+              source: smolagents_docker_certs
+              target: /run/secrets/smolagents-docker-client
+              read_only: true
+              volume:
+                  subpath: client
+            - ../services/chat-service/src/agents/sandbox.Dockerfile:/sandbox.Dockerfile:ro
+        networks:
+            - smolagents-control
+        depends_on:
+            smolagents-docker:
+                condition: service_healthy
+        restart: "no"
 
     # =========================================================================
     # LLM EVALUATION SERVICE
     # =========================================================================
     evaluation:
         <<: *common-env-file
-        image: demo-backend-services:latest
-        # Build the shared backend image once; the other backend services reuse it.
+        image: askme-evaluation:latest
+        pull_policy: build
         build:
             context: ../
-            dockerfile: docker/services/Dockerfile
+            dockerfile: docker/services/Dockerfile.microservice
+            args:
+                SERVICE_PROJECT: services/evaluation
+                SERVICE_CONFIG_NAME: evaluation
+                SERVICE_SOURCE: services/evaluation/evaluation
+                SERVICE_TARGET: features/evaluation
+                SERVICE_APP_SOURCE: services/evaluation/app.py
+                SERVICE_APP_TARGET: features/evaluation/app.py
         container_name: evaluation
         command: >
             uvicorn src.features.evaluation.app:app
             --host 0.0.0.0 --port 8012 --log-level info --loop asyncio
         environment:
+            <<: *backend-common-env
+            ASKME_SERVICE: evaluation
             # NeMo Evaluator endpoint (set to running NeMo instance or leave default)
             NEMO_EVALUATOR_URL: "${NEMO_EVALUATOR_URL:-http://localhost:8010}"
             NEMO_EVALUATOR_API_KEY: "${NEMO_EVALUATOR_API_KEY:-}"
@@ -404,6 +594,10 @@ services:
         volumes:
             - eval_results:/app/data/eval_results
         depends_on:
+            db-migrate:
+                condition: service_completed_successfully
+            temporal:
+                condition: service_started
             postgres:
                 condition: service_healthy
         restart: unless-stopped
@@ -419,17 +613,20 @@ services:
         environment:
             VITE_NAME: ${VITE_NAME:-AskMe}
             VITE_LOCALE: ${VITE_LOCALE:-en}
+            CHAT_SERVICE_NAME: chat-service
+            KNOWLEDGE_SERVICE_NAME: knowledge-service
+            REALTIME_SERVICE_NAME: realtime-service
         command: >
             sh -c '
             export ENV_FLAG="docker";
-            export CONTAINER_SERVER_NAME="server";
-            export CONTAINER_SERVER_PORT="8080";
             yarn dev --host 0.0.0.0
             '
         ports:
             - "${CLIENT_PORT:-5173}:5173"
         depends_on:
-            - server
+            - chat-service
+            - knowledge-service
+            - realtime-service
         restart: unless-stopped
 
     # =========================================================================
@@ -456,9 +653,9 @@ services:
             - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
             - prometheusdata:/prometheus
         depends_on:
-            - server
             - chat-service
-            - rag-service
+            - knowledge-service
+            - realtime-service
             - auth-service
             - md-maker
             - md-ingestor
@@ -531,9 +728,26 @@ volumes:
         driver: local
     eval_results:
         driver: local
-    code_sandbox_jobs:
-        driver: local
     searxng_cache:
         driver: local
     grafanadata:
         driver: local
+    smolagents_docker_certs:
+        driver: local
+    smolagents_docker_data:
+        driver: local
+    smolagents_docker_engine_data:
+        driver: local
+
+networks:
+    default: {}
+    smolagents-control:
+        name: ai-enterprise-smolagents-control
+        driver: bridge
+        internal: true
+        ipam:
+            config:
+                - subnet: ${SMOLAGENTS_CONTROL_SUBNET:-172.30.253.0/24}
+    smolagents-egress:
+        name: ai-enterprise-smolagents-egress
+        driver: bridge

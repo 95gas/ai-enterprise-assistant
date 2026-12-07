@@ -141,9 +141,21 @@ function UploadDocumentsDialog({
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [stoppingSourceIds, setStoppingSourceIds] = useState<Set<string>>(new Set())
   const cancelledFilenames = useRef(new Set<string>())
+  const wasDialogOpen = useRef(false)
   // Latest stage event per file, streamed while the upload request waits
   // for extraction, enrichment, chunking, embedding, and indexing.
   const [progressByFile, setProgressByFile] = useState<Record<string, ProgressEvent>>({})
+
+  useEffect(() => {
+    if (dialogOpen && !wasDialogOpen.current && !loading) {
+      setError(undefined)
+      setUploadSuccess(false)
+      setProgressByFile({})
+      setStoppingSourceIds(new Set())
+      cancelledFilenames.current.clear()
+    }
+    wasDialogOpen.current = dialogOpen
+  }, [dialogOpen, loading])
 
   useEffect(() => {
     const onProgress = (data: ProgressEvent) => {
@@ -346,7 +358,6 @@ function UploadDocumentsDialog({
   return (
     <Dialog
       open={dialogOpen}
-      modal={!loading}
       onOpenChange={(open) => {
         if (!open) {
           closeDialog()
@@ -356,7 +367,6 @@ function UploadDocumentsDialog({
       }}
     >
       <DialogContent
-        overlayClassName={loading ? "pointer-events-none" : undefined}
         className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
       >
         <DialogHeader className="shrink-0 border-b px-6 py-5 text-left">
@@ -387,7 +397,7 @@ function UploadDocumentsDialog({
                 <Trans>{queuedCount} of {values.documents.length} documents queued</Trans>
               </p>
               <p className="text-xs text-muted-foreground">
-                <Trans>You can switch to Chat or Documents while processing continues.</Trans>
+                <Trans>You can close this window and continue browsing while processing continues.</Trans>
               </p>
             </div>
           )}

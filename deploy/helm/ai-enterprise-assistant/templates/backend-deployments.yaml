@@ -27,13 +27,25 @@ spec:
         app.kubernetes.io/component: {{ $name }}
     spec:
       terminationGracePeriodSeconds: 60
+      serviceAccountName: {{ include "assistant.fullname" $root }}-{{ $name }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $root.Release.Name }}
+              app.kubernetes.io/component: {{ $name }}
       {{- with $root.Values.backend.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         - name: {{ $name }}
-          image: "{{ $root.Values.backend.image.repository }}:{{ $root.Values.backend.image.tag }}"
+          image: {{- if $root.Values.backend.image.digest }} {{ printf "%s@%s" $root.Values.backend.image.repository $root.Values.backend.image.digest | quote }}{{- else }} {{ printf "%s:%s" $root.Values.backend.image.repository $root.Values.backend.image.tag | quote }}{{- end }}
           imagePullPolicy: {{ $root.Values.backend.image.pullPolicy }}
           command:
             {{- toYaml $service.command | nindent 12 }}
@@ -48,12 +60,22 @@ spec:
               protocol: TCP
           {{- end }}
           env:
-            {{- if and (eq $name "gateway") $root.Values.backend.existingSecret }}
-            - name: FLASK_SECRET_KEY
+            - name: ASKME_SERVICE
+              value: {{ $service.configName | default $name | quote }}
+            - name: HOME
+              value: /tmp
+            - name: TMPDIR
+              value: {{ ternary $root.Values.sharedStorage.mountPath "/tmp" (ne $root.Values.sharedStorage.existingClaim "") | quote }}
+            {{- if eq $name "chat-service" }}
+            - name: SMOLAGENTS_CODE_AGENT_ENABLED
+              value: {{ $root.Values.codeAgent.enabled | quote }}
+            {{- if $root.Values.codeAgent.enabled }}
+            - name: DOCKER_HOST
               valueFrom:
                 secretKeyRef:
                   name: {{ $root.Values.backend.existingSecret }}
-                  key: FLASK_SECRET_KEY
+                  key: DOCKER_HOST
+            {{- end }}
             {{- end }}
             - name: OTEL_SERVICE_NAME
               value: {{ $name | quote }}
@@ -63,27 +85,46 @@ spec:
               value: {{ $root.Values.temporal.address | default "temporal:7233" | quote }}
             - name: TEMPORAL_NAMESPACE
               value: {{ $root.Values.temporal.namespace | default "default" | quote }}
+            - name: OPA_URL
+              value: "http://{{ include "assistant.fullname" $root }}-opa:{{ $root.Values.opa.port }}/v1/data/askme/rbac/allow"
             {{- if $service.portEnv }}
             - name: {{ $service.portEnv }}
               value: {{ $service.port | quote }}
             {{- end }}
             {{- range $key, $value := $root.Values.backend.env }}
+            {{- if ne $key "OPA_URL" }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
             {{- end }}
             {{- range $service.extraEnv }}
             - name: {{ .name }}
               value: {{ tpl .value $root | quote }}
             {{- end }}
-            {{- if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-            - name: CODE_SANDBOX_JOBS_DIR
-              value: /sandbox_jobs
+            {{- range $service.secretKeys }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.backend.existingSecret }}
+                  key: {{ . }}
             {{- end }}
-          {{- if $root.Values.backend.existingSecret }}
-          envFrom:
-            - secretRef:
-                name: {{ $root.Values.backend.existingSecret }}
-          {{- end }}
+            {{- range $service.optionalSecretKeys }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.backend.existingSecret }}
+                  key: {{ . }}
+                  optional: true
+            {{- end }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $root.Values.sharedStorage.existingClaim }}
+            - name: document-staging
+              mountPath: {{ $root.Values.sharedStorage.mountPath }}
+            {{- end }}
           {{- if $service.port }}
           startupProbe:
             httpGet:
@@ -106,34 +147,13 @@ spec:
           {{- end }}
           resources:
             {{- toYaml ($service.resources | default $root.Values.backend.resources) | nindent 12 }}
-          {{- if $root.Values.sharedStorage.existingClaim }}
-          volumeMounts:
-            - name: document-staging
-              mountPath: {{ $root.Values.sharedStorage.mountPath }}
-          {{- if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-            - name: code-sandbox-jobs
-              mountPath: /sandbox_jobs
-          {{- end }}
-          {{- else if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-          volumeMounts:
-            - name: code-sandbox-jobs
-              mountPath: /sandbox_jobs
-          {{- end }}
-      {{- if $root.Values.sharedStorage.existingClaim }}
       volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $root.Values.sharedStorage.existingClaim }}
         - name: document-staging
           persistentVolumeClaim:
             claimName: {{ $root.Values.sharedStorage.existingClaim }}
-        {{- if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-        - name: code-sandbox-jobs
-          persistentVolumeClaim:
-            claimName: {{ $root.Values.codeSandbox.existingClaim }}
         {{- end }}
-      {{- else if and $root.Values.codeSandbox.enabled (or (eq $name "gateway") (eq $name "chat-service")) }}
-      volumes:
-        - name: code-sandbox-jobs
-          persistentVolumeClaim:
-            claimName: {{ $root.Values.codeSandbox.existingClaim }}
-      {{- end }}
 {{- end }}
 {{- end }}

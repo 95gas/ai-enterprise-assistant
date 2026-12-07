@@ -4,14 +4,13 @@ import ErrorAlert, { BasicError } from "@/components/ui/custom/error-alert";
 import LoadingButton from "@/components/ui/custom/loading-button";
 import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
-import { useNavigate, useRevalidator } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 function NewChatCard() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<BasicError>()
 
   const navigate = useNavigate()
-  const revalidator = useRevalidator()
   
   return (
     <Card>
@@ -24,9 +23,8 @@ function NewChatCard() {
           formId="new_chat"
           setLoading={setLoading}
           setError={setError}
-          onSuccess={(_values, response) => {
-            revalidator.revalidate()
-            navigate('/chats/' + response.id)
+          onSuccess={(values) => {
+            navigate('/ask', { state: { draftChatName: values.name } })
           }}
         />
         <ErrorAlert error={error} className="mt-4" />

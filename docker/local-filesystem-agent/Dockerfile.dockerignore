@@ -1,0 +1,6 @@
+**
+!services/
+!services/local-filesystem-agent/
+!services/local-filesystem-agent/pyproject.toml
+!services/local-filesystem-agent/uv.lock
+!services/local-filesystem-agent/app.py

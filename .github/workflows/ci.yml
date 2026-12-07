@@ -1,0 +1,222 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install chat-service test dependencies
+        run: uv sync --project services/chat-service --locked --group dev
+      - name: Ruff
+        run: >-
+          uv run --project services/chat-service --locked ruff check
+          --select E4,E7,E9,F
+          config/settings.py
+          packages/common/src/security/jwt_manager.py
+          packages/common/src/shared/connectors/postgres/base.py
+          packages/common/src/shared/connectors/postgres/migrations
+          packages/common/src/shared/connectors/s3/manager.py
+          packages/common/src/shared/security/login_throttle.py
+          packages/common/src/shared/security/audit.py
+          packages/common/src/clients/opa.py
+          packages/common/src/shared/schema/documents.py
+          packages/common/src/shared/microservices/base.py
+          packages/common/tests
+          packages/common/src/shared/hitl/gate.py
+          services/chat-service/src/api/routes/hitl.py
+          services/chat-service/src/agents/code_agent_config.py
+          services/chat-service/src/agents/specialists.py
+          services/auth-service/app.py
+          services/chat-service/src/api/routes/auth.py
+          services/chat-service/src/api/routes/chats.py
+          services/realtime-service/app.py
+          services/realtime-service/tests
+          packages/common/src/shared/realtime.py
+          packages/common/src/clients/auth.py
+          services/md-maker/app.py
+          services/md-ingestor/app.py
+          services/md-ingestor/src/core/ingestor.py
+          services/evaluation/app.py
+          services/evaluation/evaluation/benchmark_runner.py
+          services/evaluation/evaluation/storage.py
+          services/evaluation/evaluation/schemas.py
+          services/knowledge-service/src/api/authorization.py
+          services/knowledge-service/src/api/routes/documents.py
+          services/knowledge-service/src/api/routes/ingestion.py
+          services/knowledge-service/src/api/app.py
+          services/temporal-worker/src/activities.py
+          services/temporal-worker/src/client.py
+          services/temporal-worker/src/worker.py
+          services/temporal-worker/src/workflows.py
+      - name: Chat-service authorization tests
+        working-directory: services/chat-service
+        env:
+          PYTHONPATH: .
+        run: uv run --locked pytest tests -p no:cacheprovider
+      - name: Realtime-service tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/services/realtime-service
+        run: uv run --project services/realtime-service --group dev --locked pytest services/realtime-service/tests -p no:cacheprovider
+      - name: Shared security tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/packages/common:${{ github.workspace }}
+        run: uv run --project services/chat-service --locked pytest packages/common/tests -p no:cacheprovider
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci --prefix client
+      - run: npm run lint --prefix client
+      - run: npm run build --prefix client
+
+  policy-and-chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Install OPA
+        run: |
+          curl -fsSL https://openpolicyagent.org/downloads/v1.4.2/opa_linux_amd64_static -o /tmp/opa
+          sudo install -m 0755 /tmp/opa /usr/local/bin/opa
+      - name: OPA tests and policy copy guard
+        run: |
+          opa test config/opa -v
+          cmp config/opa/rbac.rego deploy/helm/ai-enterprise-assistant/files/rbac.rego
+      - name: Helm lint and render
+        run: |
+          helm lint deploy/helm/ai-enterprise-assistant
+          helm template askme deploy/helm/ai-enterprise-assistant --namespace askme > /tmp/askme-rendered.yaml
+          ! grep -q 'envFrom:' /tmp/askme-rendered.yaml
+          ! grep -R -E 'BackgroundTasks|_background_handler' \
+            packages/common/src/shared/microservices/base.py \
+            services/md-maker/app.py services/md-ingestor/app.py
+          grep -q '"ask-md-maker"' services/temporal-worker/src/workflows.py
+          grep -q '"ask-md-ingestor"' services/temporal-worker/src/workflows.py
+          if helm template askme deploy/helm/ai-enterprise-assistant --set productionMode=true >/dev/null 2>&1; then
+            echo "productionMode unexpectedly accepted development defaults"
+            exit 1
+          fi
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          skip-files: config/secrets.env
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  build-and-publish-images:
+    needs: [python, frontend, policy-and-chart, security-scan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend
+      FRONTEND_IMAGE: ghcr.io/${{ github.repository }}-frontend
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build backend image archive
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/services/Dockerfile
+          tags: ${{ env.BACKEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          outputs: type=docker,dest=/tmp/backend-image.tar
+      - name: Build frontend image archive
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/client/Dockerfile.production
+          tags: ${{ env.FRONTEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          outputs: type=docker,dest=/tmp/frontend-image.tar
+      - name: Load images for scanning and SBOM generation
+        run: |
+          docker load --input /tmp/backend-image.tar
+          docker load --input /tmp/frontend-image.tar
+          docker pull openpolicyagent/opa:1.4.2
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.BACKEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.FRONTEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: openpolicyagent/opa:1.4.2
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+      - uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.BACKEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          artifact-name: backend-sbom.spdx.json
+          output-file: backend-sbom.spdx.json
+      - uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.FRONTEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          artifact-name: frontend-sbom.spdx.json
+          output-file: frontend-sbom.spdx.json
+      - uses: anchore/sbom-action@v0
+        with:
+          image: openpolicyagent/opa:1.4.2
+          artifact-name: opa-sbom.spdx.json
+          output-file: opa-sbom.spdx.json
+      - name: Publish commit-SHA images to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${BACKEND_IMAGE}:${IMAGE_TAG}"
+          docker push "${FRONTEND_IMAGE}:${IMAGE_TAG}"
+      - name: Sign published images (keyless)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: sigstore/cosign-installer@v3
+      - name: Sign backend and frontend images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          cosign sign --yes "${BACKEND_IMAGE}:${IMAGE_TAG}"
+          cosign sign --yes "${FRONTEND_IMAGE}:${IMAGE_TAG}"

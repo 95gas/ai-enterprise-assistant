@@ -1,0 +1,54 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /client
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/services
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/client
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /docker/backend-runtime
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/chat-service
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/auth-service
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/knowledge-service
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/realtime-service
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/md-maker
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/md-ingestor
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/temporal-worker
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /services/evaluation
+    schedule:
+      interval: weekly

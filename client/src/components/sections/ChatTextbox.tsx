@@ -6,6 +6,8 @@ import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
 import { ModelUsage } from "@/lib/types/ChatModelStatus";
 import ChatAttachmentCard from "./ChatAttachmentCard";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -14,7 +16,7 @@ const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, centered = false}: {
+function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, activeTurnConflict = false, stopping = false}: {
   message: string
   setMessage: (message: string) => void
   chatModel: ModelUsage | undefined,
@@ -25,8 +27,15 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   loading: boolean
   onSend: () => Promise<void>
   disabled?: boolean
-  centered?: boolean
+  useGoogleWorkspace: boolean
+  onUseGoogleWorkspaceChange: (enabled: boolean) => void
+  googleWorkspaceAvailable: boolean
+  googleWorkspaceEnabled: boolean
+  googleWorkspaceConnected: boolean
+  onConnectGoogleWorkspace: () => void
   onStop: () => void
+  activeTurnConflict?: boolean
+  stopping?: boolean
 }) {
   const [maximize, setMaximize] = useState(false)
   const filesInput = useRef<HTMLInputElement>(null)
@@ -95,7 +104,7 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   }
 
   return (
-  <div className={`absolute ${centered ? "top-1/2 -translate-y-1/2" : "bottom-0"} flex w-full flex-col items-center bg-gradient-to-t from-90% from-background px-4 pb-4`}>
+  <div className="absolute bottom-0 flex w-full flex-col items-center bg-gradient-to-t from-90% from-background px-4 pb-4">
     <div className="mb-3 flex w-full max-w-3xl flex-col gap-3 rounded-2xl border border-border/80 bg-card/95 p-3 shadow-2xl backdrop-blur-md ring-offset-background focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 sm:p-4">
       {uploadedFiles.length > 0 && (
         <div className="flex flex-wrap gap-3" aria-label="Attached files">
@@ -148,20 +157,43 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
               event.currentTarget.value = ""
             }}
           />
-          <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              type="button"
-              variant="outline"
-              disabled={disabled}
-              aria-label="Add files"
-              title={`Add files (${uploadedFiles.length}/${MAX_UPLOAD_FILES})`}
-              onClick={() => filesInput.current?.click()}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
+          <Button
+            size="icon"
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            aria-label="Add files"
+            title={`Add files (${uploadedFiles.length}/${MAX_UPLOAD_FILES})`}
+            onClick={() => filesInput.current?.click()}
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+          <div
+            className="flex items-center gap-2"
+            title={
+              !googleWorkspaceAvailable
+                ? "Google Workspace is not configured for this deployment."
+                : !googleWorkspaceEnabled
+                  ? "Enable Google Workspace in Settings first."
+                  : googleWorkspaceConnected
+                    ? "Allow this conversation to use Gmail, Drive, and more."
+                    : "Connect your Google account to continue."
+            }
+          >
+            <Label htmlFor="use-google-workspace" className="cursor-pointer text-sm text-muted-foreground">
+              Google Workspace
+            </Label>
+            <Switch
+              id="use-google-workspace"
+              checked={useGoogleWorkspace}
+              disabled={!googleWorkspaceAvailable || !googleWorkspaceEnabled || disabled}
+              onCheckedChange={(checked) => {
+                if (checked && !googleWorkspaceConnected) onConnectGoogleWorkspace()
+                else onUseGoogleWorkspaceChange(checked)
+              }}
+            />
           </div>
-          {(message.length >= 100 || maximize) && (
+          {(message.length >= 100 || message.split("\n").length > 10 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
               {maximize ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
             </Button>
@@ -170,10 +202,10 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
             <p className="text-destructive "><Trans>Message is over the maximum allowed length</Trans></p>
           )}
         </div>
-        {loading ? (
-          <Button size="sm" type="button" variant="destructive" onClick={onStop}>
+        {loading || activeTurnConflict ? (
+          <Button size="sm" type="button" variant="destructive" disabled={stopping} onClick={onStop}>
             <Square className="h-4 w-4 fill-current" />
-            <Trans>Stop</Trans>
+            {activeTurnConflict ? <Trans>Stop active turn</Trans> : <Trans>Stop</Trans>}
           </Button>
         ) : (
           <Button size="icon" onClick={handleClick} disabled={disableSend}>

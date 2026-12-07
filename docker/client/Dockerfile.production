@@ -6,7 +6,11 @@ RUN corepack enable && yarn install --frozen-lockfile
 COPY client/ ./
 RUN yarn build
 
-FROM nginx:1.27-alpine
+FROM nginx:stable-alpine3.21
 COPY docker/client/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist/ /usr/share/nginx/html/
-EXPOSE 80
+RUN mkdir -p /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp /etc/nginx/conf.d \
+    && chown -R 10001:10001 /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp /etc/nginx/conf.d
+ENV NGINX_ENVSUBST_FILTER=^(CHAT|KNOWLEDGE|REALTIME)_SERVICE_HOST$
+USER 10001:10001
+EXPOSE 8080

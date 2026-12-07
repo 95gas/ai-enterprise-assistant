@@ -1,191 +1,123 @@
-# Deployment, Observability & Testing Guide
+# Deployment, observability, and testing
 
-This guide covers the local multi-container Docker Compose stack, database bootstrap and migration status, Temporal worker operations, the observability stack, and the automated Pytest suite.
+## Docker Compose
 
----
+Create the ignored root environment file and set the provider key:
 
-## 1. Docker Compose Deployment (`docker/`)
-
-The `docker/docker-compose.yml` file orchestrates the local and single-host development stack. Several backend roles reuse the shared backend image:
-
-| Container / Dockerfile | Role |
-| :--- | :--- |
-| `docker/client/Dockerfile` | Multi-stage Node/Vite build served by Nginx (`client/nginx.conf`). |
-| `docker/server/Dockerfile` | Flask/Socket.IO API Gateway (`server/app.py`) when built as a separate image. |
-| `docker/chat/Dockerfile` | Chat & Multi-Agent Orchestration microservice (`server/src/features/rag/chat/`). |
-| `docker/rag/Dockerfile` | Knowledge-retrieval microservice (`server/src/features/rag/knowledge/`). |
-| `docker/services/Dockerfile` | Ingestion (`md_maker`, `md_ingestor`), Authentication, and Temporal workers. |
-| **Infrastructure Services** | PostgreSQL, Neo4j, S3-compatible Object Storage, Redis, Temporal Server, SearXNG web search, and the optional Observability Stack. |
-
-### Deployment Steps
-1. Copy `server/config/secrets.env.example` to `server/config/secrets.env`. This is the shared environment file for Docker Compose and local application runs.
-2. Build and start the stack:
-   ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
-   ```
-3. Initialize the PostgreSQL schema using `docker/server/DB_initialization.py`:
-   ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec server python /app/DB_initialization.py
-   ```
-4. Provision an initial administrator user:
-   ```bash
-   docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml exec -it server python -m scripts.create_user --email you@example.com --name "Your Name"
-   ```
-
-### Rebuild after changes
-
-From the repository root, rebuild and restart the stack after changing client or backend code:
-```bash
-docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
-```
-This rebuilds the local client and shared backend images. SearXNG uses an upstream image; changes to `docker/searxng/settings.yml` are mounted into its container. Restart SearXNG after editing that file so it reloads the configuration:
-```bash
-docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml restart searxng
-```
-To refresh the SearXNG image too, pull it first:
-```bash
-docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml pull searxng
-docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml up -d --build
+```powershell
+Copy-Item config/secrets.env.example config/secrets.env
 ```
 
----
+Start the Compose stack from the repository root:
 
-## 2. Temporal Durable Workers (`server/src/features/temporal/`)
-
-Temporal currently orchestrates the document-processing workflows independently of the synchronous service implementation:
-- **Worker Process (`src/features/temporal/worker.py`)**: Polls the microservices task queue and registers document extraction, ingestion, and deletion activities. It also registers the workflow definitions in `workflows.py`.
-- **Client Integration (`src/features/temporal/client.py`)**: Used by the document-ingestion API paths to start ingestion, extraction, and deletion workflows and wait for their results.
-- **Evaluation caveat**: `EvaluationWorkflow` is among the registered workflow definitions, but `run_evaluation_activity` is not in this worker's activity list. The workflow therefore cannot currently complete on this worker. The evaluation REST service instead uses its own FastAPI background tasks for asynchronous requests.
-- **Configuration Validation**: Verified by `server/tests/test_temporal_config.py`.
-
----
-
-## 4. Full-Stack Observability (`docker/observability/`)
-
-Observability is split between Prometheus scraping and the Flask gateway's optional OpenTelemetry export. The Authentication, Chat, RAG, MD Maker, and MD Ingestor FastAPI services use `configure_fastapi_metrics` in `server/src/shared/telemetry.py` to expose request/process metrics at `/metrics`; they are not configured there to export OTLP logs or traces. The Evaluation FastAPI service is not currently instrumented or included in the Prometheus scrape configuration. When `OTEL_ENABLED=true`, the Flask gateway exposes its Prometheus metrics endpoint and exports traces and logs from the `ask.telemetry` logger to the OpenTelemetry Collector. Prometheus scrapes the configured application `/metrics` endpoints directly and also scrapes the Collector's Prometheus exporter:
-
-Enable the Compose `observability` profile when `OTEL_ENABLED=true`. If the profile is off (as recommended with the low-memory override), set `OTEL_ENABLED=false` to avoid retry messages from exporters targeting an unavailable collector.
-
-```mermaid
-flowchart LR
-    Gateway["Flask Gateway<br/>OTLP traces + logs"] -->|OTLP gRPC| OTel["OpenTelemetry Collector<br/>(otel-collector.yml)"]
-    Apps["Gateway + FastAPI services<br/>/metrics"] -->|Scrape every 15s| Prom["Prometheus<br/>(prometheus.yml)"]
-    OTel -->|"Prometheus exporter :8889"| Prom
-    OTel -->|Logs| Loki["Loki<br/>(loki.yml)"]
-    OTel -->|Traces| Tempo["Tempo<br/>(tempo.yml)"]
-    Prom & Loki & Tempo --> Grafana["Grafana<br/>(Provisioned Dashboards)"]
+```powershell
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env up -d --build
 ```
 
-### Pre-Provisioned Grafana Dashboards (`docker/observability/grafana/dashboards/`)
-1. **`ask-overview.json` — Application Overview**:
-   - Chat request and error rates, LLM token totals and rates, chat and RAG latency, HTTP traffic and p95 latency by service, 5xx errors, healthy scrape targets, and application logs.
-2. **`ask-microservices.json` — Microservices Health & Latency**:
-   - Request throughput (RPS), HTTP status distributions, p50/p95/p99 latencies across Gateway, Auth, Chat, RAG, MD Maker, and MD Ingestor.
-3. **`ask-runtime.json` — Runtime & Agent Execution**:
-   - Distributed trace waterfalls from Tempo showing time spent in Guardrails, vector retrieval, reranking, and the chat agent/code runner.
-4. **`ask-token-usage.json` — LLM Token & Cost Analytics**:
-   - Prompt vs. completion token rates and estimated costs, filterable by model, user, and label in the PostgreSQL token-usage data.
+The Compose file builds each Python API/worker with its own service project and
+lockfile. `docker/services/Dockerfile.microservice` adds `packages/common/src`
+to the runtime image and assembles compatibility import paths. Chat, knowledge,
+and realtime services receive browser requests directly; the one-shot
+`db-migrate` service applies Alembic revisions before API services start.
 
-To start the application with observability, set `OTEL_ENABLED=true` in `server/config/secrets.env` and run this from the repository root:
+Use `start-dev.ps1` for the same Compose-backed startup, or select only the
+needed Compose service:
 
-```bash
-docker compose --env-file server/config/secrets.env -f docker/docker-compose.yml --profile observability up -d --build
+```powershell
+.\start-dev.ps1 -Service chat-service
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs -f chat-service
 ```
 
-If using the low-memory override, add `-f docker/docker-compose.lowmem.yml` before `--profile observability`. Keep `OTEL_ENABLED=false` when the profile is off to avoid exporter retries. The configured FastAPI services expose `/metrics` for Prometheus scraping, and the Flask gateway does so when `OTEL_ENABLED=true`. The gateway's chat/token metrics are also exposed for Prometheus scraping; its OTLP export sends logs and traces through the Collector.
+Root `config/` contains shared settings and the secrets template. Chat,
+retrieval, ingestion, and evaluation configuration is owned by the corresponding
+service under `services/<service>/config/`. See [`config/README.md`](../config/README.md).
 
-Dashboards are provisioned automatically by Grafana from this directory. Open `http://localhost:${GRAFANA_PORT:-3000}` and select **AskMe Overview** in the **AskMe** folder. Local default credentials are `demo` / `demo`; deployments can override them with `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`.
+## Temporal and document processing
 
----
+`temporal-worker` registers document workflows and the evaluation activity on
+the configured orchestration queue. The Markdown-maker and ingestor each run
+their own Temporal activity workers; the orchestration worker schedules work on
+`ask-md-maker` and `ask-md-ingestor`. The evaluation API starts Temporal
+workflows for asynchronous runs; poll `/evaluate/workflows/{workflow_id}`.
 
-## 5. Automated Testing Suite (`server/tests/`)
+Useful checks:
 
-The backend includes a comprehensive **Pytest** suite validating core infrastructure, safety guardrails, retrieval filters, and service contracts:
-
-| Test File | Verification Scope |
-| :--- | :--- |
-| `test_service_layout.py` | Enforces standardized microservice directory and module conventions. |
-| `test_microservices_orchestration.py` | Validates inter-service communication envelopes and orchestration flows. |
-| `test_settings.py` | Verifies YAML configuration loading and Pydantic validation in `config/settings.py`. |
-| `test_authentication_hashing.py` | Tests password hashing, salting, and credential verification. |
-| `test_pii_redactor.py` | Validates PII detection and redaction masks across diverse text inputs. |
-| `test_nemo_guardrails.py` | Tests input/output guardrail enforcement, prompt-injection detection, and policy blocking. |
-| `test_opa_rbac.py` | Validates OPA RBAC policy evaluation, visibility-group isolation, and fail-closed behavior. |
-| `test_knowledge_provenance.py` | Verifies UUIDv7 `KnowledgeSourceID` generation and end-to-end provenance tracking. |
-| `test_pydantic_ai_and_hitl.py` | Tests `pydantic_ai` model/message adapters and HITL approval gates on write tools. |
-| `test_retriever_filters.py` | Verifies metadata and RBAC filter compilation for Vector and Graph RAG. |
-| `test_orchestrator.py` | Tests intent routing, specialists, upload extraction, final-answer streaming, and approval-gated code execution. |
-| `test_huggingface_tokenizer.py` | Validates local/HuggingFace tokenizer loading and token counting accuracy. |
-| `test_postgres_repositories.py` | Integration tests for PostgreSQL chat, user, token, and per-message feedback repositories. |
-| `test_temporal_config.py` | Validates Temporal client, task queue, and worker configuration. |
-| `test_telemetry.py` & `test_fastapi_metrics.py` | Verifies OpenTelemetry span emission and Prometheus `/metrics` endpoints. |
-| `test_evaluation_pipeline.py` | Tests the full LLM evaluation pipeline: Ragas metrics, NeMo Evaluator client, benchmark runner, regression detection, storage, and FastAPI evaluation endpoints. |
-
-### Running the Test Suite
-```bash
-cd server
-uv run pytest -v
+```powershell
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env ps
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs --tail 100 chat-service knowledge-service realtime-service
 ```
 
----
+### Chat invoke diagnostics
 
-## 6. LLM Evaluation Pipeline
+The final chat response is returned by the chat-service HTTP `POST .../invoke`; the WebSocket carries progress and answer updates but does not run the model. Chat-service logs include `chat_invoke stage_*` and `chat_pipeline stage_*` timing markers for access/OPA checks, input guardrails, history/retriever setup, the first pipeline event, synthesis, and output guardrails. Inspect them with:
 
-AskMe includes an evaluation and benchmarking pipeline that can be triggered on demand through the evaluation REST API. An `EvaluationWorkflow` definition and activity implementation exist, but the current Temporal worker does not register that activity, so the workflow is not currently runnable on that worker. The evaluation REST API's asynchronous mode uses process-local FastAPI `BackgroundTasks`. No nightly Temporal schedule is automatically registered.
-
-### Architecture
-
-```
-Evaluation REST request
-        │
-        ▼
-Evaluation FastAPI service
-        │
-        ▼
-BenchmarkRunner ──┬── RagasEvaluator
-                  └── NemoEvaluatorClient ── REST → NeMo Evaluator
-        │
-        ▼
-Individual EvalRunResult records → JSON files (default) or PostgreSQL
+```powershell
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env logs --since 5m chat-service | Select-String 'chat_invoke|chat_pipeline'
 ```
 
-The Temporal workflow definition points to the same benchmark runner through `run_evaluation_activity`; to enable this path, register that activity with a worker. Temporal schedules must also be provisioned separately if recurring evaluation is required.
+In local development, the GPT-2 Large jailbreak heuristic is deliberately omitted; Llama Guard and application prompt-injection checks remain active. See [Security and privacy](security_privacy_guardrails.md#local-development-jailbreak-heuristic) for the production endpoint requirement and the security trade-off.
 
-### Components
+## Observability
 
-| Module | Description |
-|:---|:---|
-| `src/features/evaluation/schemas.py` | Pydantic types: `EvalSample`, `EvalRunResult`, `BenchmarkReport`. |
-| `src/features/evaluation/ragas_evaluator.py` | Wraps Ragas 0.3 `evaluate()` with `SingleTurnSample` API. |
-| `src/features/evaluation/nemo_evaluator.py` | Async REST client for the NeMo Evaluator microservice. |
-| `src/features/evaluation/benchmark_runner.py` | Orchestrates both backends concurrently; regression detection. |
-| `src/features/evaluation/dataset_loader.py` | Loads YAML golden-question datasets from `config/evaluation/datasets/`. |
-| `src/features/evaluation/storage.py` | `JsonEvalStorage` (default) and `PostgresEvalStorage`. |
-| `src/features/evaluation/app.py` | FastAPI microservice exposing eval endpoints. |
-| `src/features/temporal/workflows.py` | `EvaluationWorkflow`, which can be started by a Temporal client or an externally configured schedule. |
-| `src/features/temporal/activities.py` | Implements `run_evaluation_activity`; it is not currently registered by `src/features/temporal/worker.py`. |
+Prometheus scrapes service `/metrics` endpoints. Services send OTLP logs and
+traces through the OpenTelemetry Collector to Loki and Tempo;
+Grafana provides dashboards. Start the optional stack with:
 
-### Configuration
+```powershell
+docker compose --file docker/docker-compose.yml --env-file config/secrets.env --profile observability up -d --build
+```
 
-Edit `config/evaluation.yaml` to declare:
-- Which Ragas metrics are computed.
-- NeMo Evaluator URL and benchmark list.
-- Storage backend (`json` or `postgres`).
-- Regression threshold for comparing completed runs. No evaluation cron/schedule is configured here; create and wire a Temporal schedule separately if recurring execution is required.
+Set `OTEL_ENABLED=true` only when the profile is running. Grafana is available
+at `http://localhost:3000`; local demo credentials are controlled by
+`GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`.
 
-### Evaluation REST API
+## Tests
 
-| Method | Path | Description |
-|:---|:---|:---|
-| `GET` | `/evaluate/health` | Liveness check. |
-| `POST` | `/evaluate/ragas` | Trigger Ragas evaluation. With `async_run=false`, this runs Ragas only; the asynchronous branch currently dispatches the combined runner. |
-| `POST` | `/evaluate/nemo` | Trigger NeMo benchmarks. With `async_run=false`, this runs NeMo only; the asynchronous branch currently dispatches the combined runner. |
-| `POST` | `/evaluate/run` | Full benchmark (Ragas + NeMo concurrently). |
-| `GET` | `/evaluate/results` | List runs (filterable by `backend`, `status`). |
-| `GET` | `/evaluate/results/{run_id}` | Full detail for a single run. |
+Each Python service has an isolated `pyproject.toml`, lockfile, and uv-managed
+`.venv`. After changing direct dependencies, regenerate that service's lockfile
+with `uv lock --project services/<service>`.
 
-### Dependency Notes
+On Windows, sync each environment, check that imported top-level packages in the
+service and statically reachable shared source are available, and run its
+service-local pytest suite:
 
-Ragas 0.3.x requires `tenacity<9.0.0`. The `pyproject.toml` pins were relaxed to `tenacity>=8.1.0,<9.0.0` and `requests>=2.32.3` to satisfy this. All other packages continue to function at their resolved versions.
+```powershell
+./scripts/test-python-services.ps1
+```
 
-NeMo Evaluator is a **microservice** (not a pip package). Point `NEMO_EVALUATOR_URL` to a running NVIDIA NeMo Evaluator instance. When the service is unreachable, the client returns a `FAILED` result; the combined runner can still return the Ragas result. Async evaluation uses FastAPI background tasks, so an evaluation may be interrupted if that API process restarts. Results are saved per backend run; the combined `report_id` is not itself an individual stored run ID.
+Pass service directory names to focus the run, for example:
+`./scripts/test-python-services.ps1 -Service chat-service,realtime-service`.
+The dependency audit checks import availability; pytest remains the behavioral
+test. Functions that need a database, network service, credentials, or meaningful
+input require explicit tests with suitable fixtures or mocks rather than being
+called blindly by a generic test.
+
+The currently maintained focused suites are owned by their services and shared
+packages:
+
+```powershell
+cd services/chat-service
+uv sync --locked --group dev
+uv run python -m pytest tests
+
+cd ../local-filesystem-agent
+uv sync --locked --group dev
+uv run python -m pytest tests
+
+cd ../..
+$env:PYTHONPATH = "$PWD\packages\common;$PWD"
+uv run --project services/chat-service --locked pytest packages/common/tests
+```
+
+The local filesystem suite includes the real WebSocket bridge and mounted-folder
+boundary checks. Shared-package tests cover chat owner-scoping, login throttling,
+and Alembic baseline/rollback behavior. Rego unit tests run with
+`opa test config/opa -v`. For other services, resolve the environment with
+`uv sync --locked` from that service directory before adding/running its tests.
+
+## Evaluation
+
+The evaluation API listens on port `8012`; its YAML and datasets are under
+`services/evaluation/config/`. Compose mounts result storage at `/app/data/eval_results`.
+The service supports Ragas and NeMo evaluator runs; asynchronous requests are
+accepted only after Temporal confirms workflow start and return a status URL.

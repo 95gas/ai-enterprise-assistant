@@ -17,10 +17,11 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { PhrasingContent, Root, RootContent } from "mdast";
 import { VFile } from "vfile";
 import { visit, SKIP } from "unist-util-visit";
-import { PropsWithChildren } from "react";
+import { PropsWithChildren, type ReactNode } from "react";
 import { TypographyA } from "../typography/a";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../tooltip";
 import { cn } from "@/lib/utils";
+import { PythonMarkdownFence } from "@/components/sections/PythonCodeBlock";
 
 // This is a simplified conceptual representation, not directly usable code.
 function remerkHighlight({ highlight }: {
@@ -269,10 +270,12 @@ function CitationToken({
   )
 }
 
-export function StyledMarkdown({ children, highlight, references, hideCitations = false }: {
+export function StyledMarkdown({ children, highlight, references, hideCitations = false, codeTools = false, isStreaming = false }: {
   children: string,
   highlight?: [number, number],
   hideCitations?: boolean,
+  codeTools?: boolean,
+  isStreaming?: boolean,
   /**
    * Optional citation references for inline `[N]` hover preview
    * (Phase 28.C). When supplied, every `[N]` whose `N` matches a
@@ -304,6 +307,11 @@ export function StyledMarkdown({ children, highlight, references, hideCitations 
         p: TypographyP,
         blockquote: TypographyBlockquote,
         code: TypographyInlineCode,
+        ...(codeTools ? {
+          pre: ({ children: codeChildren }: { children?: ReactNode }) => (
+            <PythonMarkdownFence isStreaming={isStreaming}>{codeChildren}</PythonMarkdownFence>
+          ),
+        } : {}),
         small: TypographySmall,
         ul: TypographyUl,
         ol: TypographyOl,

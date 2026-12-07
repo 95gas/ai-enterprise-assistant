@@ -1,9 +1,9 @@
-import chatCompletion, { cancelChatAnswer, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages } from "@/api/chat";
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatTurnStatus, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Await, defer, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -20,6 +20,16 @@ import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescript
 import useAuth from "@/lib/hooks/useAuth";
 import { Trans } from "@lingui/react/macro";
 import { notifyTokenUsageUpdated } from "@/api/usage";
+import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
+import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
+
+// Keep turn state outside the route component: navigating to Documents unmounts
+// ChatPage while the request and socket stream continue in the background.
+const activeRequests = { current: new Map<string, AbortController>() }
+const activeTurns = { current: new Map<string, { oldMessages: Message[], userMessage: UserMessage }>() }
+const activeStreamStates = { current: new Map<string, { text: string, actions: AgentActionFrame[] }>() }
+const completedConversations = { current: new Map<string, Message[]>() }
+const streamListeners = { current: new Map<string, (data: unknown) => void>() }
 
 function ChatPage() {
   const { user } = useAuth()
@@ -37,6 +47,10 @@ function ChatPage() {
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
+  const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
+  const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
+  const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
+  const approvalResolver = useRef<((choice: ChatApprovalChoice) => void) | null>(null)
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -58,18 +72,33 @@ function ChatPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   const data = useLoaderData() as unknown as {id: string, chatWithMessages: Promise<ChatWithMessages>, chatModelStatus: Promise<ChatModelStatus>}
-  const pageChanged = useRef(false)
+  // Keep the route id available to async turn handlers. The component is
+  // reused when navigating between chats, so a completion must not update
+  // whichever chat happens to be on screen when it arrives.
+  const activeRouteChatId = useRef(data.id)
+  activeRouteChatId.current = data.id
   const [messages, setMessages] = useState<Message[]>([])
   const [chatName, setChatName] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string>("")
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
-  const activeRequest = useRef<AbortController | null>(null)
-  const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
+  const [activeTurnConflict, setActiveTurnConflict] = useState(false)
   const stoppingRef = useRef(false)
 
+  const removeStreamListener = useCallback((requestChatId: string, clearState = true) => {
+    const listener = streamListeners.current.get(requestChatId)
+    if (listener) socket.off(`chat-${requestChatId}`, listener)
+    streamListeners.current.delete(requestChatId)
+    if (clearState) activeStreamStates.current.delete(requestChatId)
+  }, [socket])
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
+    setUseGoogleWorkspace(false)
+    approvalResolver.current?.("deny")
+  }, [chatId])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end", inline: "center" })
   }, [messages, latestUserMessage, latestAssistantMessage, agentActions, loading])
 
   useEffect(() => {
@@ -82,19 +111,129 @@ function ChatPage() {
   const [initialReferenceId, setInitialReferenceId] = useState<number | undefined>()
   
   useEffect(() => {
-    pageChanged.current = true
+    let cancelled = false
     setMessage("")
     setLoading(false)
+    setStopping(false)
+    setActiveTurnConflict(false)
     setLatestAssistantMessage(undefined)
     setLatestUserMessage(undefined)
     setLatestUserTimestamp(undefined)
+    setAgentActions([])
 
     data.chatWithMessages.then(c => {
-      setMessages(c.messages)
+      if (cancelled) return
+      const pendingTurn = activeTurns.current.get(c.id)
+      const completedMessages = completedConversations.current.get(c.id)
+      const loadedMessages = completedMessages ?? c.messages
+      const messagesWithPendingUser = pendingTurn
+        && !loadedMessages.some((existing) => existing.timestamp === pendingTurn.userMessage.timestamp && existing.role === MessageRole.User)
+        ? [...loadedMessages, pendingTurn.userMessage]
+        : loadedMessages
+      setMessages(messagesWithPendingUser)
       setChatName(c.name)
       setChatId(c.id)
+      const activeRequest = activeRequests.current.get(c.id)
+      if (!activeRequest) completedConversations.current.delete(c.id)
+      if (activeRequest && !activeRequest.signal.aborted && !completedMessages) {
+        setLoading(true)
+        const streamState = activeStreamStates.current.get(c.id)
+        setLatestAssistantMessage(streamState?.text ?? "")
+        setAgentActions(streamState?.actions ?? [])
+      } else if (!activeRequest) {
+        // Component and module state are lost on a full page reload. Recover
+        // the server-side turn status so the user can still stop that turn.
+        void getChatTurnStatus(c.id).then((active) => {
+          if (cancelled || !active || activeRequests.current.has(c.id)) return
+          setActiveTurnConflict(true)
+          setLoading(true)
+          setLatestAssistantMessage(t`This response is still running. Its live stream was disconnected when the page reloaded.`)
+        }).catch((error) => {
+          console.warn("Unable to restore chat turn status:", error)
+        })
+      }
     })
+    return () => { cancelled = true }
   }, [data.chatWithMessages])
+
+  // A turn recovered after reload has no client-side stream to receive its
+  // completion envelope. Poll the server status and reload persisted messages
+  // once the turn finishes so the Stop control does not remain stale.
+  useEffect(() => {
+    if (!activeTurnConflict || !chatId || activeRequests.current.has(chatId)) return
+
+    let cancelled = false
+    const intervalId = window.setInterval(() => {
+      void getChatTurnStatus(chatId).then((active) => {
+        if (cancelled || active) return
+        setActiveTurnConflict(false)
+        setLoading(false)
+        setLatestAssistantMessage(undefined)
+        revalidator.revalidate()
+      }).catch((error) => {
+        console.warn("Unable to refresh chat turn status:", error)
+      })
+    }, 1500)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(intervalId)
+    }
+  }, [activeTurnConflict, chatId, revalidator])
+
+  // A different route can unmount ChatPage during generation. On return, the
+  // request's original listener still updates the shared stream snapshot; mirror
+  // that snapshot into this newly mounted component until the turn completes.
+  useEffect(() => {
+    if (!chatId || !activeRequests.current.has(chatId)) return
+
+    function syncTurnState() {
+      const completedMessages = completedConversations.current.get(chatId)
+      if (completedMessages) {
+        setMessages(completedMessages)
+        setLatestAssistantMessage(undefined)
+        setLatestUserMessage(undefined)
+        setLatestUserTimestamp(undefined)
+        setAgentActions([])
+
+        const activeRequest = activeRequests.current.get(chatId)
+        if (activeRequest && !activeRequest.signal.aborted) {
+          // The response is ready, but its completed conversation is still
+          // being persisted by the original request handler.
+          setLoading(true)
+        } else {
+          completedConversations.current.delete(chatId)
+          setLoading(false)
+          window.clearInterval(intervalId)
+        }
+        return
+      }
+
+      const activeRequest = activeRequests.current.get(chatId)
+      if (activeRequest && !activeRequest.signal.aborted) {
+        setLoading(true)
+        const streamState = activeStreamStates.current.get(chatId)
+        if (streamState) {
+          setLatestAssistantMessage((previous) =>
+            previous === streamState.text ? previous : streamState.text,
+          )
+          setAgentActions((previous) =>
+            previous.length === streamState.actions.length
+              ? previous
+              : [...streamState.actions],
+          )
+        }
+        return
+      }
+
+      setLoading(false)
+      window.clearInterval(intervalId)
+    }
+
+    const intervalId = window.setInterval(syncTurnState, 150)
+    syncTurnState()
+    return () => window.clearInterval(intervalId)
+  }, [chatId])
 
   useEffect(() => {
     data.chatModelStatus.then((status) => {
@@ -107,59 +246,93 @@ function ChatPage() {
   }, [user, data.chatModelStatus])
 
   useEffect(() => {
-    if (chatId !== "") {
-      // Phase 44 — the `chat-{id}` channel carries three frame shapes:
-      //   1. string chunks (legacy text-delta path).
-      //   2. dict envelopes with `type: "agent-action"` (UC-23 chips).
-      //   3. the final `ChatResponse` envelope (closing event).
-      // We dispatch on shape: action frames feed `agentActions`,
-      // strings feed the streaming text bubble, and the closing
-      // envelope is handled by `callChatCompletion`'s `.then(...)`.
-      socket.on(`chat-${chatId}`, (data) => {
-        if (stoppingRef.current) return
-        if (isAgentActionFrame(data)) {
-          setAgentActions(prev => [...prev, data])
-          return
-        }
-        if (typeof data === "string") {
-          setLatestAssistantMessage(data)
-        }
+    let cancelled = false
+    getGoogleWorkspaceStatus()
+      .then((status) => {
+        if (cancelled) return
+        setGoogleWorkspace(status)
       })
+      .catch((error) => console.warn("Google Workspace status is unavailable:", error))
+    return () => { cancelled = true }
+  }, [])
 
-      return () => {
-        socket.off(`chat-${chatId}`)
-      }
+  useEffect(() => {
+    if (googleWorkspace.connected && sessionStorage.getItem("google-workspace-enable-turn") === "1") {
+      sessionStorage.removeItem("google-workspace-enable-turn")
+      setUseGoogleWorkspace(true)
     }
+  }, [chatId, googleWorkspace.connected])
 
-  }, [socket, chatId])
+  const waitForApproval = (approval: ChatApprovalRequest) => new Promise<ChatApprovalChoice>((resolve) => {
+    const resolveDecision = (decision: ChatApprovalChoice) => {
+      approvalResolver.current = null
+      setPendingApproval(null)
+      setAgentActions([])
+      resolve(decision)
+    }
+    approvalResolver.current = resolveDecision
+    setPendingApproval({
+      ...approval,
+      resolve: resolveDecision,
+    })
+  })
 
   const callChatCompletion = (
+    requestChatId: string,
+    requestChatName: string | null,
     oldMessages: Message[],
     userMessage: UserMessage,
   ) => {
-    pageChanged.current = false
     stoppingRef.current = false
     setLoading(true)
     const controller = new AbortController()
-    activeRequest.current = controller
-    waitForSocketConnection(socket, controller.signal).then((socketId) => {
+    activeRequests.current.set(requestChatId, controller)
+    activeStreamStates.current.set(requestChatId, { text: "", actions: [] })
+    const streamListener = (data: unknown) => {
+      if (controller.signal.aborted) return
+      const streamState = activeStreamStates.current.get(requestChatId)
+      if (!streamState) return
+      if (isAgentActionFrame(data)) {
+        streamState.actions.push(data)
+        if (activeRouteChatId.current === requestChatId) {
+          setAgentActions((previous) => [...previous, data])
+        }
+      } else if (typeof data === "string") {
+        streamState.text = data
+        if (activeRouteChatId.current === requestChatId) setLatestAssistantMessage(data)
+      }
+    }
+    streamListeners.current.set(requestChatId, streamListener)
+    socket.on(`chat-${requestChatId}`, streamListener)
+    waitForSocketConnection(socket, controller.signal).then(async (socketId) => {
+      if (controller.signal.aborted) return undefined
+      // Persist the user turn before generation. If the user changes chats
+      // while waiting, their submitted message is still present on reload.
+      const pendingSave = await saveChatWithMessages(requestChatId, [...oldMessages, userMessage])
+      if (!pendingSave.ok) {
+        throw new Error(`Failed to save the user message (${pendingSave.status}).`)
+      }
       if (controller.signal.aborted) return undefined
       return chatCompletion(
-        chatId,
+        requestChatId,
         "chat",
         userMessage,
         true,
         oldMessages.length,
         null,
-        chatName,
+        isPlaceholderChatName(requestChatName) ? null : requestChatName,
         socketId,
         workspaceFiles,
         uploadedFiles,
         controller.signal,
+        null,
+        0,
+        useGoogleWorkspace,
+        waitForApproval,
       )
-    }).then((res) => {
+    }).then(async (res) => {
       if (!res) return
-      if (!controller.signal.aborted && !pageChanged.current && !stoppingRef.current) {
+      if (!controller.signal.aborted) {
         notifyTokenUsageUpdated()
         const responseAnswer = typeof res.answer === "string" ? res.answer : ""
         if (!responseAnswer.trim()) {
@@ -186,24 +359,26 @@ function ChatPage() {
             }
           }
         ]
+        completedConversations.current.set(requestChatId, updatedMessages)
+        activeTurns.current.delete(requestChatId)
+        removeStreamListener(requestChatId)
 
-        setMessages(updatedMessages)
-        setLatestAssistantMessage(undefined)
-        setLatestUserMessage(undefined)
-        setLatestUserTimestamp(undefined)
-        // Phase 44 round-3 (EW-44.6) — clear the in-flight chip-row
-        // when the closing envelope lands. The chip-row's job is to
-        // narrate the agent's work DURING the stream; once the
-        // persisted assistant message is on screen with its sources
-        // the row becomes stale and the user reads
-        // it as "still in flight". `metadata.actions` on the
-        // persisted message is the durable forensic-replay surface.
-        setAgentActions([])
-        // Phase 44 round-4 (EW-44.16) — refresh the sidebar's
-        // "Recent chats" list 3 s after the closing envelope so a
-        // freshly-created chat's backend-assigned name (from the
-        // chat-name BG task) replaces the placeholder "New chat".
-        setTimeout(() => revalidator.revalidate(), 3000)
+        const isCurrentChat = activeRouteChatId.current === requestChatId
+        const showCompletedTurn = () => {
+          setMessages(updatedMessages)
+          setLatestAssistantMessage(undefined)
+          setLatestUserMessage(undefined)
+          setLatestUserTimestamp(undefined)
+          // Phase 44 round-3 (EW-44.6) — clear the in-flight chip-row
+          // when the closing envelope lands. The chip-row's job is to
+          // narrate the agent's work DURING the stream; once the
+          // persisted assistant message is on screen with its sources
+          // the row becomes stale and the user reads
+          // it as "still in flight". `metadata.actions` on the
+          // persisted message is the durable forensic-replay surface.
+          setAgentActions([])
+        }
+        if (isCurrentChat) showCompletedTurn()
 
         getChatModelStatus().then((status) => {
           setChatModel(status.chat_model)
@@ -212,58 +387,112 @@ function ChatPage() {
           }
         })
 
-        const generatedChatName = (!chatName || isPlaceholderChatName(chatName)) ? res.metadata?.chat_name : undefined
-        saveChatWithMessages(chatId, updatedMessages, generatedChatName)
-        if (generatedChatName) setChatName(generatedChatName)
+        const generatedChatName = (!requestChatName || isPlaceholderChatName(requestChatName)) ? res.metadata?.chat_name : undefined
+        // Save against the originating chat even if navigation changed while
+        // the response was being generated.
+        try {
+          const response = await saveChatWithMessages(requestChatId, updatedMessages, generatedChatName)
+          if (!response.ok) throw new Error(`Failed to save the completed conversation (${response.status}).`)
+          if (!isCurrentChat && activeRouteChatId.current === requestChatId) showCompletedTurn()
+          if (generatedChatName && activeRouteChatId.current === requestChatId) setChatName(generatedChatName)
+          // Refresh the sidebar after the backend-assigned title has landed.
+          setTimeout(() => revalidator.revalidate(), 3000)
+        } catch (error) {
+          console.error("Unable to save the completed conversation:", error)
+        }
       }
     }).catch((error) => {
       if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
         return
       }
-      setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
+      if (error instanceof ActiveChatTurnError) {
+        if (activeRouteChatId.current === requestChatId) {
+          setActiveTurnConflict(true)
+          setLatestAssistantMessage(t`Another response is still active for this chat. Stop it below before retrying.`)
+          setMessage(userMessage.content)
+          setLatestUserMessage(undefined)
+          setLatestUserTimestamp(undefined)
+        }
+        activeTurns.current.delete(requestChatId)
+        return
+      }
+      if (activeRouteChatId.current === requestChatId) {
+        setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
+      }
       console.log("Something went wrong: ", error)
     }).finally(() => {
-      if (!stoppingRef.current) {
-        if (activeRequest.current === controller) activeRequest.current = null
-        setLoading(false)
+      // onStop owns cleanup after aborting: it still needs the turn snapshot
+      // to persist the stopped-message marker after server cancellation.
+      if (!controller.signal.aborted && activeRequests.current.get(requestChatId) === controller) {
+        activeRequests.current.delete(requestChatId)
+        activeTurns.current.delete(requestChatId)
+        removeStreamListener(requestChatId)
+        if (activeRouteChatId.current === requestChatId) {
+          stoppingRef.current = false
+          setLoading(false)
+        }
       }
     })
   }
 
   const onStop = async () => {
-    const controller = activeRequest.current
+    if (activeTurnConflict) {
+      if (stopping) return
+      setStopping(true)
+      try {
+        const stopped = await cancelActiveChatTurn(chatId)
+        setActiveTurnConflict(!stopped)
+        setLoading(!stopped)
+        setLatestAssistantMessage(stopped
+          ? t`The active response was stopped. You can retry your message now.`
+          : t`Cancellation was requested, but the response is still active. Try stopping it again in a moment.`)
+      } catch (error) {
+        console.error("Unable to cancel the active response:", error)
+        window.alert(t`Unable to stop the active response. Please try again.`)
+      } finally {
+        setStopping(false)
+      }
+      return
+    }
+    const requestChatId = chatId
+    const controller = activeRequests.current.get(requestChatId)
     if (!controller || stopping) return
+    pendingApproval?.resolve("deny")
     setStopping(true)
     stoppingRef.current = true
     setLatestAssistantMessage(undefined)
     setAgentActions([])
-    const cancellation = chatId ? cancelChatAnswer(chatId) : Promise.resolve()
+    const cancellation = requestChatId ? cancelChatAnswer(requestChatId) : Promise.resolve()
     controller.abort()
     let serverStopped = false
     try {
       await cancellation
       serverStopped = true
-      const turn = activeTurn.current
+      const turn = activeTurns.current.get(requestChatId)
       if (turn) {
         const updatedMessages: Message[] = [
           ...turn.oldMessages,
           turn.userMessage,
           createStoppedAssistantMessage(),
         ]
-        setMessages(updatedMessages)
-        setLatestUserMessage(undefined)
-        setLatestUserTimestamp(undefined)
-        const response = await saveChatWithMessages(chatId, updatedMessages)
+        if (activeRouteChatId.current === requestChatId) {
+          setMessages(updatedMessages)
+          setLatestUserMessage(undefined)
+          setLatestUserTimestamp(undefined)
+        }
+        const response = await saveChatWithMessages(requestChatId, updatedMessages)
         if (!response.ok) {
           throw new Error(`Failed to save stopped conversation (${response.status}).`)
         }
-        activeTurn.current = null
+        activeTurns.current.delete(requestChatId)
       }
-      if (activeRequest.current === controller) activeRequest.current = null
+      if (activeRequests.current.get(requestChatId) === controller) activeRequests.current.delete(requestChatId)
+      removeStreamListener(requestChatId)
       stoppingRef.current = false
-      setLoading(false)
+      if (activeRouteChatId.current === requestChatId) setLoading(false)
     } catch (error) {
-      setLoading(false)
+      stoppingRef.current = false
+      if (activeRouteChatId.current === requestChatId) setLoading(false)
       console.error("Unable to stop the response:", error)
       window.alert(serverStopped
         ? t`The response was stopped, but the conversation could not be saved.`
@@ -275,6 +504,7 @@ function ChatPage() {
 
   const onSend = async () => {
     if (!chatModel) return
+    if (activeRequests.current.has(chatId)) return
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
@@ -293,19 +523,22 @@ function ChatPage() {
       timestamp,
       attachments: uploadedFiles.map(({ name }) => ({ filename: name })),
     }
-    activeTurn.current = { oldMessages, userMessage }
-    callChatCompletion(oldMessages, userMessage)
+    activeTurns.current.set(chatId, { oldMessages, userMessage })
+    callChatCompletion(chatId, chatName, oldMessages, userMessage)
     setUploadedFiles([])
     setWorkspaceFiles({})
   }
 
-  const onSourceClick = (source: Source, referenceId?: number) => {
+  const onSourceClick = useCallback((source: Source, referenceId?: number) => {
     if (source.type === "docs") {
       setOpenDocuments(true)
       setOpenDocument(source)
       setInitialReferenceId(referenceId)
     }
-  }
+  }, [setOpenDocuments])
+
+  const savingCurrentConversation = completedConversations.current.has(chatId)
+    && activeRequests.current.has(chatId)
 
   return (
     <div className="flex h-full relative">
@@ -332,7 +565,7 @@ function ChatPage() {
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurn.current?.userMessage.attachments}} />}
+            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurns.current.get(chatId)?.userMessage.attachments}} />}
             {(loading || latestAssistantMessage !== undefined) && !stopping && (
               <AssistantMessageComponent
                 text={latestAssistantMessage ?? ""}
@@ -343,18 +576,32 @@ function ChatPage() {
                 hideCitations={hideStreamingCitations}
               />
             )}
+            {pendingApproval && <ChatApprovalCard approval={pendingApproval} />}
             <div className="pt-[18.5rem]" ref={bottomRef} />
           </div>
         </div>
         <ChatTextbox
-          disabled={tokensBlock || dateBlock}
-          centered={messages.length === 0 && latestUserMessage === undefined && !loading}
+          disabled={tokensBlock || dateBlock || savingCurrentConversation}
           message={message}
           setMessage={setMessage}
           chatModel={chatModel}
           workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
           uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
-          loading={loading}
+          useGoogleWorkspace={useGoogleWorkspace}
+          onUseGoogleWorkspaceChange={setUseGoogleWorkspace}
+          googleWorkspaceAvailable={googleWorkspace.available}
+          googleWorkspaceEnabled={googleWorkspace.enabled}
+          googleWorkspaceConnected={googleWorkspace.connected}
+          onConnectGoogleWorkspace={() => {
+            sessionStorage.setItem("google-workspace-enable-turn", "1")
+            void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {
+              sessionStorage.removeItem("google-workspace-enable-turn")
+              console.error("Google OAuth could not be started:", error)
+            })
+          }}
+          loading={loading && !savingCurrentConversation}
+          activeTurnConflict={activeTurnConflict}
+          stopping={stopping}
           onSend={onSend}
           onStop={onStop}
         />

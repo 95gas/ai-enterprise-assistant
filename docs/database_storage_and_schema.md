@@ -1,12 +1,12 @@
 # Database Storage & Schema
 
-This guide describes where application data is persisted, the schemas currently created by the code, and which stores are transient or external. Configuration comes from `server/config/settings.py` and the Compose defaults in `docker/docker-compose.yml`; deployments can override these values with environment variables.
+This guide describes where application data is persisted, the schemas currently created by the code, and which stores are transient or external. Configuration comes from `config/settings.py` and the Compose defaults in `docker/docker-compose.yml`; deployments can override these values with environment variables.
 
 ## Storage overview
 
 | Store | Data | Persistence and schema |
 | --- | --- | --- |
-| PostgreSQL | Users, chats, anonymous message feedback, token usage, and per-model limits | Relational tables defined by SQLAlchemy in `server/src/shared/connectors/postgres/models.py`. |
+| PostgreSQL | Users, preferences, encrypted per-user Google Workspace grants, chats, anonymous message feedback, token usage, and per-model limits | Relational tables defined by SQLAlchemy in `packages/common/src/shared/connectors/postgres/models.py`. |
 | Neo4j | Searchable document chunks, embeddings, and their metadata | `Chunk` nodes with application-supplied properties; vector and full-text indexes are created by the Neo4j connector. |
 | S3-compatible object storage | Original documents and extracted Markdown pages | Objects in `users`, `shared`, and `system` buckets; folder paths are object-key prefixes, not relational tables. |
 | Redis | Cross-process Socket.IO messaging and temporary document-processing/cancellation state | Ephemeral keys; not the source of truth for users, chats, or indexed content. |
@@ -16,7 +16,7 @@ Temporal is used to orchestrate ingestion workflows. Its workflow history is man
 
 ## PostgreSQL
 
-`PostgresManager.initialize()` calls SQLAlchemy `Base.metadata.create_all()`. The ORM models and anonymous-feedback table are defined in `server/src/shared/connectors/postgres/models.py`; initialization creates missing tables but does not migrate existing columns or constraints. The database connection is configured by `DATABASE_URL` or the `POSTGRES_*` settings.
+Schema changes are versioned with Alembic under `packages/common/src/shared/connectors/postgres/migrations/`. Run `python DB_initialization.py` (the command used by Compose and the Helm pre-upgrade Job) or `alembic upgrade head` before starting services. `PostgresManager.initialize()` now verifies that an Alembic revision exists and never creates or alters tables. The initial migration creates missing tables and baselines existing `create_all` databases; it does not repair drift in already-existing tables. Back up production data and inspect legacy schemas before applying it. The database connection is configured by `DATABASE_URL` or the `POSTGRES_*` settings.
 
 | Table | Columns (type; `*` = primary key) | Constraints and indexes |
 | --- | --- | --- |
@@ -25,8 +25,11 @@ Temporal is used to orchestrate ingestion workflows. Its workflow history is man
 | `anonymous_message_feedback` | `user_message` TEXT, `assistant_message` TEXT, `rating` INTEGER, `timestamp` TIMESTAMPTZ | Contains no user ID, chat ID, message index, or row ID. Each submission is appended; submissions cannot be retrieved or updated by chat after saving. |
 | `token_usage` | `id` VARCHAR(255)*, `timestamp` TIMESTAMPTZ, `user` VARCHAR(320), `input` INTEGER, `output` INTEGER, `total` INTEGER, `model` VARCHAR(255), `provider` VARCHAR(100), `label` VARCHAR(255) | Indexes on `timestamp`, `user`, `model`, `provider`, and `label`. `total` is recorded as input plus output tokens. |
 | `model_limits` | `id` VARCHAR(255)*, `user_email` VARCHAR(320), `provider` VARCHAR(100), `model` VARCHAR(255), `tokens_limit` INTEGER, `limit_reset_period` VARCHAR(32), `resetting_datetime` TEXT | Unique `(user_email, provider, model)`; index on `user_email`. |
+| `user_preferences` | `user_email` VARCHAR(320)*, `preferences` JSON | Stores the per-user UI language and Google Workspace opt-in. |
+| `google_workspace_accounts` | `user_email` VARCHAR(320)*, `google_email` VARCHAR(320), `encrypted_credentials` TEXT, `connected_at` TIMESTAMPTZ | One encrypted token grant per AskMe account; email index supports status reporting. The Fernet key is deployment-managed and never stored in this table. |
+| `google_workspace_oauth_states` | `state` VARCHAR(128)*, `user_email` VARCHAR(320), `code_verifier` TEXT, `return_to` TEXT, `created_at` TIMESTAMPTZ | One-use OAuth state and PKCE verifier, consumed on callback; application code rejects states older than ten minutes. |
 
-The ORM does not declare foreign keys between these tables. Chat ownership is enforced in repository queries, and feedback submissions are checked against the authenticated user's chat before insertion. The application creates the relational schema through `docker/server/DB_initialization.py` or its startup initialization path.
+The ORM does not declare foreign keys between these tables. Chat ownership is enforced in repository queries, and feedback submissions are checked against the authenticated user's chat before insertion. Compose runs a one-shot `db-migrate` service before application services; Kubernetes runs the migration Job as a Helm pre-install/pre-upgrade hook.
 
 ### Chat attachment metadata
 
@@ -50,7 +53,7 @@ Databases that already have the former `message_feedback` table keep it unchange
 
 ### Evaluation runs (optional)
 
-Evaluation storage is configured separately in `server/config/evaluation.yaml`. The default `json` backend writes one `{run_id}.json` file per run beneath `data/eval_results`. When `storage.backend` is `postgres`, the evaluation storage creates and uses `evaluation_runs`:
+Evaluation storage is configured separately in `services/evaluation/config/evaluation.yaml`. The default `json` backend writes one `{run_id}.json` file per run under `services/evaluation/data/eval_results` when run locally; Compose sets `EVAL_JSON_DIR` to its mounted evaluation volume. When `storage.backend` is `postgres`, the evaluation service uses the Alembic-provisioned `evaluation_runs` table:
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -60,11 +63,11 @@ Evaluation storage is configured separately in `server/config/evaluation.yaml`. 
 | `payload` | JSONB, NOT NULL, default `{}` | Serialized `EvalRunResult`. |
 | `created_at` | TIMESTAMPTZ, default `NOW()` | Used to list recent runs. |
 
-This table is created on first use by `PostgresEvalStorage`, not by the ORM's `Base.metadata.create_all()`.
+This table is created/baselined by Alembic along with the core application schema. `PostgresEvalStorage` verifies the migration state and performs data queries only; it no longer issues DDL at runtime.
 
 ## Neo4j knowledge index
 
-The knowledge store is a property graph, not a fixed relational schema. The application writes one `(:Chunk)` node per indexed text chunk. `server/src/domain/knowledge/vector/manager.py` merges by `id` and sets `text`, `embedding`, and each property from the chunk's `metadata` map. Re-indexing a chunk with the same ID updates that node.
+The knowledge store is a property graph, not a fixed relational schema. The application writes one `(:Chunk)` node per indexed text chunk. `packages/common/src/domain/knowledge/vector/manager.py` merges by `id` and sets `text`, `embedding`, and each property from the chunk's `metadata` map. Re-indexing a chunk with the same ID updates that node.
 
 Metadata fields depend on the ingestion source and are not enforced by a Neo4j schema. The ingestion path supplies fields such as `knowledge_source_id`, `filename`, `page_number`, `visibility_groups`, `filetype`, `upload_datetime`, `uploaded_by`, `s3_bucket`, `s3_path`, `s3_page`, `og_filename`, `og_uri`, `source_kind`, and processing configuration. Chunking and table processing may add further metadata, including token counts. These fields support access filtering, document listing/deletion, provenance, and citations.
 
@@ -102,16 +105,16 @@ Redis is configured by `REDIS_URL` or the `REDIS_*` settings. It carries the Soc
 
 ## Reset local storage
 
-From the repository root, run `.\reset-storage.ps1` to stop the Docker Compose project and permanently remove only the Compose volumes for PostgreSQL, Neo4j, SeaweedFS/S3, Redis, Temporal, and evaluation results. The script also deletes `*.json` files directly inside the configured evaluation `json_dir` under `server/`. It does not remove other Compose volumes or non-JSON files. Review the printed targets and confirm the prompt before proceeding; use `.\reset-storage.ps1 -WhatIf` to preview. Stop any application services launched outside Compose before running the reset.
+From the repository root, run `.\reset-storage.ps1` to stop the Docker Compose project and permanently remove only the Compose volumes for PostgreSQL, Neo4j, SeaweedFS/S3, Redis, Temporal, and evaluation results. The script also deletes `*.json` files directly inside the configured evaluation `json_dir` under `services/evaluation/`. It does not remove other Compose volumes or non-JSON files. Review the printed targets and confirm the prompt before proceeding; use `.\reset-storage.ps1 -WhatIf` to preview. Stop any application services launched outside Compose before running the reset.
 
-After the script completes, the next app start recreates empty stores. For Compose, run `docker compose --file docker\docker-compose.yml --env-file server\config\secrets.env up -d`. This reset is explicit and one-shot; later restarts retain newly written data.
+After the script completes, the next app start recreates empty stores. For Compose, run `docker compose --file docker\docker-compose.yml --env-file config\secrets.env up -d`. This reset is explicit and one-shot; later restarts retain newly written data.
 
 ## Schema sources
 
-- PostgreSQL ORM models and initialization: `server/src/shared/connectors/postgres/models.py`, `server/src/shared/connectors/postgres/base.py`
-- PostgreSQL repositories: `server/src/shared/connectors/postgres/`
-- Neo4j indexes and document queries: `server/src/shared/connectors/neo4j/manager.py`
-- Neo4j chunk writes: `server/src/domain/knowledge/vector/manager.py`
-- S3 key and bucket handling: `server/src/shared/connectors/s3/manager.py`
-- Redis cancellation records: `server/src/shared/document_cancellation.py`
-- Evaluation storage: `server/src/features/evaluation/storage.py`, `server/config/evaluation.yaml`
+- PostgreSQL ORM models and initialization: `packages/common/src/shared/connectors/postgres/models.py`, `packages/common/src/shared/connectors/postgres/base.py`
+- PostgreSQL repositories: `packages/common/src/shared/connectors/postgres/`
+- Neo4j indexes and document queries: `packages/common/src/shared/connectors/neo4j/manager.py`
+- Neo4j chunk writes: `packages/common/src/domain/knowledge/vector/manager.py`
+- S3 key and bucket handling: `packages/common/src/shared/connectors/s3/manager.py`
+- Redis cancellation records: `packages/common/src/shared/document_cancellation.py`
+- Evaluation storage: `services/evaluation/evaluation/storage.py`, `services/evaluation/config/evaluation.yaml`

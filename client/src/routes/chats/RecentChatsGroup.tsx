@@ -25,12 +25,11 @@ import * as ContextMenu from "@radix-ui/react-context-menu"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
 import { Await, NavLink, useLocation, useNavigate } from "react-router-dom"
-import { Edit2, MessagesSquare, Plus, Search, Trash2 } from "lucide-react"
+import { Edit2, MessagesSquare, Search, Trash2 } from "lucide-react"
 import { FormEvent, Suspense, useEffect, useState } from "react"
 import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
 import { Alert } from "@/components/ui/alert"
 import Repeat from "@/components/ui/custom/repeat"
-import NewChatDialog from "./NewChatDialog"
 import SearchChatsDialog from "./SearchChatsDialog"
 
 function RecentChatsError({ open }: { open: boolean }) {
@@ -174,7 +173,13 @@ function RecentChatItem({
   )
 }
 
-function ResolvedRecentChats({ chats }: { chats: Chat[] }) {
+function ResolvedRecentChats({
+  chats,
+  onDeleted,
+}: {
+  chats: Chat[]
+  onDeleted: (chatId: string) => void
+}) {
   const [visibleChats, setVisibleChats] = useState(chats)
 
   useEffect(() => {
@@ -183,12 +188,20 @@ function ResolvedRecentChats({ chats }: { chats: Chat[] }) {
 
   const removeChat = (chatId: string) => {
     setVisibleChats((current) => current.filter((chat) => chat.id !== chatId))
+    onDeleted(chatId)
   }
   const renameChat = (chatId: string, name: string) => {
-    setVisibleChats((current) => current.map((chat) => chat.id === chatId ? { ...chat, name } : chat))
+    const last_edit = new Date().toISOString().replace(/-/g, "/").replace("T", " ").slice(0, 19)
+    setVisibleChats((current) => current.map((chat) =>
+      chat.id === chatId ? { ...chat, name, last_edit } : chat,
+    ))
   }
 
-  return visibleChats.slice(0, 5).map((chat) => (
+  const sortedChats = [...visibleChats].sort((left, right) =>
+    (right.last_edit ?? "").localeCompare(left.last_edit ?? ""),
+  )
+
+  return sortedChats.map((chat) => (
     <RecentChatItem
       key={chat.id}
       chat={chat}
@@ -201,35 +214,31 @@ function ResolvedRecentChats({ chats }: { chats: Chat[] }) {
 function RecentChatsGroup({
   chats,
   open,
+  onDeleted,
 }: {
   chats: Chat[] | Promise<Chat[]>
   open: boolean
+  onDeleted: (chatId: string) => void
 }) {
   const [searchOpen, setSearchOpen] = useState(false)
 
   return (
     <SidebarGroup>
-      <SidebarGroupLabel><Trans>Recent chats</Trans></SidebarGroupLabel>
+      <SidebarGroupLabel><Trans>Chats</Trans></SidebarGroupLabel>
       <SidebarGroupAction
-        className="right-10"
         aria-label={t`Search chats`}
         title={t`Search chats`}
         onClick={() => setSearchOpen(true)}
       >
         <Search />
       </SidebarGroupAction>
-      <NewChatDialog>
-        <SidebarGroupAction aria-label={t`New chat`} title={t`New chat`}>
-          <Plus /> <span className="sr-only"><Trans>New chat</Trans></span>
-        </SidebarGroupAction>
-      </NewChatDialog>
       <SearchChatsDialog chats={chats} open={searchOpen} onOpenChange={setSearchOpen} />
-      <SidebarGroupContent>
+      <SidebarGroupContent className="max-h-[40vh] overflow-y-auto overscroll-contain">
         <SidebarMenu>
           <Suspense fallback={<Repeat times={5}><SidebarMenuSkeleton showIcon /></Repeat>}>
             <Await resolve={chats} errorElement={<RecentChatsError open={open} />}>
               {(resolvedChats: Chat[]) => (
-                <ResolvedRecentChats chats={resolvedChats} />
+                <ResolvedRecentChats chats={resolvedChats} onDeleted={onDeleted} />
               )}
             </Await>
           </Suspense>

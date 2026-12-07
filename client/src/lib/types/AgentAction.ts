@@ -22,11 +22,8 @@ export type AgentActionPhase =
   | "error"
   // Phase 48.A — HITL approval surfacing. A HITL-gated tool call that
   // blocks on operator approval emits this phase BEFORE blocking.
-  // The chip renders Approve / Deny inline action buttons that POST
-  // to `/api/general/v0/chats/{chatId}/approvals/{taskId}`. The
-  // matching resolution emit reuses the same correlation id and
-  // collapses onto this chip with phase=complete (approved) or
-  // phase=error (denied / timeout).
+  // The chip shows a neutral waiting state while the chat's approval
+  // card presents the decision controls. This is not a tool failure.
   | "awaiting_approval";
 
 export type AgentActionFrame = {

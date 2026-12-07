@@ -14,8 +14,8 @@ use it to deploy the application workloads to a managed Kubernetes cluster.
 
 ## 1. Production architecture and prerequisites
 
-The chart deploys the frontend, Flask/Socket.IO gateway, API microservices,
-and a Temporal worker. Before installing it, provide:
+The chart deploys the frontend, domain API microservices, a dedicated
+Socket.IO service, and a Temporal worker. Before installing it, provide:
 
 - A supported Kubernetes cluster and an ingress controller/load balancer with
   a DNS name and TLS certificate.
@@ -45,8 +45,8 @@ kubectl config use-context docker-desktop
 kubectl get nodes
 ```
 
-Install Helm if it is not already available. Build or publish the backend,
-frontend, and (if needed) code-sandbox images as described below, and make
+Install Helm if it is not already available. Build or publish the backend and
+frontend images as described below, and make
 their repositories and tags available in a local values file. Docker Desktop
 clusters can use locally built images depending on the cluster/image-store
 configuration; otherwise push the images to a registry accessible from the
@@ -78,22 +78,37 @@ production capacity, availability, or security.
 ## 2. Build and publish Docker images
 
 Build immutable, versioned images from the repository root. Prefer a release
-version or commit SHA rather than `latest`:
+version or commit SHA rather than `latest`. The production build Compose file
+builds the backend runtime image and the static Nginx frontend image; it does
+not start application containers or production dependencies:
+
+The backend runtime is configured with CPU-only PyTorch wheels. For GPU-backed
+inference, switch the PyTorch source to a CUDA-compatible wheel and validate it
+against the GPU node's driver/runtime before publishing the image.
 
 ```bash
-docker build -f docker/services/Dockerfile \
-  -t REGISTRY/ai-enterprise-assistant-backend:TAG .
-docker build -f docker/client/Dockerfile.production \
-  -t REGISTRY/ai-enterprise-assistant-frontend:TAG .
-docker build -f docker/code-sandbox/Dockerfile \
-  -t REGISTRY/ai-enterprise-assistant-code-sandbox:TAG docker/code-sandbox
-
+BACKEND_IMAGE=REGISTRY/ai-enterprise-assistant-backend:TAG \
+FRONTEND_IMAGE=REGISTRY/ai-enterprise-assistant-frontend:TAG \
+docker compose --file docker/docker-compose.production-build.yml build
 docker push REGISTRY/ai-enterprise-assistant-backend:TAG
 docker push REGISTRY/ai-enterprise-assistant-frontend:TAG
-docker push REGISTRY/ai-enterprise-assistant-code-sandbox:TAG
 ```
 
-The code-sandbox image is only required when enabling that optional feature.
+On PowerShell, set the two image variables before building:
+
+```powershell
+$env:BACKEND_IMAGE = "REGISTRY/ai-enterprise-assistant-backend:TAG"
+$env:FRONTEND_IMAGE = "REGISTRY/ai-enterprise-assistant-frontend:TAG"
+docker compose --file docker/docker-compose.production-build.yml build
+docker push $env:BACKEND_IMAGE
+docker push $env:FRONTEND_IMAGE
+```
+
+For local development, use `docker/docker-compose.yml`; it runs a Vite dev
+server and development-oriented infrastructure. Do not use that stack as a
+production deployment. Production runtime and infrastructure are described in
+the Helm workflow below.
+
 Use your cloud registry's authentication method; prefer workload/managed
 identity for the cluster's image pulls rather than long-lived registry
 passwords. If the cluster cannot use identity-based pulls, configure
@@ -172,16 +187,15 @@ Use the cloud provider's supported ingress/load-balancer and certificate
 integration, or an approved ingress controller with cert-manager. Configure
 the chart's `ingress.className`, `ingress.hosts`, `ingress.tls`, and any
 controller-specific annotations in the private values file. The chart routes
-web traffic through its frontend service, which proxies API and Socket.IO
-requests to the gateway.
+web traffic through its frontend service, which sends chat, knowledge, and
+Socket.IO requests to their owning services.
 
 ## 4. Configure secrets and Helm values
 
 Create the namespace and a Kubernetes Secret before installation. The Secret
-must include `FLASK_SECRET_KEY`, `JWT_SECRET`, and `SECRET`, plus the passwords,
+must include `JWT_SECRET` and `SECRET`, plus the passwords,
 provider API keys, and other credential variables required by the enabled
-services. Keep `FLASK_SECRET_KEY` stable across gateway replicas and
-deployments. Example (replace the placeholder values locally; do not commit
+services. Example (replace the placeholder values locally; do not commit
 the resulting command or secret file):
 
 ```bash
@@ -196,18 +210,52 @@ they are base64-encoded; enable encryption at rest and restrict access with
 RBAC. Never put secrets in Helm values committed to Git, image layers, shell
 history, or CI logs.
 
-Set `backend.existingSecret` to the Secret name. Put non-secret connection
+Set `backend.existingSecret` to the Secret name. The chart references only each
+service's explicit `secretKeys` and `optionalSecretKeys`; it does not inject
+the complete Secret into pods. Set `productionMode: true` and
+`backend.env.APP_ENV: production` in the private values file. Supply SHA-256
+image digests for backend, frontend, and OPA. Enable NetworkPolicy and define
+egress rules for the specific managed dependencies and model providers used by
+the deployment. Put non-secret connection
 settings under `backend.env`, including the external service hostnames and
 ports, `TEMPORAL_ENABLED`, and any service-specific settings. Configure the
 Temporal address and namespace under `temporal`. Set the backend, frontend,
-and (if enabled) code-sandbox image repositories and immutable tags in the
-private values file. The chart's defaults are examples, not production
+  and immutable tags in the private values file. The chart's defaults are examples, not production
 credentials or sizing.
+Provision a separate high-entropy `TEMPORAL_ACTIVITY_JWT_SECRET` for the
+orchestration worker and document activity services; do not reuse the public
+user-token signing key.
+If the evaluation service is enabled, include `EVALUATION_API_KEY` in the
+Secret; production requests to non-health evaluation routes require the
+`X-Evaluation-API-Key` header.
 
-The chart's optional document-staging and code-sandbox volumes use existing
-PVCs. A claim mounted by multiple pods/nodes must support the required
-ReadWriteMany access mode. Prefer durable object storage for documents rather
-than pod-local storage.
+For optional Google Workspace access, put `GOOGLE_OAUTH_CLIENT_ID`,
+`GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_WORKSPACE_REDIRECT_URI`, and the stable
+`GOOGLE_WORKSPACE_TOKEN_ENCRYPTION_KEY` in the backend Secret, and set
+`ENABLE_GOOGLE_WORKSPACE=true` in backend environment values. Ensure the chat
+service receives these settings and the encryption key. Its containers must be
+able to launch `uvx workspace-mcp` and reach Google's OAuth and Workspace APIs.
+For multiple chat replicas, configure shared HITL storage with
+`HITL_REDIS_URL` so approval requests can be resolved across pods.
+Follow the [Google Workspace Integration guide](google_workspace_integration.md)
+for redirect URI, OAuth consent, scope, and key-rotation details.
+
+The chart's optional document-staging volume uses an existing PVC. A claim
+mounted by multiple pods/nodes must support the required ReadWriteMany access
+mode. Prefer durable object storage for documents rather than pod-local storage.
+
+The smolagents CodeAgent requires a dedicated Docker daemon reachable through
+`DOCKER_HOST`. Configure that endpoint in the backend Secret, and set
+`SMOLAGENTS_DOCKER_BIND_HOST`, `SMOLAGENTS_DOCKER_PORT`,
+`SMOLAGENTS_DOCKER_NETWORK`, and `SMOLAGENTS_SEARXNG_URL` so the chat pod can
+reach the DockerExecutor's Jupyter Kernel Gateway port and the sandbox can
+reach only the authorized SearXNG service. The configured Docker bridge should
+disable IP masquerading, but do not rely on that alone for egress isolation.
+Enforce firewall restrictions on the dedicated Docker daemon and firewall
+host-gateway access. The network must exist on the dedicated Docker daemon. Do
+not mount the node's unrestricted Docker
+socket into application pods; protect the Docker API with TLS/authentication
+and firewall host-gateway access from sandbox containers.
 
 ## 5. Install and verify
 
@@ -234,18 +282,25 @@ updates:
 
 ```bash
 kubectl --namespace askme get deployments,pods,services,ingress
-kubectl --namespace askme rollout status deployment/askme-ai-enterprise-assistant-gateway
-kubectl --namespace askme logs deployment/askme-ai-enterprise-assistant-gateway
+kubectl --namespace askme rollout status deployment/askme-chat-service
+kubectl --namespace askme rollout status deployment/askme-knowledge-service
+kubectl --namespace askme rollout status deployment/askme-realtime-service
 ```
 
 The command above uses the chart's default release and chart names; if you set
-`fullnameOverride` or use another Helm release name, use the generated gateway
-Deployment name shown by `kubectl get deployments`.
+`fullnameOverride` or use another Helm release name, use the generated
+Deployment names shown by `kubectl get deployments`.
 
-The Helm pre-install/pre-upgrade hook initializes SQLAlchemy tables. This is
-not a versioned database migration system; back up the database and review
-schema changes before upgrades. Roll back application releases with Helm only
-after confirming database compatibility.
+The Helm pre-install/pre-upgrade hook runs Alembic migrations. Back up the
+database and review schema changes before upgrades. The baseline migration
+handles missing tables and records the initial revision for existing
+`create_all` databases, but it does not fix drift in existing columns or
+constraints. Roll back application releases with Helm only after confirming
+database compatibility; use a tested migration downgrade or restore plan for
+schema changes. Before the first rollout of service-bound Temporal activity
+queues, stop new document submissions and let existing workflows drain. The
+workflow version marker and synchronous compatibility adapters support old
+histories, but rehearse mixed-version worker rollout and rollback in staging.
 
 ## 6. Provider service mapping
 
@@ -273,20 +328,28 @@ specific, secured connectivity design requires it.
 
 - Enable TLS and secure DNS; restrict cluster and service access to the
   required networks and identities.
+- Keep Redis reachable by auth and realtime services: login attempts are
+  rate-limited by IP and repeated invalid credentials trigger a temporary
+  account/IP lockout. Authentication fails closed if the throttle store is
+  unavailable. Configure Redis persistence/HA and set appropriate
+  `LOGIN_*` limits for the expected login volume.
 - Configure database backups and regularly test restores. Set connection
   limits and pool sizes to account for every backend replica.
 - Monitor workload health, latency, errors, resource use, queue depth, and
   dependency availability. Set alerts and test incident/restore procedures.
-- Set resource requests and limits for each workload. Scale the gateway and
-  stateless API services only after validating their replica-safety and
-  external dependency capacity. The chart provides an optional CPU HPA for the
-  gateway; it does not configure worker autoscaling from Temporal backlog.
-- A restarted pod can interrupt work that still uses process-local FastAPI
-  `BackgroundTasks`. Do not treat an HTTP 202 response as durable acceptance
-  unless that execution path has been moved to Temporal.
-- Keep the optional code-execution sandbox disabled until cluster
-  NetworkPolicy enforcement and shared-storage isolation have been validated.
-  When enabled, verify that the CNI enforces the chart's deny-all policy.
+- Centralize structured `audit_event` records for document authorization and
+  HITL decisions. Configure access-controlled retention; audit metadata avoids
+  prompt/tool argument contents but includes actor and document/request IDs.
+- Set resource requests and limits for each workload. Scale stateless API and
+  realtime services only after validating replica-safety and external
+  dependency capacity. The chart does not configure worker autoscaling from
+  Temporal backlog.
+- Document processing is queued and retried by Temporal workers; exercise
+  worker/service restarts to verify idempotent writes and deletes before launch.
+- Keep CodeAgent execution disabled until the dedicated Docker daemon, secure
+  Docker API connection, published Jupyter port, sandbox resource limits, and
+  internal SearXNG-only network have been validated. Firewall host-gateway
+  access from sandbox containers and test cleanup under failure/cancellation.
 - Pin and scan base images and dependencies, use a controlled release process,
   and test upgrades in a staging environment before production.
 

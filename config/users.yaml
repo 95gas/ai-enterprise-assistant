@@ -1,0 +1,6 @@
+credentials:
+  token_limit_enabled: true
+  default_values:
+    tot_token_limit: 1000000
+    tot_limit_reset_period: day
+  groups: {}

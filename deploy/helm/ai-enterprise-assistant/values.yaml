@@ -6,9 +6,11 @@ backend:
     repository: ghcr.io/95gas/ai-enterprise-assistant-backend
     tag: "0.1.0"
     pullPolicy: IfNotPresent
+    digest: ""
   existingSecret: ai-enterprise-assistant-secrets
   imagePullSecrets: []
-  env: {}
+  env:
+    TEMPORAL_ENABLED: "true"
   resources:
     requests:
       cpu: 250m
@@ -17,30 +19,40 @@ backend:
       cpu: "2"
       memory: 4Gi
 
+codeAgent:
+  enabled: false
+  securityValidated: false
+
+opa:
+  image:
+    repository: openpolicyagent/opa
+    tag: "1.4.2"
+    pullPolicy: IfNotPresent
+    digest: ""
+  replicas: 2
+  port: 8181
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
 temporal:
   address: temporal:7233
   namespace: default
 
+realtime:
+  # Set this to the browser-facing origins served by the frontend ingress.
+  allowedOrigins: "https://askme.example.com"
+
 services:
-  gateway:
-    enabled: true
-    replicas: 2
-    port: 8080
-    command: ["gunicorn"]
-    args: ["--worker-class", "gthread", "--workers", "1", "--threads", "100", "--bind", "0.0.0.0:8080", "wsgi:app"]
-    readinessPath: /healthcheck
-    livenessPath: /healthz
-    resources:
-      requests: { cpu: 500m, memory: 1Gi }
-      limits: { cpu: "2", memory: 4Gi }
-    autoscaling:
-      enabled: false
-      minReplicas: 2
-      maxReplicas: 10
-      targetCPUUtilizationPercentage: 70
   auth-service:
     enabled: true
-    replicas: 1
+    replicas: 2
+    secretKeys: [JWT_SECRET, SECRET, POSTGRES_PASSWORD, REDIS_PASSWORD]
+    optionalSecretKeys: [DATABASE_URL]
     port: 8000
     portEnv: AUTH_SERVICE_PORT
     command: ["python", "-m", "src.features.authentication.app"]
@@ -48,23 +60,72 @@ services:
     livenessPath: /healthcheck
   chat-service:
     enabled: true
-    replicas: 1
+    replicas: 2
+    secretKeys:
+      - JWT_SECRET
+      - SECRET
+      - POSTGRES_PASSWORD
+      - REDIS_PASSWORD
+      - HITL_REDIS_URL
+    optionalSecretKeys:
+      - DATABASE_URL
+      - OPENROUTER_API_KEY
+      - OPENAI_API_KEY
+      - AZURE_CHAT_API_KEY
+      - AZURE_EMBEDDING_API_KEY
+      - GOOGLE_OAUTH_CLIENT_SECRET
+      - GOOGLE_WORKSPACE_TOKEN_ENCRYPTION_KEY
+      - GOOGLE_PSE_API_KEY
+      - SHAREPOINT_CLIENT_SECRET
+      - FILESYSTEM_AGENT_TOKENS
     port: 8000
     portEnv: CHAT_SERVICE_PORT
     command: ["python", "-m", "src.features.rag.chat.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
-  rag-service:
+    extraEnv:
+      - name: AUTH_COOKIE_SECURE
+        value: "true"
+  knowledge-service:
     enabled: true
-    replicas: 1
+    configName: knowledge-service
+    replicas: 2
+    secretKeys:
+      - JWT_SECRET
+      - SECRET
+      - POSTGRES_PASSWORD
+      - NEO4J_PASSWORD
+      - S3_PASSWORD
+      - REDIS_PASSWORD
+    optionalSecretKeys:
+      - DATABASE_URL
+      - OPENROUTER_API_KEY
+      - OPENAI_API_KEY
+      - AZURE_CHAT_API_KEY
+      - AZURE_EMBEDDING_API_KEY
     port: 8000
-    portEnv: RAG_SERVICE_PORT
+    portEnv: KNOWLEDGE_SERVICE_PORT
     command: ["python", "-m", "src.features.rag.knowledge.api.app"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
+  realtime-service:
+    enabled: true
+    replicas: 2
+    secretKeys: [REDIS_PASSWORD]
+    port: 8000
+    command: ["python", "-m", "uvicorn", "src.features.realtime.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    readinessPath: /healthcheck
+    livenessPath: /healthcheck
+    extraEnv:
+      - name: AUTH_COOKIE_SECURE
+        value: "true"
+      - name: SOCKETIO_ALLOWED_ORIGINS
+        value: "{{ .Values.realtime.allowedOrigins }}"
   md-maker:
     enabled: true
     replicas: 1
+    secretKeys: [JWT_SECRET, SECRET, TEMPORAL_ACTIVITY_JWT_SECRET, POSTGRES_PASSWORD, NEO4J_PASSWORD, S3_PASSWORD, REDIS_PASSWORD]
+    optionalSecretKeys: [DATABASE_URL, OPENROUTER_API_KEY, OPENAI_API_KEY, AZURE_CHAT_API_KEY, AZURE_EMBEDDING_API_KEY]
     port: 8000
     command: ["python", "-m", "uvicorn", "src.features.md_maker.app:app", "--host", "0.0.0.0", "--port", "8000"]
     readinessPath: /healthcheck
@@ -72,13 +133,17 @@ services:
   md-ingestor:
     enabled: true
     replicas: 1
+    secretKeys: [JWT_SECRET, SECRET, TEMPORAL_ACTIVITY_JWT_SECRET, POSTGRES_PASSWORD, NEO4J_PASSWORD, S3_PASSWORD, REDIS_PASSWORD]
+    optionalSecretKeys: [DATABASE_URL, OPENROUTER_API_KEY, OPENAI_API_KEY, AZURE_CHAT_API_KEY, AZURE_EMBEDDING_API_KEY]
     port: 8000
     command: ["python", "-m", "uvicorn", "src.features.md_ingestor.app:app", "--host", "0.0.0.0", "--port", "8000"]
     readinessPath: /healthcheck
     livenessPath: /healthcheck
   temporal-worker:
     enabled: true
-    replicas: 1
+    replicas: 2
+    secretKeys: [JWT_SECRET, SECRET, TEMPORAL_ACTIVITY_JWT_SECRET]
+    optionalSecretKeys: [DATABASE_URL, POSTGRES_PASSWORD, NEO4J_PASSWORD, S3_PASSWORD, OPENROUTER_API_KEY, OPENAI_API_KEY, AZURE_CHAT_API_KEY, AZURE_EMBEDDING_API_KEY]
     command: ["python", "-m", "src.features.temporal.worker"]
     extraEnv:
       - name: TEMPORAL_ENABLED
@@ -90,6 +155,8 @@ services:
   evaluation:
     enabled: false
     replicas: 1
+    secretKeys: [JWT_SECRET, SECRET, EVALUATION_API_KEY]
+    optionalSecretKeys: [DATABASE_URL, POSTGRES_PASSWORD, OPENROUTER_API_KEY, OPENAI_API_KEY, AZURE_CHAT_API_KEY]
     port: 8012
     command: ["uvicorn", "src.features.evaluation.app:app", "--host", "0.0.0.0", "--port", "8012", "--log-level", "info", "--loop", "asyncio"]
     readinessPath: /evaluate/health
@@ -104,6 +171,7 @@ frontend:
     repository: ghcr.io/95gas/ai-enterprise-assistant-frontend
     tag: "0.1.0"
     pullPolicy: IfNotPresent
+    digest: ""
   replicas: 2
   resources:
     requests:
@@ -120,21 +188,37 @@ sharedStorage:
 migration:
   enabled: true
   backoffLimit: 3
+  secretKeys: [POSTGRES_PASSWORD, JWT_SECRET, SECRET]
+  optionalSecretKeys: [DATABASE_URL]
 
-codeSandbox:
+productionMode: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
   enabled: false
-  existingClaim: ""
-  image:
-    repository: ghcr.io/95gas/ai-enterprise-assistant-code-sandbox
-    tag: "0.1.0"
-    pullPolicy: IfNotPresent
-  resources:
-    requests:
-      cpu: 250m
-      memory: 256Mi
-    limits:
-      cpu: "1"
-      memory: 768Mi
+  # Add only the private CIDRs/namespace-selector destinations required by the
+  # selected managed services. Empty by design: production validation requires it.
+  additionalEgress: []
+  ingressControllerNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: ingress-nginx
 
 ingress:
   enabled: false

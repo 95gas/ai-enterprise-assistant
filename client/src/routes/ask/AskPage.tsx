@@ -1,4 +1,4 @@
-import chatCompletion, { cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages } from "@/api/chat"
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
@@ -11,8 +11,8 @@ import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket"
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message"
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { defer, useLoaderData, useRevalidator } from "react-router-dom"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { defer, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -21,6 +21,8 @@ import { ChatModelStatus } from "@/lib/types/ChatModelStatus"
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth"
 import { notifyTokenUsageUpdated } from "@/api/usage"
+import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
+import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 
 function AskPage() {
   const { user } = useAuth()
@@ -32,6 +34,8 @@ function AskPage() {
   // would still see the literal "New chat" placeholder; schedule
   // a single delayed revalidation 3 s after the closing envelope.
   const revalidator = useRevalidator()
+  const navigate = useNavigate()
+  const location = useLocation()
 
   const [openDocuments, setOpenDocuments] = useState(false)
   const socket = useSocket()
@@ -40,6 +44,9 @@ function AskPage() {
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
+  const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
+  const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
+  const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
 
   const [tokensBlock, setTokensBlock] = useState(false)
   const dateBlock = useMemo(() => {
@@ -61,14 +68,36 @@ function AskPage() {
 
   const [messages, setMessages] = useState<Message[]>([])
   const [chat, setChat] = useState<Chat | undefined>(undefined)
+  const [draftChatName, setDraftChatName] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
+  const [activeTurnConflictChatId, setActiveTurnConflictChatId] = useState<string | null>(null)
   const activeRequest = useRef<AbortController | null>(null)
   const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
+  const streamFrame = useRef<number | null>(null)
+  const pendingStreamText = useRef<string | undefined>()
+  const pendingActionFrames = useRef<AgentActionFrame[]>([])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end", inline: "center" })
+    const state = location.state as { draftChatName?: unknown } | null
+    if (typeof state?.draftChatName !== "string") return
+
+    setDraftChatName(state.draftChatName)
+    navigate(location.pathname, { replace: true, state: null })
+  }, [location.key, location.pathname, location.state, navigate])
+
+  const clearPendingStreamUpdates = useCallback(() => {
+    if (streamFrame.current !== null) {
+      window.cancelAnimationFrame(streamFrame.current)
+      streamFrame.current = null
+    }
+    pendingStreamText.current = undefined
+    pendingActionFrames.current = []
+  }, [])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end", inline: "center" })
   }, [messages, latestUserMessage, latestAssistantMessage, agentActions, loading])
 
   const [openDocument, setOpenDocument] = useState<DocumentSource>()
@@ -89,6 +118,33 @@ function AskPage() {
   }, [user, data.chatModelStatus])
 
   useEffect(() => {
+    let cancelled = false
+    getGoogleWorkspaceStatus()
+      .then((status) => {
+        if (cancelled) return
+        setGoogleWorkspace(status)
+        if (status.connected && sessionStorage.getItem("google-workspace-enable-turn") === "1") {
+          sessionStorage.removeItem("google-workspace-enable-turn")
+          setUseGoogleWorkspace(true)
+        }
+      })
+      .catch((error) => console.warn("Google Workspace status is unavailable:", error))
+    return () => { cancelled = true }
+  }, [])
+
+  const waitForApproval = (approval: ChatApprovalRequest) => new Promise<ChatApprovalChoice>((resolve) => {
+    setPendingApproval({
+      ...approval,
+      resolve: (decision) => {
+        setPendingApproval(null)
+        clearPendingStreamUpdates()
+        setAgentActions([])
+        resolve(decision)
+      },
+    })
+  })
+
+  useEffect(() => {
     if (chat?.id) {
       // Phase 44 — dispatch by payload shape. Action frames feed the
       // chip row; strings feed the streaming text bubble; the closing
@@ -96,20 +152,35 @@ function AskPage() {
       socket.on(`chat-${chat.id}`, (data) => {
         if (stoppingRef.current) return
         if (isAgentActionFrame(data)) {
-          setAgentActions(prev => [...prev, data])
+          pendingActionFrames.current.push(data)
+        } else if (typeof data === "string") {
+          pendingStreamText.current = data
+        } else {
           return
         }
-        if (typeof data === "string") {
-          setLatestAssistantMessage(data)
+
+        // Coalesce high-frequency socket events so long markdown responses
+        // do not trigger a full render for every individual chunk.
+        if (streamFrame.current === null) {
+          streamFrame.current = window.requestAnimationFrame(() => {
+            streamFrame.current = null
+            const text = pendingStreamText.current
+            const frames = pendingActionFrames.current
+            pendingStreamText.current = undefined
+            pendingActionFrames.current = []
+            if (text !== undefined) setLatestAssistantMessage(text)
+            if (frames.length > 0) setAgentActions((previous) => [...previous, ...frames])
+          })
         }
       })
 
       return () => {
         socket.off(`chat-${chat.id}`)
+        clearPendingStreamUpdates()
       }
     }
 
-  }, [socket, chat])
+  }, [socket, chat, clearPendingStreamUpdates])
 
   const callChatCompletion = async (
     oldMessages: Message[],
@@ -123,10 +194,11 @@ function AskPage() {
 
     try {
       if (tmpChat === undefined) {
-        const req = await newChat(null)
+        const req = await newChat(draftChatName)
         if (req.ok) {
           tmpChat = await req.json() as Chat
           setChat(tmpChat)
+          setDraftChatName(null)
         }
       }
       if (controller.signal.aborted) {
@@ -189,8 +261,13 @@ function AskPage() {
           workspaceFiles,
           uploadedFiles,
           controller.signal,
-        ).then((res) => {
+          null,
+          0,
+          useGoogleWorkspace,
+          waitForApproval,
+        ).then(async (res) => {
           if (controller.signal.aborted || stoppingRef.current) return
+          clearPendingStreamUpdates()
           notifyTokenUsageUpdated()
           const responseAnswer = typeof res.answer === "string" ? res.answer : ""
           if (!responseAnswer.trim()) {
@@ -233,12 +310,24 @@ function AskPage() {
           })
 
           const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
-          saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
+          const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
           if (generatedChatName) {
             setChat({...chatForRequest, name: generatedChatName})
           }
+          if (oldMessages.length === 0 && saveResponse.ok) {
+            navigate(`/chats/${chatForRequest.id}`)
+          }
         }).catch((error) => {
           if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
+            return
+          }
+          if (error instanceof ActiveChatTurnError) {
+            setActiveTurnConflictChatId(chatForRequest.id)
+            setLatestAssistantMessage(t`Another response is still active for this chat. Stop it below before retrying.`)
+            setMessage(userMessage.content)
+            setLatestUserMessage(undefined)
+            setLatestUserTimestamp(undefined)
+            activeTurn.current = null
             return
           }
           setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
@@ -268,8 +357,27 @@ function AskPage() {
   }
 
   const onStop = async () => {
+    if (activeTurnConflictChatId) {
+      if (stopping) return
+      setStopping(true)
+      try {
+        const stopped = await cancelActiveChatTurn(activeTurnConflictChatId)
+        setActiveTurnConflictChatId(stopped ? null : activeTurnConflictChatId)
+        setLatestAssistantMessage(stopped
+          ? t`The active response was stopped. You can retry your message now.`
+          : t`Cancellation was requested, but the response is still active. Try stopping it again in a moment.`)
+      } catch (error) {
+        console.error("Unable to cancel the active response:", error)
+        window.alert(t`Unable to stop the active response. Please try again.`)
+      } finally {
+        setStopping(false)
+      }
+      return
+    }
     const controller = activeRequest.current
     if (!controller || stopping) return
+    clearPendingStreamUpdates()
+    pendingApproval?.resolve("deny")
     setStopping(true)
     stoppingRef.current = true
     setLatestAssistantMessage(undefined)
@@ -295,6 +403,9 @@ function AskPage() {
         if (!response.ok) {
           throw new Error(`Failed to save stopped conversation (${response.status}).`)
         }
+        if (turn.oldMessages.length === 0) {
+          navigate(`/chats/${chat.id}`)
+        }
         activeTurn.current = null
       }
       if (activeRequest.current === controller) activeRequest.current = null
@@ -313,6 +424,7 @@ function AskPage() {
 
   const onSend = async () => {
     if (!chatModel) return
+    clearPendingStreamUpdates()
     const userQuestion = message
     setHideStreamingCitations(uploadedFiles.length > 0)
     setLatestUserMessage(userQuestion)
@@ -337,13 +449,13 @@ function AskPage() {
     await callChatCompletion(oldMessages, userMessage)
   }
 
-  const onSourceClick = (source: Source, referenceId?: number) => {
+  const onSourceClick = useCallback((source: Source, referenceId?: number) => {
     if (source.type === "docs") {
       setOpenDocuments(true)
       setOpenDocument(source)
       setInitialReferenceId(referenceId)
     }
-  }
+  }, [])
 
   return (
     <div className="w-full flex flex-col h-screen">
@@ -372,6 +484,7 @@ function AskPage() {
                     hideCitations={hideStreamingCitations}
                   />
                 )}
+                {pendingApproval && <ChatApprovalCard approval={pendingApproval} />}
                 <div className="pt-[18.5rem]" ref={bottomRef} />
               </div>
             </div>
@@ -382,7 +495,21 @@ function AskPage() {
               chatModel={chatModel}
               workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
               uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
+              useGoogleWorkspace={useGoogleWorkspace}
+              onUseGoogleWorkspaceChange={setUseGoogleWorkspace}
+              googleWorkspaceAvailable={googleWorkspace.available}
+              googleWorkspaceEnabled={googleWorkspace.enabled}
+              googleWorkspaceConnected={googleWorkspace.connected}
+              onConnectGoogleWorkspace={() => {
+                sessionStorage.setItem("google-workspace-enable-turn", "1")
+                void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {
+                  sessionStorage.removeItem("google-workspace-enable-turn")
+                  console.error("Google OAuth could not be started:", error)
+                })
+              }}
               loading={loading}
+              activeTurnConflict={activeTurnConflictChatId !== null}
+              stopping={stopping}
               onSend={onSend}
               onStop={onStop}
             />
@@ -448,7 +575,7 @@ const AskRoute: Route = {
     return defer({ chatWithMessages, chatModelStatus })
   },
   handle: {
-    getPageName: () => import.meta.env.VITE_NAME,
+    getPageName: () => t`New chat`,
     getPageSidebar: () => ({
       group: "workarea",
       icon: <BotMessageSquare className='h-4 w-4'/>

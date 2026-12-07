@@ -40,4 +40,6 @@ const Toggle = React.forwardRef<
 
 Toggle.displayName = TogglePrimitive.Root.displayName
 
+// Variant helpers are intentionally exported for composition in other controls.
+// eslint-disable-next-line react-refresh/only-export-components
 export { Toggle, toggleVariants }

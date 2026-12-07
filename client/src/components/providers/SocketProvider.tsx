@@ -1,12 +1,23 @@
 import { createContext, PropsWithChildren, useEffect, useState } from "react";
 import io, { Socket } from 'socket.io-client';
+import useAuth from '@/lib/hooks/useAuth';
 
 const SocketContext = createContext<Socket | undefined>(undefined)
 
 function SocketProvider({ children }: PropsWithChildren) {
-  const [socket] = useState<Socket>(() => io({ autoConnect: false }))
+  const { user } = useAuth();
+  // Realtime-service accepts authenticated browser sessions only. WebSocket-only
+  // transport avoids Socket.IO polling's sticky-session requirement.
+  const [socket] = useState<Socket>(() =>
+    io({ autoConnect: false, transports: ["websocket"] }),
+  )
 
   useEffect(() => {
+    if (!user) {
+      socket.disconnect();
+      return;
+    }
+
     /* NOTE: could be nice to use different namespaces for chats and documents
      * but for now prepending the namespace to the message is enough
      */
@@ -33,7 +44,7 @@ function SocketProvider({ children }: PropsWithChildren) {
       socket.off("connect_error", onConnectError)
       socket.disconnect()
     }
-  }, [socket])
+  }, [socket, user])
 
   return (
     <SocketContext.Provider value={socket}>

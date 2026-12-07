@@ -1,0 +1,51 @@
+{{- $root := . -}}
+{{- range $name, $service := .Values.services }}
+{{- if and $service.enabled $root.Values.podDisruptionBudget.enabled (gt (int ($service.replicas | default 1)) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "assistant.fullname" $root }}-{{ $name }}
+  labels:
+    {{- include "assistant.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  minAvailable: {{ $root.Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: {{ $name }}
+{{- end }}
+{{- end }}
+{{- if and .Values.frontend.enabled .Values.podDisruptionBudget.enabled (gt (int .Values.frontend.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "assistant.fullname" . }}-frontend
+  labels:
+    {{- include "assistant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: frontend
+{{- end }}
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.opa.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "assistant.fullname" . }}-opa
+  labels:
+    {{- include "assistant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: opa
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: opa
+{{- end }}

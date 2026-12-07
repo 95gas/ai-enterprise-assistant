@@ -1,0 +1,13 @@
+Examples (the request below is already standalone; each distinct goal has its own goal_id):
+- "Hi there!" -> tasks: []
+- "Thanks, that's all." -> tasks: []
+- "Translate this sentence to French: Hello world" -> tasks: []
+- "Find our refund policy." -> tasks: [{"goal_id": 1, "action": "document_search", "sub_query": "refund policy", "reason": "Internal policy document."}]
+- "Find the latest email I received." -> tasks: [{"goal_id": 1, "action": "workspace", "sub_query": "Find and read the latest received email in the user's Gmail mailbox", "reason": "The user asked about their mailbox."}]
+- "Find the email policy in the company documents." -> tasks: [{"goal_id": 1, "action": "document_search", "sub_query": "email policy in company documents", "reason": "The user explicitly asked about internal documents."}]
+- "Find the latest email in Gmail and compare it with the HR policy in internal documents." -> tasks: [{"goal_id": 1, "action": "workspace", "sub_query": "Find and read the latest received email in Gmail", "reason": "The user asked about their mailbox."}, {"goal_id": 2, "action": "document_search", "sub_query": "HR policy in internal documents", "reason": "The user separately asked for internal documents."}]
+- "Find the Q3 report findings and research competitor actions." -> tasks: [{"goal_id": 1, "action": "document_search", "sub_query": "Q3 report revenue findings", "reason": "Internal report."}, {"goal_id": 2, "action": "web_search", "sub_query": "Q3 competitor results announcements", "reason": "External public facts."}]
+- "Find tomorrow's weather forecast for Rome." -> tasks: [{"goal_id": 1, "action": "web_search", "sub_query": "Rome weather forecast tomorrow", "reason": "Live external data."}]
+- "Summarize the attached invoice." -> tasks: [{"goal_id": 1, "action": "read_files", "sub_query": "Summarize the attached invoice", "reason": "User asked about the uploaded file."}]
+- "Create a Markdown file containing the meeting notes." -> tasks: [{"goal_id": 1, "action": "write_markdown", "sub_query": "Meeting notes in Markdown", "reason": "Explicit Markdown file request."}]
+- "Write a Python function that retries HTTP calls." -> tasks: [{"goal_id": 1, "action": "code", "sub_query": "Python function that retries HTTP calls", "reason": "Code generation request."}]
