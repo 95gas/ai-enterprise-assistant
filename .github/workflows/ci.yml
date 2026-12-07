@@ -70,11 +70,13 @@ jobs:
             "$runtime/src/features/authentication" \
             "$runtime/src/features/temporal" \
             "$runtime/src/features/evaluation" \
+            "$runtime/src/agents" \
             "$runtime/src/shared" \
             "$runtime/src/tools"
           cp -R packages/common/src/. "$runtime/src/"
           cp -R services/chat-service/src/. "$runtime/src/features/rag/chat/"
           cp services/chat-service/app.py "$runtime/src/features/rag/chat/app.py"
+          cp -R services/chat-service/src/agents/. "$runtime/src/agents/"
           cp -R services/chat-service/src/shared/. "$runtime/src/shared/"
           cp -R services/chat-service/src/tools/. "$runtime/src/tools/"
           cp -R services/auth-service/src/. "$runtime/src/features/authentication/"
