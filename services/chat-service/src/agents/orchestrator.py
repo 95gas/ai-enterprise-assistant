@@ -2,10 +2,11 @@ import asyncio
 import logging
 import re
 
+from config.settings import SettingsManager
 from pydantic_ai import Agent
 
-from config.settings import SettingsManager
 from src.domain.knowledge.source import Source
+from src.features.rag.chat.agents.code_agent_config import is_code_agent_enabled
 from src.features.rag.chat.agents.deps import (
     ExecutionState,
     OrchestratorDeps,
@@ -33,6 +34,7 @@ from src.features.rag.chat.shared.agent_runtime.runtime import (
     StartEvent,
     StopEvent,
 )
+from src.shared.hitl.gate import HITLApprovalRequired
 from src.shared.models.pydantic_ai_adapter import get_model_name
 
 settings = SettingsManager.get_instance().get_settings()
@@ -165,6 +167,10 @@ class OrchestratorAgent(AgentRuntime):
         results = await asyncio.gather(*independent, return_exceptions=True)
         errors: list[BaseException] = []
         for _entry, result in zip(pending, results):
+            if isinstance(result, HITLApprovalRequired):
+                # This is an expected pause, not a failed specialist task. Let
+                # the API return the approval-required response immediately.
+                raise result
             if isinstance(result, BaseException):
                 logger.warning("Independent agent task failed: %s", result)
                 errors.append(result)
@@ -402,6 +408,20 @@ class OrchestratorAgent(AgentRuntime):
         specialist_context: str = "",
     ) -> tuple[str, str, list[Source]]:
         """Run the code specialist with workspace and retrieved context."""
+        if not is_code_agent_enabled():
+            logger.info(
+                "Code task selected while CodeAgent is disabled; skipping execution."
+            )
+            return (
+                "Code",
+                (
+                    "Code execution was not performed because the CodeAgent is disabled "
+                    "by deployment configuration. Any code or guidance provided in the "
+                    "answer is unexecuted and has not been tested in this chat."
+                ),
+                [],
+            )
+
         result = await run_code_specialist(
             self.deps.agent_factory,
             query,
@@ -413,6 +433,7 @@ class OrchestratorAgent(AgentRuntime):
             self.request.approval_id,
             self.deps.reporter,
             web_search_enabled=self.deps.code_agent_web_search_enabled,
+            approval_summary=self.request.query,
         )
         return "Code", result, []
 

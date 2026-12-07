@@ -16,7 +16,7 @@ const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace}: {
+function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, activeTurnConflict = false, stopping = false}: {
   message: string
   setMessage: (message: string) => void
   chatModel: ModelUsage | undefined,
@@ -34,6 +34,8 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   googleWorkspaceConnected: boolean
   onConnectGoogleWorkspace: () => void
   onStop: () => void
+  activeTurnConflict?: boolean
+  stopping?: boolean
 }) {
   const [maximize, setMaximize] = useState(false)
   const filesInput = useRef<HTMLInputElement>(null)
@@ -200,10 +202,10 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
             <p className="text-destructive "><Trans>Message is over the maximum allowed length</Trans></p>
           )}
         </div>
-        {loading ? (
-          <Button size="sm" type="button" variant="destructive" onClick={onStop}>
+        {loading || activeTurnConflict ? (
+          <Button size="sm" type="button" variant="destructive" disabled={stopping} onClick={onStop}>
             <Square className="h-4 w-4 fill-current" />
-            <Trans>Stop</Trans>
+            {activeTurnConflict ? <Trans>Stop active turn</Trans> : <Trans>Stop</Trans>}
           </Button>
         ) : (
           <Button size="icon" onClick={handleClick} disabled={disableSend}>

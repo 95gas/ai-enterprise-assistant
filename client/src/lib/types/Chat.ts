@@ -3,6 +3,7 @@ import { Message, UserMessageAttachment } from "./Message"
 export type Chat = {
   id: string
   name: string | null
+  last_edit?: string
 }
 
 export type ChatWithMessages = Chat & { messages: Message[] }

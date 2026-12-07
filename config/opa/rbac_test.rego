@@ -2,10 +2,10 @@ package askme.rbac
 
 import rego.v1
 
-test_requester_cannot_approve_self if {
-    not allow with input as {
+test_authenticated_requester_can_approve_self if {
+    allow with input as {
         "action": "hitl:approve",
-        "user": {"email": "requester@example.com", "groups": ["hitl_approvers"]},
+        "user": {"email": "requester@example.com", "groups": []},
         "resource": {"requested_by": "requester@example.com"},
     }
 }
@@ -18,8 +18,8 @@ test_approver_can_approve_another_users_request if {
     }
 }
 
-test_admin_cannot_approve_self if {
-    not allow with input as {
+test_admin_can_approve_self if {
+    allow with input as {
         "action": "hitl:approve",
         "user": {"email": "admin@example.com", "groups": ["admin"]},
         "resource": {"requested_by": "admin@example.com"},

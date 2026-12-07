@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from src.clients.auth import require_user
 from src.clients.opa import default_opa_enforcer
-from src.features.rag.chat.shared.hitl import default_hitl_gate
+from src.shared.hitl import default_hitl_gate
 from src.shared.security.audit import audit_event
 
 router = APIRouter()
@@ -25,7 +25,11 @@ async def list_pending_hitl(
 
 
 @router.post("/hitl/{approval_id}/approve")
-async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
+async def approve_hitl(
+    approval_id: str,
+    allow_all_in_chat: bool = False,
+    current_user=Depends(require_user),
+):
     """Approve a pending human-approval request."""
     req = default_hitl_gate.get_request(approval_id)
     if req is None:
@@ -38,7 +42,11 @@ async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
     if not decision.allowed:
         raise HTTPException(status_code=403, detail=decision.reason)
     try:
-        updated = default_hitl_gate.approve(approval_id, decided_by=current_user.email)
+        updated = default_hitl_gate.approve(
+            approval_id,
+            decided_by=current_user.email,
+            allow_all_in_chat=allow_all_in_chat,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail="Approval is no longer pending.") from exc
     audit_event(
@@ -50,6 +58,7 @@ async def approve_hitl(approval_id: str, current_user=Depends(require_user)):
         details={
             "requested_by": req.user,
             "tool_name": req.tool_name,
+            "allow_all_in_chat": updated.allow_all_in_chat,
             "arguments_hash": req.args_hash,
             "chat_id": req.chat_id,
         },

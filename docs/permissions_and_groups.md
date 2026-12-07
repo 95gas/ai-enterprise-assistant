@@ -42,13 +42,14 @@ requested action and (for documents or approvals) resource metadata.
 | Upload to common collection (`document:upload_common`) | `permissions.upload_common` is `true` |
 | Upload to private collection (`document:upload_private`) | `permissions.upload_private` is `true` |
 | Read/delete an individual document | User is in one of the document's `visibility_groups`, or is its uploader |
-| HITL approve/reject | Group `admin`, `hitl_approvers`, or `approvers`, and the approver must differ from the requester |
+| HITL approve/reject | Requesters may decide their own requests; `admin`, `hitl_approvers`, or `approvers` may decide requests from other users |
 | Defined policy actions | Group `admin`; unknown action names are denied |
 
 Group names are exact strings. The `demo-full-access` group is a shortcut for
 **both search tools only**; it does not grant document uploads or the
-administrator override. `admin` grants all currently enumerated actions except
-self-approval; unknown actions remain denied. Admin authorization decisions are
+administrator override. An authenticated requester may decide their own
+pending action; `admin`, `hitl_approvers`, and `approvers` may decide requests
+from other users. Unknown actions remain denied. Admin authorization decisions are
 written to the structured audit logger. Review policy changes carefully before
 assigning that group.
 
@@ -123,9 +124,12 @@ docker compose --file docker/docker-compose.yml `
 
 To grant approval capabilities without making someone an administrator, use
 `hitl_approvers` (or the policy's `approvers` alias) rather than `admin`.
-Requesters cannot approve or reject their own requests. Reviewers can list
-pending requests across users, and decisions are one-time atomic transitions
-with structured audit records.
+Any authenticated requester may approve or reject their own request. Users in
+`admin`, `hitl_approvers`, or `approvers` may also review requests from others.
+Decisions are one-time atomic transitions with structured audit records.
+In the chat approval card, **Allow once** approves only the reviewed action;
+**Allow for this chat** also skips future prompts for that same tool in that
+chat, scoped to the current user.
 
 ### Provisioning behavior
 

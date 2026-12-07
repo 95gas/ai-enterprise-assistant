@@ -21,7 +21,7 @@ from src.features.rag.chat.shared.agent_runtime.events import (
 )
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.features.rag.chat.shared.agent_runtime.runtime import Context
-from src.features.rag.chat.shared.hitl.gate import default_hitl_gate
+from src.shared.hitl.gate import default_hitl_gate
 from src.features.rag.chat.tools.attachments import (
     ChatAttachment,
     code_workspace_from_attachments,
@@ -42,7 +42,7 @@ from src.shared.connectors.postgres.chat import ChatRepo
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.document_processing.services.llm_service import LLMService
 from src.shared.logging.logger import DebugLogger
-from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
+from src.shared.privacy.nemo_guardrails import GuardrailViolation, NemoGuardrailsService
 from src.shared.privacy.pii_redactor import redact_document_sources
 
 settings = SettingsManager.get_instance().get_settings()
@@ -324,6 +324,9 @@ class ChatService:
             f"{(time.perf_counter() - pipeline_started) * 1000:.1f}"
         )
         first_event = True
+        answer_stream_buffer = ""
+        last_checked_answer = ""
+        last_guarded_stream = ""
         async for event in run.stream_events():
             if first_event:
                 logger.info(
@@ -347,7 +350,29 @@ class ChatService:
                     200,
                 )
             elif isinstance(event, AnswerChunkEvent):
-                yield event.text
+                # Only expose output after it has passed the same output
+                # guardrail used for the final answer. Check a growing prefix
+                # at sentence boundaries (or periodically for long sentences)
+                # so the UI can render safe progress without sending raw model
+                # tokens to the client.
+                # PydanticAI's stream_text() yields cumulative snapshots, not
+                # token deltas. Track newly added text for flush boundaries.
+                new_text = (
+                    event.text[len(answer_stream_buffer) :]
+                    if event.text.startswith(answer_stream_buffer)
+                    else event.text
+                )
+                answer_stream_buffer = event.text
+                reached_boundary = any(mark in new_text for mark in ".!?\n")
+                reached_chunk_limit = len(answer_stream_buffer) - len(last_checked_answer) >= 80
+                if reached_boundary or reached_chunk_limit:
+                    last_checked_answer = answer_stream_buffer
+                    guarded_prefix = await self.nemo_guardrails.check_output(
+                        query, answer_stream_buffer
+                    )
+                    if guarded_prefix and guarded_prefix != last_guarded_stream:
+                        last_guarded_stream = guarded_prefix
+                        yield guarded_prefix
 
         stage_started = time.perf_counter()
         logger.info("chat_pipeline stage_start=await_orchestrator_result")
@@ -376,7 +401,19 @@ class ChatService:
                 for filename in result.generated_files
             ]
             answer = f"{answer.rstrip()}\n\n" + "\n".join(links)
-        guarded_answer = await self.nemo_guardrails.check_output(query, answer)
+        output_guardrail_started = time.perf_counter()
+        try:
+            guarded_answer = await self.nemo_guardrails.check_output(query, answer)
+        except GuardrailViolation:
+            logger.warning(
+                "chat_pipeline output_guardrail blocked=true "
+                f"elapsed_ms={(time.perf_counter() - output_guardrail_started) * 1000:.1f}"
+            )
+            raise
+        logger.info(
+            "chat_pipeline output_guardrail blocked=false "
+            f"elapsed_ms={(time.perf_counter() - output_guardrail_started) * 1000:.1f}"
+        )
         if not guarded_answer.strip():
             logger.warning(
                 f"Output guardrails returned an empty answer for chat {chat_id}; "

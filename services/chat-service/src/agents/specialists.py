@@ -25,7 +25,7 @@ from src.features.rag.chat.agents.smolagents_code_agent import (
 )
 from src.features.rag.chat.shared.agent_runtime.events import ProgressReporter
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
-from src.features.rag.chat.shared.hitl.gate import HITLRejectedError
+from src.shared.hitl.gate import HITLRejectedError
 from src.features.rag.chat.tools.attachments import (
     ChatAttachment,
     extract_chat_attachment,
@@ -408,6 +408,7 @@ async def run_code_specialist(
     reporter: ProgressReporter,
     *,
     web_search_enabled: bool = True,
+    approval_summary: str | None = None,
 ) -> str:
     """Run code tasks through the smolagents CodeAgent and Docker executor."""
     require_code_agent_enabled()
@@ -422,6 +423,7 @@ async def run_code_specialist(
         approval_id,
         reporter,
         web_search_enabled=web_search_enabled,
+        approval_summary=approval_summary,
     )
 
 

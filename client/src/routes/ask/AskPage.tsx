@@ -1,4 +1,4 @@
-import chatCompletion, { cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalRequest } from "@/api/chat"
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
 import ChatDocuments, { hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
@@ -71,6 +71,7 @@ function AskPage() {
   const [draftChatName, setDraftChatName] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [stopping, setStopping] = useState<boolean>(false)
+  const [activeTurnConflictChatId, setActiveTurnConflictChatId] = useState<string | null>(null)
   const activeRequest = useRef<AbortController | null>(null)
   const activeTurn = useRef<{ oldMessages: Message[], userMessage: UserMessage } | null>(null)
   const stoppingRef = useRef(false)
@@ -131,11 +132,13 @@ function AskPage() {
     return () => { cancelled = true }
   }, [])
 
-  const waitForApproval = (approval: ChatApprovalRequest) => new Promise<boolean>((resolve) => {
+  const waitForApproval = (approval: ChatApprovalRequest) => new Promise<ChatApprovalChoice>((resolve) => {
     setPendingApproval({
       ...approval,
       resolve: (decision) => {
         setPendingApproval(null)
+        clearPendingStreamUpdates()
+        setAgentActions([])
         resolve(decision)
       },
     })
@@ -318,6 +321,15 @@ function AskPage() {
           if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") {
             return
           }
+          if (error instanceof ActiveChatTurnError) {
+            setActiveTurnConflictChatId(chatForRequest.id)
+            setLatestAssistantMessage(t`Another response is still active for this chat. Stop it below before retrying.`)
+            setMessage(userMessage.content)
+            setLatestUserMessage(undefined)
+            setLatestUserTimestamp(undefined)
+            activeTurn.current = null
+            return
+          }
           setLatestAssistantMessage(t`Something went wrong, retry or change question.`)
           console.log("Something went wrong: ", error)
         }).finally(() => {
@@ -345,10 +357,27 @@ function AskPage() {
   }
 
   const onStop = async () => {
+    if (activeTurnConflictChatId) {
+      if (stopping) return
+      setStopping(true)
+      try {
+        const stopped = await cancelActiveChatTurn(activeTurnConflictChatId)
+        setActiveTurnConflictChatId(stopped ? null : activeTurnConflictChatId)
+        setLatestAssistantMessage(stopped
+          ? t`The active response was stopped. You can retry your message now.`
+          : t`Cancellation was requested, but the response is still active. Try stopping it again in a moment.`)
+      } catch (error) {
+        console.error("Unable to cancel the active response:", error)
+        window.alert(t`Unable to stop the active response. Please try again.`)
+      } finally {
+        setStopping(false)
+      }
+      return
+    }
     const controller = activeRequest.current
     if (!controller || stopping) return
     clearPendingStreamUpdates()
-    pendingApproval?.resolve(false)
+    pendingApproval?.resolve("deny")
     setStopping(true)
     stoppingRef.current = true
     setLatestAssistantMessage(undefined)
@@ -479,6 +508,8 @@ function AskPage() {
                 })
               }}
               loading={loading}
+              activeTurnConflict={activeTurnConflictChatId !== null}
+              stopping={stopping}
               onSend={onSend}
               onStop={onStop}
             />

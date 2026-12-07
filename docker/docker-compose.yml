@@ -145,9 +145,6 @@ services:
         volumes:
             - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
             - searxng_cache:/var/cache/searxng
-        networks:
-            - default
-            - smolagents-search
         restart: unless-stopped
 
     temporal:
@@ -224,10 +221,30 @@ services:
             FILESYSTEM_AGENT_TOKENS: ${FILESYSTEM_AGENT_TOKENS:-}
             OPENAI_API_KEY: ${OPENROUTER_API_KEY:-}
             OPENAI_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+            SMOLAGENTS_CODE_AGENT_ENABLED: ${SMOLAGENTS_CODE_AGENT_ENABLED:-true}
+            SMOLAGENTS_CODE_AGENT_WEB_SEARCH_ENABLED: "false"
+            SMOLAGENTS_DOCKER_WARM_POOL_ENABLED: ${SMOLAGENTS_DOCKER_WARM_POOL_ENABLED:-true}
+            DOCKER_HOST: tcp://smolagents-docker:2376
+            DOCKER_TLS_VERIFY: "1"
+            DOCKER_CERT_PATH: /run/secrets/smolagents-docker-client
+            SMOLAGENTS_DOCKER_BIND_HOST: ${SMOLAGENTS_DOCKER_BIND_HOST:-172.30.253.10}
+            SMOLAGENTS_DOCKER_PORT: ${SMOLAGENTS_DOCKER_PORT:-8888}
+            SMOLAGENTS_DOCKER_NETWORK: ${SMOLAGENTS_DOCKER_NETWORK:-ai-enterprise-smolagents-search}
+            SMOLAGENTS_DOCKER_IMAGE: ${SMOLAGENTS_DOCKER_IMAGE:-ai-enterprise-smolagents-sandbox:1.26.0-v2}
         ports:
             - "${CHAT_SERVICE_PORT:-8001}:8000"
+        volumes:
+            - type: volume
+              source: smolagents_docker_certs
+              target: /run/secrets/smolagents-docker-client
+              read_only: true
+              volume:
+                  subpath: client
         extra_hosts:
             - "host.docker.internal:host-gateway"
+        networks:
+            - default
+            - smolagents-control
         depends_on:
             db-migrate:
                 condition: service_completed_successfully
@@ -241,6 +258,8 @@ services:
                 condition: service_started
             redis:
                 condition: service_healthy
+            smolagents-sandbox-init:
+                condition: service_completed_successfully
         restart: unless-stopped
 
     auth-service:
@@ -477,6 +496,69 @@ services:
                 condition: service_healthy
         restart: unless-stopped
 
+    # Local development only: isolate the Docker API and generated-code network
+    # from the host daemon. This dedicated daemon runs in Docker Desktop's VM.
+    smolagents-docker:
+        image: docker:27.5.1-dind
+        hostname: smolagents-docker
+        privileged: true
+        environment:
+            DOCKER_TLS_CERTDIR: /certs
+            DOCKER_TLS_SAN: DNS:smolagents-docker
+        dns:
+            - ${SMOLAGENTS_DOCKER_DNS:-1.1.1.1}
+        volumes:
+            - smolagents_docker_certs:/certs
+            - smolagents_docker_engine_data:/var/lib/docker
+        networks:
+            smolagents-control:
+                ipv4_address: ${SMOLAGENTS_DOCKER_BIND_HOST:-172.30.253.10}
+            smolagents-egress: {}
+        mem_limit: 4g
+        cpus: 2.0
+        pids_limit: 512
+        healthcheck:
+            test: ["CMD-SHELL", "docker info >/dev/null 2>&1"]
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        restart: unless-stopped
+
+    smolagents-sandbox-init:
+        image: docker:27.5.1-cli
+        entrypoint: ["/bin/sh", "-ec"]
+        command:
+            - >-
+              docker network inspect "${SMOLAGENTS_DOCKER_NETWORK:-ai-enterprise-smolagents-search}"
+              >/dev/null 2>&1 || docker network create --driver bridge
+              --opt com.docker.network.bridge.enable_ip_masquerade=false
+              "${SMOLAGENTS_DOCKER_NETWORK:-ai-enterprise-smolagents-search}";
+              docker pull python:3.11-slim;
+              docker image inspect "${SMOLAGENTS_DOCKER_IMAGE:-ai-enterprise-smolagents-sandbox:1.26.0-v2}"
+              >/dev/null 2>&1 || { mkdir -p /tmp/empty-context && docker build --network=host
+              -f /sandbox.Dockerfile
+              -t "${SMOLAGENTS_DOCKER_IMAGE:-ai-enterprise-smolagents-sandbox:1.26.0-v2}"
+              /tmp/empty-context; }
+        environment:
+            DOCKER_HOST: tcp://smolagents-docker:2376
+            DOCKER_TLS_VERIFY: "1"
+            DOCKER_CERT_PATH: /run/secrets/smolagents-docker-client
+            DOCKER_BUILDKIT: "0"
+        volumes:
+            - type: volume
+              source: smolagents_docker_certs
+              target: /run/secrets/smolagents-docker-client
+              read_only: true
+              volume:
+                  subpath: client
+            - ../services/chat-service/src/agents/sandbox.Dockerfile:/sandbox.Dockerfile:ro
+        networks:
+            - smolagents-control
+        depends_on:
+            smolagents-docker:
+                condition: service_healthy
+        restart: "no"
+
     # =========================================================================
     # LLM EVALUATION SERVICE
     # =========================================================================
@@ -650,13 +732,22 @@ volumes:
         driver: local
     grafanadata:
         driver: local
+    smolagents_docker_certs:
+        driver: local
+    smolagents_docker_data:
+        driver: local
+    smolagents_docker_engine_data:
+        driver: local
 
 networks:
     default: {}
-    smolagents-search:
-        name: ai-enterprise-smolagents-search
+    smolagents-control:
+        name: ai-enterprise-smolagents-control
         driver: bridge
-        # Keep the host-published Jupyter port available while avoiding Docker's
-        # normal bridge masquerading. Enforce egress restrictions at the host too.
-        driver_opts:
-            com.docker.network.bridge.enable_ip_masquerade: "false"
+        internal: true
+        ipam:
+            config:
+                - subnet: ${SMOLAGENTS_CONTROL_SUBNET:-172.30.253.0/24}
+    smolagents-egress:
+        name: ai-enterprise-smolagents-egress
+        driver: bridge

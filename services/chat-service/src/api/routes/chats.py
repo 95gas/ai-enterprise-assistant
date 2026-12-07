@@ -28,14 +28,15 @@ from src.features.rag.chat.api.schemas import (
 )
 from src.features.rag.chat.core.service import ChatService
 from src.features.rag.chat.schemas.schemas import AgentProgress
-from src.shared.realtime import _redis_url, emit_socket_event
-from src.features.rag.chat.shared.hitl import HITLApprovalRequired, HITLRejectedError
+from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
 from src.shared.connectors.postgres.chat import ChatRepo
 from src.shared.connectors.postgres.feedback import MessageFeedbackRepo
 from src.shared.connectors.postgres.token import TokenRepo
 from src.shared.connectors.postgres.user import UserRepo
+from src.shared.hitl import HITLApprovalRequired, HITLRejectedError
 from src.shared.models.manager import ModelManager
 from src.shared.privacy.nemo_guardrails import GuardrailViolation
+from src.shared.realtime import _redis_url, emit_socket_event
 
 router = APIRouter()
 _chat_cancel_store = Redis.from_url(_redis_url(), decode_responses=True)
@@ -49,6 +50,63 @@ def _chat_cancel_keys(user_email: str, chat_id: str, turn_id: str) -> tuple[str,
 
 class ChatTurnCancelled(Exception):
     """Raised when the caller cancels an active chat turn."""
+
+
+_FRIENDLY_ERROR_FALLBACKS = {
+    "en": "Sorry, I couldn't complete that just now. Please try again in a moment.",
+    "it": "Mi dispiace, non sono riuscito a completare la richiesta. Riprova tra poco.",
+    "zh": "抱歉，我现在无法完成这项请求。请稍后再试。",
+}
+
+
+async def _friendly_error_response(
+    llm, provider: str | None, language: str
+) -> dict:
+    """Return a brief, non-technical apology, using the configured LLM when possible."""
+    fallback = _FRIENDLY_ERROR_FALLBACKS.get(language, _FRIENDLY_ERROR_FALLBACKS["en"])
+    if llm is None:
+        return {
+            "answer": fallback,
+            "sources": [],
+            "metadata": {"input_tokens": 0, "output_tokens": 0, "llm_model": "None"},
+        }
+
+    language_names = {"en": "English", "it": "Italian", "zh": "Simplified Chinese"}
+    try:
+        factory = AgentFactory(llm=llm, provider=provider or "openai")
+        agent = factory.build(
+            settings.llm_synthesis,
+            name="FriendlyErrorResponder",
+            system_prompt=(
+                "You write short, warm messages for users when their request could not be "
+                "completed. Never mention technical details, errors, systems, or causes. "
+                "Apologize briefly and invite them to try again shortly. Return only the "
+                "message, in the requested language."
+            ),
+        )
+        result = await agent.run(
+            f"Write a friendly, concise apology because the request could not be completed. "
+            f"Language: {language_names.get(language, 'English')}."
+        )
+        answer = AgentFactory.output(result)
+        if isinstance(answer, str) and answer.strip():
+            return {
+                "answer": answer.strip()[:500],
+                "sources": [],
+                "metadata": {
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "llm_model": "None",
+                },
+            }
+    except Exception as exc:  # noqa: BLE001 - user response must have a safe fallback
+        logger.warning(f"Friendly error response generation failed: {exc}")
+
+    return {
+        "answer": fallback,
+        "sources": [],
+        "metadata": {"input_tokens": 0, "output_tokens": 0, "llm_model": "None"},
+    }
 
 
 async def _next_chat_item(iterator, cancel_key: str):
@@ -98,7 +156,12 @@ async def list_chats(user=Depends(require_user), main_agent=Depends(get_chat_age
         chat_repo = ChatRepo(db_manager=db_manager)
         conversations = chat_repo.get_all(user_email=user.email)
         return [
-            {"name": c["_source"]["chat_name"], "id": c["_id"]} for c in conversations
+            {
+                "name": c["_source"]["chat_name"],
+                "id": c["_id"],
+                "last_edit": c["_source"]["last_edit"],
+            }
+            for c in conversations
         ]
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -140,6 +203,10 @@ async def get_chat(
         db_manager = main_agent.get_postgres_connection()
         chat_repo = ChatRepo(db_manager=db_manager)
         return chat_repo.get(user_email=user.email, chat_id=chat_id)
+    except HTTPException:
+        raise
+    except (KeyError, ValueError) as e:
+        raise HTTPException(status_code=404, detail="Chat not found.") from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -329,7 +396,7 @@ async def _build_chat_generator(
 
     logger.info("chat_invoke stage_done=generator_setup")
     chat_service = ChatService(main_agent, pii_redactor, nemo_guardrails)
-    return chat_service.invoke(
+    generator = chat_service.invoke(
         chat_id=chat_id,
         user=user,
         request=body,
@@ -341,6 +408,7 @@ async def _build_chat_generator(
         filesystem_allowed=filesystem_allowed,
         internal_knowledge=body.internal_knowledge,
     )
+    return generator, llm, provider
 
 
 @router.post("/general/v0/chats/{chat_id}/invoke")
@@ -364,10 +432,12 @@ async def invoke_chat(
         f"{(time.perf_counter() - request_started) * 1000:.1f}"
     )
 
+    error_llm = None
+    error_provider = None
     try:
         stage_started = time.perf_counter()
         logger.info("chat_invoke stage_start=generator_setup")
-        response_generator = await _build_chat_generator(
+        response_generator, error_llm, error_provider = await _build_chat_generator(
             chat_id, body, user, main_agent, pii_redactor, nemo_guardrails
         )
         logger.info(
@@ -376,7 +446,6 @@ async def invoke_chat(
         )
         final_response = None
         action_frames = []
-        output_guardrail_checks = 0
         iterator = response_generator.__aiter__()
         first_item = True
 
@@ -396,35 +465,11 @@ async def invoke_chat(
                 )
                 first_item = False
             if isinstance(response, str):
-                if output_guardrail_checks == 0:
-                    logger.info("chat_invoke stage_start=first_output_guardrail")
-                output_guardrail_started = time.perf_counter()
-                try:
-                    moderated = await nemo_guardrails.check_output(
-                        body.user_question, response
-                    )
-                except GuardrailViolation:
-                    if output_guardrail_checks == 0:
-                        logger.info(
-                            "chat_invoke stage_done=first_output_guardrail "
-                            f"blocked=true elapsed_ms="
-                            f"{(time.perf_counter() - output_guardrail_started) * 1000:.1f}"
-                        )
-                    output_guardrail_checks += 1
-                    continue
-                output_guardrail_elapsed_ms = (
-                    time.perf_counter() - output_guardrail_started
-                ) * 1000
-                if output_guardrail_checks == 0 or output_guardrail_elapsed_ms >= 1000:
-                    logger.info(
-                        f"chat_invoke stage_done=first_output_guardrail "
-                        f"elapsed_ms={output_guardrail_elapsed_ms:.1f}"
-                    )
-                output_guardrail_checks += 1
-                if moderated.strip():
-                    emit_socket_event(
-                        f"chat-{chat_id}", moderated, body.socket_id
-                    )
+                # ChatService emits only growing answer snapshots that have
+                # already passed output guardrails.
+                emit_socket_event(
+                    f"chat-{chat_id}", response, body.socket_id
+                )
                 continue
             final_resp, _ = response
             if isinstance(final_resp, AgentProgress):
@@ -493,12 +538,29 @@ async def invoke_chat(
     except PermissionError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except HTTPException:
+        logger.warning(f"Chat request could not be completed: {e}")
+        return await _friendly_error_response(
+            error_llm, error_provider, body.selected_language
+        )
+    except TimeoutError as e:
+        logger.warning(f"Chat invocation timed out: {e}")
+        return await _friendly_error_response(
+            error_llm, error_provider, body.selected_language
+        )
+    except HTTPException as e:
+        if e.status_code >= 500:
+            logger.error(
+                f"Chat invocation returned server error {e.status_code}: {e.detail}"
+            )
+            return await _friendly_error_response(
+                error_llm, error_provider, body.selected_language
+            )
         raise
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - never expose internal errors to chat users
         logger.error(f"Chat invocation error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Internal server error.")
+        return await _friendly_error_response(
+            error_llm, error_provider, body.selected_language
+        )
     finally:
         logger.info(
             f"chat_invoke stage_start=redis_cleanup elapsed_ms="
@@ -545,6 +607,23 @@ async def cancel_chat_turn(
     return {"status": "cancellation_requested"}
 
 
+@router.get("/general/v0/chats/{chat_id}/active")
+async def get_chat_turn_status(
+    chat_id: str,
+    user=Depends(require_user),
+    main_agent=Depends(get_chat_agent),
+):
+    """Return whether the caller's chat currently has an active turn."""
+    chat_repo = ChatRepo(db_manager=main_agent.get_postgres_connection())
+    try:
+        chat_repo.get(user_email=user.email, chat_id=chat_id)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Chat not found.") from exc
+
+    active_key, _ = _chat_cancel_keys(user.email, chat_id, "")
+    return {"active": bool(await _chat_cancel_store.exists(active_key))}
+
+
 @router.post("/general/v0/chats/{chat_id}/invoke/stream")
 async def invoke_chat_stream(
     chat_id: str,
@@ -562,17 +641,17 @@ async def invoke_chat_stream(
                 f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
             ).encode()
 
+        error_llm = None
+        error_provider = None
         try:
-            generator = await _build_chat_generator(
+            generator, error_llm, error_provider = await _build_chat_generator(
                 chat_id, body, user, main_agent, pii_redactor, nemo_guardrails
             )
             async for item in generator:
                 if isinstance(item, str):
-                    checked = await nemo_guardrails.check_output(
-                        body.user_question, item
-                    )
-                    if checked.strip():
-                        yield frame("answer", {"text": checked})
+                    # ChatService emits only growing answer snapshots that have
+                    # already passed output guardrails.
+                    yield frame("answer", {"text": item, "snapshot": True})
                     continue
                 final_resp, _ = item
                 if isinstance(final_resp, AgentProgress):
@@ -580,6 +659,10 @@ async def invoke_chat_stream(
                     continue
                 if hasattr(final_resp, "model_dump"):
                     final_resp = final_resp.model_dump()
+                if isinstance(final_resp, dict) and isinstance(
+                    final_resp.get("answer"), str
+                ):
+                    yield frame("answer", {"text": final_resp["answer"]})
                 yield frame("result", final_resp)
         except GuardrailViolation:
             yield frame("error", {"message": "Blocked by content safety policy."})
@@ -598,9 +681,12 @@ async def invoke_chat_stream(
                     "message": str(exc),
                 },
             )
-        except Exception as exc:  # noqa: BLE001 - stream an error frame to the client
+        except Exception as exc:  # noqa: BLE001 - stream a safe user-facing error
             logger.error(f"Streaming chat invocation failed: {exc}", exc_info=True)
-            yield frame("error", {"message": str(exc)})
+            response = await _friendly_error_response(
+                error_llm, error_provider, body.selected_language
+            )
+            yield frame("error", {"message": response["answer"]})
 
     return StreamingResponse(
         events(),

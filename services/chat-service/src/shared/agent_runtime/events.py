@@ -50,6 +50,18 @@ class ProgressReporter(Protocol):
         """Emit an error event for a previously started operation."""
         ...
 
+    def awaiting_approval(
+        self,
+        progress_id: str,
+        tool_name: str,
+        label: str,
+        message: str,
+        *,
+        detail: str | None = None,
+    ) -> None:
+        """Emit a non-error event while waiting for user approval."""
+        ...
+
 
 class ContextProgressReporter:
     def __init__(self, context: Context) -> None:
@@ -98,6 +110,25 @@ class ContextProgressReporter:
     ) -> None:
         """Emit an error event with the elapsed operation duration."""
         self._emit("error", progress_id, tool_name, label, message, detail=detail)
+
+    def awaiting_approval(
+        self,
+        progress_id: str,
+        tool_name: str,
+        label: str,
+        message: str,
+        *,
+        detail: str | None = None,
+    ) -> None:
+        """Emit an approval-wait event without marking the operation failed."""
+        self._emit(
+            "awaiting_approval",
+            progress_id,
+            tool_name,
+            label,
+            message,
+            detail=detail,
+        )
 
     def _emit(
         self,

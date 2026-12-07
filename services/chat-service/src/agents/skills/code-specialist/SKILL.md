@@ -19,3 +19,7 @@ requested language fence. For non-trivial Python, write and run
 pytest tests in the Docker sandbox even if the user did not ask for tests.
 Report results honestly and never claim tests ran unless the Docker executor
 returned a result.
+Executable code actions must contain valid Python statements only. Never put
+Markdown, file labels such as `-file`, shebangs, or shell commands in a Python
+cell. When testing a command-line script, write it under `/tmp` and run it with
+its required arguments.

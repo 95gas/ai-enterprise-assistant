@@ -1,5 +1,6 @@
 """Standalone FastAPI application for chat operations."""
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
@@ -14,6 +15,8 @@ from features.rag.chat.api.routes.hitl import router as hitl_router
 from features.rag.chat.api.routes.google_workspace import router as google_workspace_router
 from features.rag.chat.api.routes.system import router as system_router
 from src.features.rag.knowledge.dependencies import get_main_agent
+from src.features.rag.chat.agents.code_agent_config import is_code_agent_enabled
+from src.features.rag.chat.agents.smolagents_code_agent import default_sandbox_pool
 from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
 from src.shared.privacy.pii_redactor import get_default_redactor
 from src.shared.telemetry import configure_fastapi_metrics
@@ -33,8 +36,23 @@ async def lifespan(app: FastAPI):
     app.state.main_agent = get_main_agent()
     app.state.pii_redactor = get_default_redactor()
     app.state.nemo_guardrails = NemoGuardrailsService()
+    warm_pool_enabled = os.getenv(
+        "SMOLAGENTS_DOCKER_WARM_POOL_ENABLED", "false"
+    ).strip().lower() in {"1", "true", "yes"}
+    if is_code_agent_enabled() and warm_pool_enabled:
+        try:
+            warmed = await asyncio.to_thread(default_sandbox_pool.start, 60)
+            if warmed:
+                logger.success("Python sandbox warm pool is ready.")
+            else:
+                logger.warning(
+                    "Python sandbox warmup did not finish; it will warm on demand."
+                )
+        except Exception as exc:
+            logger.warning(f"Python sandbox warmup failed; it will retry on demand: {exc}")
     logger.success("Chat Service ready.")
     yield
+    await asyncio.to_thread(default_sandbox_pool.close)
     logger.info("Chat Service shutting down.")
 
 

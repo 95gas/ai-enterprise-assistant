@@ -22,7 +22,7 @@ class Response(BaseModel):
 @dataclass(frozen=True)
 class AgentProgress:
     id: str
-    phase: Literal["start", "complete", "error"]
+    phase: Literal["start", "complete", "error", "awaiting_approval"]
     tool_name: str
     label: str
     message: str

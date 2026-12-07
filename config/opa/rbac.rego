@@ -4,8 +4,8 @@ import rego.v1
 
 default allow := false
 
-# Admins bypass normal checks, except human decisions which must be made by a
-# different person than the requester.
+# Admins bypass normal checks, except HITL decisions which require an explicit
+# approval-group rule below.
 allow if {
     "admin" in input.user.groups
     input.action in {
@@ -76,7 +76,12 @@ allow if {
 # HITL approval actions
 allow if {
     input.action in {"hitl:approve", "hitl:reject"}
+    input.user.email != ""
+    input.user.email == input.resource.requested_by
+}
+
+allow if {
+    input.action in {"hitl:approve", "hitl:reject"}
     some group in input.user.groups
     group in {"admin", "hitl_approvers", "approvers"}
-    input.user.email != input.resource.requested_by
 }

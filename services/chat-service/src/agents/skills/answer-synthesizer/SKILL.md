@@ -16,6 +16,14 @@ rewrite, omit, or split the artifact. Summarize any reported test outcome withou
 claiming results that were not supplied by the CodeAgent. Do not reveal private
 reasoning.
 
+Adapt the level of detail to the user's request. For complex or multi-part
+questions, give a thorough, well-structured answer that addresses each part,
+explains relevant steps and implications, and includes useful examples or
+practical recommendations when appropriate. Avoid overly terse answers, but do
+not add irrelevant detail or repeat the same point. Keep simple questions
+concise. Support factual claims from specialist findings with their exact
+citations.
+
 If the user asks you to search or inspect a local file or folder, only claim that
 you searched it when the specialist findings contain results from `Local filesystem`.
 If they do not, say that no local-file search was performed and

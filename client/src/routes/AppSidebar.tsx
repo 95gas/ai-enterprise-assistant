@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
 import { Link, NavLink, useNavigate, useRevalidator } from "react-router-dom"
 import { AppSummary, getVisibleApps } from "@/api/apps"
-import { getChats } from "@/api/chat"
+import { getChats, newChat } from "@/api/chat"
 import { Chat } from "@/lib/types/Chat"
 import { BookOpen, LayoutGrid, LoaderCircle, Settings, ShieldUser } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -21,6 +21,7 @@ import { dynamicActivate } from "@/i18n"
 import TokenUsageDialog from "@/components/sections/TokenUsageDialog"
 import RecentChatsGroup from "./chats/RecentChatsGroup"
 import { useDocumentsUploading } from "./documents/UploadDocumentsContext"
+import { toast } from "sonner"
 
 function getRouteLiks(routes: Route[]): {
   path: string,
@@ -54,6 +55,33 @@ function AppSidebar() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
   const [recentChats, setRecentChats] = useState<Chat[] | Promise<Chat[]>>([])
+  const [creatingChat, setCreatingChat] = useState(false)
+
+  const createNewChat = async () => {
+    if (creatingChat) return
+    setCreatingChat(true)
+    try {
+      const response = await newChat("New chat")
+      if (!response.ok) {
+        throw new Error(t`Unable to start a new chat.`)
+      }
+
+      const chat = await response.json() as Chat
+      const chatWithEditDate = {
+        ...chat,
+        last_edit: new Date().toISOString().replace(/-/g, "/").replace("T", " ").slice(0, 19),
+      }
+      setRecentChats((current) => Promise.resolve(current).then((loadedChats) => [
+        chatWithEditDate,
+        ...loadedChats.filter((existingChat) => existingChat.id !== chat.id),
+      ]))
+      navigate(`/chats/${chat.id}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t`Unable to start a new chat.`)
+    } finally {
+      setCreatingChat(false)
+    }
+  }
 
   useEffect(() => {
     if (revalidator.state === "idle") {
@@ -118,19 +146,25 @@ function AppSidebar() {
               <SidebarMenu>
                 {links.get(key)?.map((route, index) => (
                   <SidebarMenuItem key={"nav" + index}>
-                    <NavLink to={route.path}>
-                      {({ isActive }) => (
-                        <SidebarMenuButton isActive={isActive}>
-                          {route.sidebar.icon} <span>{route.name}</span>
-                          {route.path === "documents" && documentsUploading && (
-                            <SidebarMenuBadge className="static ml-auto h-5 w-auto shrink-0 gap-1 rounded-full bg-primary/10 px-2 text-primary">
-                              <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
-                              <Trans>Processing</Trans>
-                            </SidebarMenuBadge>
-                          )}
-                        </SidebarMenuButton>
-                      )}
-                    </NavLink>
+                    {route.path === "ask" ? (
+                      <SidebarMenuButton onClick={() => void createNewChat()} disabled={creatingChat}>
+                        {route.sidebar.icon} <span>{route.name}</span>
+                      </SidebarMenuButton>
+                    ) : (
+                      <NavLink to={route.path}>
+                        {({ isActive }) => (
+                          <SidebarMenuButton isActive={isActive}>
+                            {route.sidebar.icon} <span>{route.name}</span>
+                            {route.path === "documents" && documentsUploading && (
+                              <SidebarMenuBadge className="static ml-auto h-5 w-auto shrink-0 gap-1 rounded-full bg-primary/10 px-2 text-primary">
+                                <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                                <Trans>Processing</Trans>
+                              </SidebarMenuBadge>
+                            )}
+                          </SidebarMenuButton>
+                        )}
+                      </NavLink>
+                    )}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

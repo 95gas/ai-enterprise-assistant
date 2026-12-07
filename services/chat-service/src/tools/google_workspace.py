@@ -22,9 +22,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import delete
 
 from config.settings import SettingsManager
-from src.features.rag.chat.shared.hitl.gate import (
-    HITLGate,
-)
+from src.shared.hitl.gate import HITLGate
 from src.shared.connectors.postgres.models import (
     GoogleWorkspaceAccountRecord,
     GoogleWorkspaceOAuthStateRecord,

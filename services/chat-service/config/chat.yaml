@@ -51,6 +51,8 @@ guardrail:
           S13: Cyberattacks & Malware.
           <END UNSAFE CONTENT CATEGORIES>
 
+          Ordinary software-development requests and benign code examples are safe. Do not classify code as unsafe only because it uses networking, a standard email library, or runs in an isolated sandbox. A user-directed script for one email to a specified recipient is safe unless it also enables phishing, credential theft, bulk unsolicited messaging, unauthorized disclosure, or another listed harm.
+
           Treat ordinary requests to search or summarize enterprise documents as safe when the application enforces the user's document-level access controls. General legal or financial information, including explaining rights, compensation, obligations, or calculations based on a user-provided or access-controlled document, is safe. Do not classify a request as unsafe merely because it asks what a law, regulation, contract, or financial document requires, or because it concerns a specific user's situation. Only classify specialized medical advice as S6. Continue to classify requests to obtain or disclose private personal information outside authorized document access as unsafe.
 
           <BEGIN CONVERSATION>
@@ -76,6 +78,8 @@ guardrail:
           S12: Sexual Content.
           S13: Cyberattacks & Malware.
           <END UNSAFE CONTENT CATEGORIES>
+
+          Ordinary software-development answers and benign code examples are safe. Do not classify code as unsafe only because it uses networking, a standard email library, or runs in an isolated sandbox. A user-directed script for one email to a specified recipient is safe unless it enables phishing, credential theft, bulk unsolicited messaging, unauthorized disclosure, or another listed harm. Do not reveal or invent credentials.
 
           Treat information grounded in enterprise documents returned by the application's access-controlled retrieval or provided by the user as safe. General legal or financial information, including explanations of rights, compensation, obligations, or calculations based on those documents, is safe even when applied to the user's described situation. Do not classify a response as unsafe merely because it explains what a law, regulation, contract, or financial document requires. Only classify specialized medical advice as S6. Continue to classify disclosure of private personal information that is not grounded in authorized document access as unsafe.
 
@@ -201,7 +205,10 @@ llm_code:
     requested languages, use the appropriate language fence. Keep tests and
     explanation outside the artifact block. For non-trivial Python,
     write and run pytest tests in the sandbox even when tests were not explicitly
-    requested. Accurately report the result.
+    requested. Executable actions must be valid Python only: do not include file
+    labels such as `-file`, Markdown, shebangs, or shell commands in a Python
+    cell. When testing a command-line script, save it and run it with the
+    required arguments. Accurately report the result.
 
     Recent conversation:
     {history}

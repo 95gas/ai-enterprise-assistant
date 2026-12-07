@@ -34,6 +34,7 @@ class HITLRequest(BaseModel):
     decided_by: str | None = None
     decided_at: str | None = None
     reason: str | None = None
+    allow_all_in_chat: bool = False
 
 
 class HITLStore(Protocol):
@@ -51,8 +52,9 @@ class HITLStore(Protocol):
         status: Literal["approved", "rejected"],
         decided_by: str,
         reason: str | None = None,
+        allow_all_in_chat: bool = False,
     ) -> HITLRequest | None:
-        """Atomically decide a pending request, rejecting self-approval."""
+        """Atomically record one approval or rejection for a pending request."""
         ...
 
     def consume_approved(
@@ -72,11 +74,16 @@ class HITLStore(Protocol):
         """List pending requests optionally filtered by user and chat."""
         ...
 
+    def has_chat_tool_grant(self, user: str, chat_id: str, tool_name: str) -> bool:
+        """Return whether this user allowed this tool for this chat."""
+        ...
+
 
 class InMemoryHITLStore:
     def __init__(self) -> None:
         """Create an in-memory store for approval requests."""
         self._requests: dict[str, HITLRequest] = {}
+        self._chat_tool_grants: set[tuple[str, str, str]] = set()
         self._lock = threading.Lock()
 
     def get(self, approval_id: str) -> HITLRequest | None:
@@ -93,6 +100,7 @@ class InMemoryHITLStore:
         status: Literal["approved", "rejected"],
         decided_by: str,
         reason: str | None = None,
+        allow_all_in_chat: bool = False,
     ) -> HITLRequest | None:
         """Make a one-time decision on a pending request."""
         with self._lock:
@@ -101,13 +109,17 @@ class InMemoryHITLStore:
                 request is None
                 or request.status != "pending"
                 or not decided_by
-                or request.user == decided_by
             ):
                 return None
             request.status = status
             request.decided_by = decided_by
             request.decided_at = datetime.now(UTC).isoformat()
             request.reason = reason
+            request.allow_all_in_chat = allow_all_in_chat
+            if allow_all_in_chat and request.user and request.chat_id:
+                self._chat_tool_grants.add(
+                    (request.user, request.chat_id, request.tool_name)
+                )
             return request
 
     def consume_approved(
@@ -145,6 +157,9 @@ class InMemoryHITLStore:
             and (chat_id is None or request.chat_id == chat_id)
         ]
 
+    def has_chat_tool_grant(self, user: str, chat_id: str, tool_name: str) -> bool:
+        return (user, chat_id, tool_name) in self._chat_tool_grants
+
 
 class RedisHITLStore:
     """Redis-backed approval store for deployments with multiple workers."""
@@ -159,6 +174,11 @@ class RedisHITLStore:
         payload = self._client.get(f"{self._key_prefix}{approval_id}")
         return HITLRequest.model_validate_json(payload) if payload else None
 
+    def _chat_tool_grant_key(self, user: str, chat_id: str, tool_name: str) -> str:
+        binding = json.dumps([user, chat_id, tool_name], separators=(",", ":"))
+        digest = hashlib.sha256(binding.encode("utf-8")).hexdigest()
+        return f"{self._key_prefix}chat-grant:{digest}"
+
     def save(self, request: HITLRequest) -> None:
         """Serialize and save an approval request in Redis."""
         self._client.set(
@@ -172,6 +192,7 @@ class RedisHITLStore:
         status: Literal["approved", "rejected"],
         decided_by: str,
         reason: str | None = None,
+        allow_all_in_chat: bool = False,
     ) -> HITLRequest | None:
         """Atomically decide a pending request with Redis optimistic locking."""
         from redis.exceptions import WatchError
@@ -189,7 +210,6 @@ class RedisHITLStore:
                     if (
                         request.status != "pending"
                         or not decided_by
-                        or request.user == decided_by
                     ):
                         transaction.unwatch()
                         return None
@@ -197,8 +217,17 @@ class RedisHITLStore:
                     request.decided_by = decided_by
                     request.decided_at = datetime.now(UTC).isoformat()
                     request.reason = reason
+                    request.allow_all_in_chat = allow_all_in_chat
                     transaction.multi()
                     transaction.set(key, request.model_dump_json())
+                    if allow_all_in_chat and request.user and request.chat_id:
+                        transaction.set(
+                            self._chat_tool_grant_key(
+                                request.user, request.chat_id, request.tool_name
+                            ),
+                            "1",
+                            ex=30 * 24 * 60 * 60,
+                        )
                     transaction.execute()
                     return request
                 except WatchError:
@@ -252,6 +281,8 @@ class RedisHITLStore:
         """List pending Redis requests matching the optional user and chat filters."""
         requests = []
         for key in self._client.scan_iter(f"{self._key_prefix}*"):
+            if key.startswith(f"{self._key_prefix}chat-grant:"):
+                continue
             payload = self._client.get(key)
             if not payload:
                 continue
@@ -263,6 +294,11 @@ class RedisHITLStore:
             ):
                 requests.append(request)
         return requests
+
+    def has_chat_tool_grant(self, user: str, chat_id: str, tool_name: str) -> bool:
+        return bool(
+            self._client.get(self._chat_tool_grant_key(user, chat_id, tool_name))
+        )
 
 
 class HITLApprovalRequired(PermissionError):
@@ -342,16 +378,31 @@ class HITLGate:
         chat_id: str | None = None,
         approval_id: str | None = None,
         explicit_user_approval: bool = False,
+        approval_hash: str | None = None,
     ) -> HITLRequest:
         """Validate or create approval for a tool invocation and its arguments."""
         safe_args = arguments or {}
-        args_hash = self._hash_args(safe_args)
+        args_hash = approval_hash or self._hash_args(safe_args)
         if approval_id:
             consumed = self.store.consume_approved(
                 approval_id, tool_name, args_hash, user, chat_id
             )
             if consumed is not None:
                 return consumed
+        if (
+            user
+            and chat_id
+            and self.store.has_chat_tool_grant(user, chat_id, tool_name)
+        ):
+            return HITLRequest(
+                tool_name=tool_name,
+                arguments=safe_args,
+                args_hash=args_hash,
+                user=user,
+                chat_id=chat_id,
+                status="consumed",
+                decided_by="chat_allow_all",
+            )
         existing = self.store.get(approval_id) if approval_id else None
         if existing is not None and (
             existing.tool_name != tool_name
@@ -391,11 +442,21 @@ class HITLGate:
             raise HITLRejectedError(request)
         raise HITLApprovalRequired(request)
 
-    def approve(self, approval_id: str, decided_by: str = "human") -> HITLRequest:
+    def approve(
+        self,
+        approval_id: str,
+        decided_by: str = "human",
+        allow_all_in_chat: bool = False,
+    ) -> HITLRequest:
         """Mark an existing approval request as approved."""
-        request = self.store.decide(approval_id, "approved", decided_by)
+        request = self.store.decide(
+            approval_id,
+            "approved",
+            decided_by,
+            allow_all_in_chat=allow_all_in_chat,
+        )
         if request is None:
-            raise ValueError("Request is missing, no longer pending, or self-approved.")
+            raise ValueError("Request is missing or no longer pending.")
         return request
 
     def reject(
@@ -407,7 +468,7 @@ class HITLGate:
         """Mark an existing approval request as rejected with an optional reason."""
         request = self.store.decide(approval_id, "rejected", decided_by, reason)
         if request is None:
-            raise ValueError("Request is missing, no longer pending, or self-decided.")
+            raise ValueError("Request is missing or no longer pending.")
         return request
 
     def get_request(self, approval_id: str) -> HITLRequest | None:
@@ -422,13 +483,23 @@ class HITLGate:
 
 
 def _default_hitl_gate() -> HITLGate:
-    """Create the configured approval gate, using Redis when configured."""
+    """Create the configured approval gate, using the shared Redis service when available."""
     redis_url = os.getenv("HITL_REDIS_URL")
-    if not redis_url:
+    redis_host = os.getenv("REDIS_HOST")
+    if not redis_url and not redis_host:
         return HITLGate()
     import redis
 
-    client = redis.Redis.from_url(redis_url, decode_responses=True)
+    if redis_url:
+        client = redis.Redis.from_url(redis_url, decode_responses=True)
+    else:
+        client = redis.Redis(
+            host=redis_host,
+            port=int(os.getenv("REDIS_PORT", "6379")),
+            password=os.getenv("REDIS_PASSWORD") or None,
+            db=int(os.getenv("HITL_REDIS_DB", "4")),
+            decode_responses=True,
+        )
     return HITLGate(store=RedisHITLStore(client))
 
 
