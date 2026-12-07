@@ -28,7 +28,7 @@ def test_internal_temporal_endpoints_require_temporal_issuer(tmp_path):
         "worker", issuer="temporal_orchestrator", signing_secret=temporal_secret
     )
     user_token = manager.generate_jwt(
-        "user", issuer="auth-service", signing_secret=temporal_secret
+        "user", issuer="auth-service", signing_secret=temporal_secret  # gitleaks:allow -- test passes a local variable, not a credential literal
     )
 
     assert (

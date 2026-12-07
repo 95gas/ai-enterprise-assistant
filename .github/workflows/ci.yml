@@ -36,7 +36,6 @@ jobs:
           packages/common/src/shared/schema/documents.py
           packages/common/src/shared/microservices/base.py
           packages/common/tests
-          packages/common/src/shared/hitl/gate.py
           services/chat-service/src/api/routes/hitl.py
           services/chat-service/src/agents/code_agent_config.py
           services/chat-service/src/agents/specialists.py
