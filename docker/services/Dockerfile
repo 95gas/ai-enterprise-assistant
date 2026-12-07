@@ -26,8 +26,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv,sharing=locked \
     uv sync --locked --no-dev \
     && python -c "from marker.util import download_font; download_font()" \
-    && python -m spacy download en_core_web_sm \
-    && python -c "from unstructured.nlp.tokenize import download_nltk_packages; download_nltk_packages()"
+    && python -m spacy download en_core_web_sm
 
 COPY packages/common/src/ /demo/server/src/
 COPY config/ /demo/server/config/
