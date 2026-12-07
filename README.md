@@ -245,6 +245,7 @@ scripts/                        Repository-level administration utilities
 - [Hybrid RAG and document ingestion](docs/hybrid_rag_and_ingestion.md)
 - [Database storage and schema](docs/database_storage_and_schema.md)
 - [Security, privacy, and guardrails](docs/security_privacy_guardrails.md)
+- [EU AI Act readiness (preliminary)](docs/ai_act_readiness.md)
 - [Google Workspace integration](docs/google_workspace_integration.md)
 - [Local filesystem access](docs/local_filesystem.md)
 - [Python code agent and testing](docs/python_code_testing.md)

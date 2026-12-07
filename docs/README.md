@@ -20,6 +20,7 @@ Each deployable Python application also has a README under `services/`.
 | --- | --- |
 | [Permissions and groups](permissions_and_groups.md) | User provisioning, OPA groups, search/upload entitlements, document visibility, and tool-specific controls. |
 | [Security and privacy](security_privacy_guardrails.md) | Identity, OPA, PII redaction, guardrails, and secret handling. |
+| [EU AI Act readiness](ai_act_readiness.md) | Preliminary repository review, scope questions, and deployment-readiness checklist; not a compliance determination. |
 | [Google Workspace](google_workspace_integration.md) | OAuth, per-user credentials, MCP tools, and approval policy. |
 | [Local filesystem](local_filesystem.md) | Per-user Docker agent, outbound WebSocket, grants, and write approvals. |
 | [Python code agent](python_code_testing.md) | CodeAgent sandbox, DockerExecutor, search, and approvals. |

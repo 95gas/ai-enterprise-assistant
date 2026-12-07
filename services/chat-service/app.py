@@ -17,7 +17,9 @@ from src.features.rag.knowledge.dependencies import get_main_agent
 from src.shared.privacy.nemo_guardrails import NemoGuardrailsService
 from src.shared.privacy.pii_redactor import get_default_redactor
 from src.shared.telemetry import configure_fastapi_metrics
-from src.tools.local_agent_bridge import local_filesystem_agent_registry
+from src.features.rag.chat.tools.local_agent_bridge import (
+    local_filesystem_agent_registry,
+)
 
 settings = SettingsManager.get_instance().get_settings()
 ORIGINS = settings.system.allowed_origins

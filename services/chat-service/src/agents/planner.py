@@ -5,10 +5,11 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
+from config.settings import SettingsManager
 from pydantic import BaseModel, Field, create_model
 from pydantic_ai import Agent
 
-from config.settings import SettingsManager
+from .local_filesystem_routing import should_force_local_filesystem
 from src.features.rag.chat.agents.deps import OrchestratorDeps, OrchestratorInput
 from src.features.rag.chat.agents.skills.registry import (
     SkillRegistry,
@@ -254,6 +255,21 @@ class IntentPlanner:
 
         if not settings.STRICT_ROUTER_ENABLED:
             tasks = self._apply_legacy_overrides(planner_query, request, allowed, tasks)
+
+        if should_force_local_filesystem(
+            planner_query, allowed, [task.action for task in tasks]
+        ):
+            # Put the required task first so it survives the six-task limit.
+            tasks.insert(
+                0,
+                SubTask(
+                    action="filesystem",
+                    sub_query=planner_query,
+                    reason=(
+                        "The user explicitly requested a search or read of local files."
+                    ),
+                ),
+            )
 
         plan = IntentPlan(tasks=tasks[:6])
         _set_span_attributes(
