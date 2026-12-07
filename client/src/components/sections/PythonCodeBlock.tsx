@@ -90,8 +90,9 @@ export function PythonCodeBlock({
   const languageLabel = language || "code"
   const isPythonFile = language === "python-file"
   const preview = code.split("\n").slice(0, 3).join("\n")
+  const hiddenLineCount = Math.max(0, lineCount - preview.split("\n").length)
   return (
-    <section className="my-3 min-w-0 overflow-hidden rounded-lg border border-slate-700/80 bg-slate-950/80 text-slate-100 shadow-sm">
+    <section className={`my-3 min-w-0 overflow-hidden rounded-lg border bg-slate-950/80 text-slate-100 shadow-sm ${collapsed ? "border-blue-400/50" : "border-slate-700/80"}`}>
       <header className="flex min-h-10 flex-wrap items-center gap-2 border-b border-slate-700/70 bg-slate-900/90 px-2 py-1">
         <Button
           type="button"
@@ -106,6 +107,7 @@ export function PythonCodeBlock({
         </Button>
         <span className="rounded bg-blue-400/10 px-2 py-0.5 font-mono text-[11px] text-blue-200">{isPythonFile ? "Python file" : languageLabel}</span>
         <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-slate-400">{lineCount} {lineCount === 1 ? "line" : "lines"}</span>
+        {collapsed && <span className="rounded-full bg-blue-400/10 px-2 py-0.5 text-[11px] text-blue-200">Preview</span>}
         <div className="ml-auto flex items-center gap-1">
           {isPythonFile && (
             <Button
@@ -136,10 +138,22 @@ export function PythonCodeBlock({
           </Button>
         </div>
       </header>
-      <div className={`relative overflow-hidden transition-[max-height] duration-200 ${collapsed ? "max-h-20" : "max-h-[36rem]"}`}>
-        <pre className={`overflow-auto px-4 py-3 text-xs leading-5 text-slate-200 ${collapsed ? "max-h-20" : "max-h-[36rem]"}`}><code>{collapsed ? preview : code}</code></pre>
+      <div className={`relative overflow-hidden ${collapsed ? "max-h-20" : ""}`}>
+        <pre className="overflow-auto px-4 py-3 text-xs leading-5 text-slate-200"><code>{collapsed ? preview : code}</code></pre>
         {collapsed && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-slate-950 to-transparent" />}
       </div>
+      {collapsed && (
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-2 border-t border-blue-400/20 bg-blue-400/[0.06] px-3 py-2 text-xs font-medium text-blue-200 transition-colors hover:bg-blue-400/[0.12] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-300"
+          aria-label={`Show all code, ${hiddenLineCount} more ${hiddenLineCount === 1 ? "line" : "lines"}`}
+          onClick={() => { setUserToggled(true); setCollapsed(false) }}
+        >
+          <ChevronDown className="size-4" />
+          <span>Show all code</span>
+          <span className="text-blue-200/70">· {hiddenLineCount} more {hiddenLineCount === 1 ? "line" : "lines"}</span>
+        </button>
+      )}
     </section>
   )
 }

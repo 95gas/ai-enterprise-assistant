@@ -5,5 +5,11 @@ search:
     - html
     - json
 
+outgoing:
+  # The upstream defaults are too short for the search engines reachable from
+  # this stack; give them more time while staying below the chat service limit.
+  request_timeout: 8.0
+  max_request_timeout: 12.0
+
 server:
   limiter: false
