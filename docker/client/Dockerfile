@@ -1,4 +1,4 @@
-FROM jitesoft/node-yarn:20
+FROM jitesoft/node-yarn:25
 WORKDIR /demo/client
 COPY client/package.json client/yarn.lock ./
 RUN yarn install
