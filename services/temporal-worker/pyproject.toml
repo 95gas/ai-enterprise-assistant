@@ -29,7 +29,7 @@ askme-common-source = { path = "../../packages/common" }
 [dependency-groups]
 dev = [
     "pytest==8.3.5",
-    "pytest-asyncio==1.3.0",
+    "pytest-asyncio==1.5.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.14.0",
 ]
