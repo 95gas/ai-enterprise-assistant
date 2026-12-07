@@ -18,4 +18,4 @@ package = false
 askme-common-source = { path = "../../packages/common" }
 
 [dependency-groups]
-dev = ["pytest==8.3.5"]
+dev = ["pytest==9.2.0"]
