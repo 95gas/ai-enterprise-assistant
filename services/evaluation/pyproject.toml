@@ -19,7 +19,7 @@ dependencies = [
     "python-dotenv==1.1.0",
     "pyyaml==6.0.3",
     "ragas>=0.3",
-    "rich==13.9.4",
+    "rich==15.0.0",
     "temporalio==1.35.0",
     "uvicorn==0.34.2",
     "langchain-openai>=1.0,<2.0",
