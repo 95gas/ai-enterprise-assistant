@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM python:3.11-slim-bookworm
+FROM python:3.14-slim-bookworm
 
 RUN python -m pip install --no-cache-dir 'wheel>=0.46.2' uv==0.13.10
 

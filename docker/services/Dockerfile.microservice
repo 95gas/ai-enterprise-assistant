@@ -2,7 +2,7 @@
 
 ARG MICROSERVICE_BASE=base
 
-FROM python:3.11-slim-bookworm AS base
+FROM python:3.14-slim-bookworm AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         g++ \
