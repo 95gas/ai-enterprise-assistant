@@ -5,7 +5,7 @@ description = "AskMe Temporal workflow worker"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "askme-common-source",
-    "fastapi==0.139.1",
+    "fastapi==0.165.2",
     "httpx==0.28.1",
     "langchain-openai>=1.0,<2.0",
     "platformdirs==4.5.0",
