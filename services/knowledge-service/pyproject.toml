@@ -23,7 +23,7 @@ dependencies = [
     "pydantic-settings==2.12.0",
     "pypdf==6.21.4",
     "python-dateutil==2.8.2",
-    "python-dotenv==1.1.0",
+    "python-dotenv==1.2.4",
     "python-multipart==0.0.30",
     "python-socketio==5.16.2",
     "pyyaml==6.0.3",
