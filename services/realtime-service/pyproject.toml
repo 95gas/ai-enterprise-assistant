@@ -7,7 +7,7 @@ dependencies = [
     "askme-common-source",
     "httpx==0.28.1",
     "python-socketio==5.16.2",
-    "redis==7.1.0",
+    "redis==8.2.0",
     "uvicorn==0.34.0",
 ]
 
