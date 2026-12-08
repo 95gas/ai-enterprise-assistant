@@ -30,7 +30,7 @@ dependencies = [
     "pandas==2.2.3",
     "pathvalidate==3.3.1",
     "pillow==13.0.0",
-    "platformdirs==4.5.0",
+    "platformdirs==4.14.9",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.12.5,<3.0.0",
     "pydantic-ai-harness==0.79.0",
