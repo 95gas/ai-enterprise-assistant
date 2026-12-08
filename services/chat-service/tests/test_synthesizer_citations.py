@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from src.features.rag.chat.core.citations import renumber_citations
+from src.core.citations import renumber_citations
 
 
 def test_renumber_citations_uses_first_appearance_and_normalizes_full_width_brackets():

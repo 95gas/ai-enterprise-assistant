@@ -332,7 +332,7 @@ function SettingsPage() {
                         <div className="grid gap-1">
                           <Label id="allowed-paths-title"><Trans>Allowed Local Folders &amp; Files</Trans></Label>
                           <p className="text-sm text-muted-foreground">
-                            <Trans>The AI Assistant can only access paths in this list. Enter absolute paths beneath the local agent's mounted folder; the agent validates each grant before access.</Trans>
+                            <Trans>AskMe can only access paths in this list. Enter absolute paths beneath the local agent's mounted folder; the agent validates each grant before access.</Trans>
                           </p>
                           {filesystemAgentState === "checking" && (
                             <p className="text-sm text-muted-foreground" role="status">

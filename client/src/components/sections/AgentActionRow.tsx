@@ -91,18 +91,17 @@ function phaseClassname(
   tool_name: string,
 ): string {
   if (tool_name === "reasoning") {
-    // Distinct italic + lighter visual so the user reads it as
-    // "thinking, not the answer". The dashed border + low-contrast
-    // text matches Claude.ai / ChatGPT's reasoning-row treatment.
-    return "border-dashed bg-muted/30 text-muted-foreground italic";
+    // Keep reasoning in the same timeline without giving it the weight
+    // of a tool card.
+    return "border-transparent bg-transparent text-muted-foreground";
   }
   switch (phase) {
     case "summary":
       return "border-dashed bg-muted/40";
     case "start":
-      return "bg-muted/60";
+      return "border-primary/20 bg-primary/[0.035] text-foreground shadow-sm";
     case "complete":
-      return "bg-muted/40 text-muted-foreground";
+      return "border-border/60 bg-muted/20 text-muted-foreground";
     case "error":
       return "bg-destructive/15 text-destructive border-destructive/30";
     case "awaiting_approval":
@@ -257,7 +256,7 @@ function TelemetryBadge({ frame }: { frame: AgentActionFrame }) {
   if (parts.length === 0) return null;
   return (
     <span
-      className="ml-1 text-[10px] tabular-nums text-muted-foreground/70 whitespace-nowrap"
+      className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground whitespace-nowrap"
       data-testid="agent-action-telemetry"
     >
       · {parts.join(" · ")}
@@ -289,7 +288,7 @@ function ForecastBadge({
   if (projected <= 0) return null;
   return (
     <span
-      className="ml-1 text-[10px] italic tabular-nums text-muted-foreground/70 whitespace-nowrap"
+      className="ml-auto shrink-0 text-xs italic tabular-nums text-muted-foreground whitespace-nowrap"
       data-testid="agent-action-forecast"
     >
       · ≈ {formatTokenCount(projected)} expected
@@ -321,13 +320,13 @@ function ChipBadge({
     <Badge
       variant="outline"
       className={cn(
-        "w-full justify-start whitespace-normal px-3 py-2 text-left text-xs font-normal inline-flex items-start gap-2",
+        "w-full rounded-lg justify-start whitespace-normal px-3 py-2 text-left text-sm font-normal inline-flex items-center gap-2",
         phaseClassname(frame.phase, frame.tool_name),
       )}
       data-phase={frame.phase}
       data-tool={frame.tool_name || "summary"}
     >
-      <span className="mt-0.5 shrink-0">
+      <span className="shrink-0">
         <PhaseIcon phase={frame.phase} tool_name={frame.tool_name} />
       </span>
       <span className="min-w-0 flex-1 whitespace-normal break-words">
@@ -342,10 +341,20 @@ function ChipBadge({
       )}
     </Badge>
   );
-  if (!frame.detail) return chip;
+  const content = frame.tool_name === "reasoning" ? (
+    <div
+      className="flex min-h-8 min-w-0 items-center gap-2 px-1 py-1 text-sm text-muted-foreground"
+      data-phase={frame.phase}
+      data-tool={frame.tool_name}
+    >
+      <Brain className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 break-words">{frame.message}</span>
+    </div>
+  ) : chip;
+  if (!frame.detail) return content;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{chip}</TooltipTrigger>
+      <TooltipTrigger asChild>{content}</TooltipTrigger>
       <TooltipContent side="top" className="text-xs max-w-md break-words">
         {frame.detail}
       </TooltipContent>
@@ -386,10 +395,7 @@ export function AgentActionRow({
   if (!loading && visibleFrames.length === 0) return null;
   const collapsed = collapseFrames(visibleFrames);
 
-  const actionFrames = collapsed.filter(
-    (f) => f.tool_name !== "reasoning",
-  );
-  if (actionFrames.length === 0) return null;
+  if (collapsed.length === 0) return null;
 
   // Phase 47.G — quantise the streaming length to 200-char buckets
   // so the forecast badge updates 5×/typical-turn instead of
@@ -408,7 +414,7 @@ export function AgentActionRow({
           className="ml-2 space-y-2 border-l border-border/70 pl-4"
           aria-label="Agent activity"
         >
-          {actionFrames.map((frame) => (
+          {collapsed.map((frame) => (
             <li key={frame.id} className="relative">
               <span
                 className="absolute -left-[1.3rem] top-2.5 size-2 rounded-full border border-border bg-background"

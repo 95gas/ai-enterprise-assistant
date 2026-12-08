@@ -150,7 +150,8 @@ function MarkdownTableCell(props: React.ComponentProps<typeof TableCell>) {
 }
 
 /**
- * Phase 28.C: pre-process the markdown source to wrap inline `[N]`
+ * Phase 28.C: pre-process the markdown source to wrap inline `[N]`, `【N】`,
+ * or `citeN` citation markers in a `<cite data-ref="N">【N】</cite>`
  * citation markers in a `<cite data-ref="N">[N]</cite>` HTML span,
  * which `rehype-raw` then surfaces as an element so the `components`
  * override below renders it as a Tooltip-wrapped span carrying the
@@ -158,16 +159,15 @@ function MarkdownTableCell(props: React.ComponentProps<typeof TableCell>) {
  *
  * Skips matches inside fenced code blocks (```…```) and inline code
  * (``…``) so a sample like `arr[0]` in a code snippet doesn't get
- * mistaken for a citation. Skips when no references are supplied,
- * preserving the legacy zero-overhead path for static markdown
- * (manual page, privacy notice, changelog).
+ * mistaken for a citation. Model-token markers are normalized to `【N】`
+ * even while a reply is streaming before its source references arrive.
  */
 function wrapInlineCitations(
   source: string,
   knownIds: Set<number>,
   hideCitations = false,
-): string {
-  if (knownIds.size === 0 && !hideCitations) return source
+): { markdown: string; displayIdByOriginal: Map<number, number> } {
+  const displayIdByOriginal = new Map<number, number>()
 
   let out = ""
   let i = 0
@@ -192,26 +192,34 @@ function wrapInlineCitations(
         continue
       }
     }
-    if (source[i] === "[") {
-      const citation = /^\[(\d{1,3})\]/.exec(source.slice(i))
+    if (source[i] === "[" || source.startsWith("【", i) || source.startsWith("cite", i)) {
+      const citation = /^(?:\[(\d+)\]|【(\d+)】|cite(\d+))/.exec(source.slice(i))
       if (citation) {
-        const id = Number(citation[1])
+        const id = Number(citation[1] ?? citation[2] ?? citation[3])
         if (hideCitations && (knownIds.size === 0 || knownIds.has(id))) {
           i += citation[0].length
           continue
         }
         if (knownIds.has(id)) {
-          out += `<cite data-ref="${id}">${citation[0]}</cite>`
+          let displayId = displayIdByOriginal.get(id)
+          if (displayId === undefined) {
+            displayId = displayIdByOriginal.size + 1
+            displayIdByOriginal.set(id, displayId)
+          }
+          out += `<cite data-ref="${displayId}">【${displayId}】</cite>`
           i += citation[0].length
           continue
         }
+        out += `【${id}】`
+        i += citation[0].length
+        continue
       }
     }
     out += source[i]
     i += 1
   }
 
-  return out
+  return { markdown: out, displayIdByOriginal }
 }
 
 export type CitationReference = {
@@ -285,14 +293,17 @@ export function StyledMarkdown({ children, highlight, references, hideCitations 
    */
   references?: CitationReference[],
 }) {
+  const knownIds = new Set((references ?? []).map(r => r.reference_id))
+  const { markdown: transformed, displayIdByOriginal } = wrapInlineCitations(
+    children,
+    knownIds,
+    hideCitations,
+  )
   const refsById = new Map<number, CitationReference>()
-  if (references) {
-    for (const r of references) refsById.set(r.reference_id, r)
+  for (const reference of references ?? []) {
+    const displayId = displayIdByOriginal.get(reference.reference_id) ?? reference.reference_id
+    refsById.set(displayId, { ...reference, reference_id: displayId })
   }
-  const knownIds = new Set(refsById.keys())
-  const transformed = knownIds.size > 0 || hideCitations
-    ? wrapInlineCitations(children, knownIds, hideCitations)
-    : children
 
   return (
     <TooltipProvider delayDuration={150}>

@@ -39,7 +39,8 @@ class Microservice(Generic[InputT, OutputT]):
         )
         self.input_model = input_model
         self.output_model = output_model
-        self.app = FastAPI(title=self.__class__.__name__)
+        self._lifespan_handlers: list[tuple[Any, Any]] = []
+        self.app = FastAPI(title=self.__class__.__name__, lifespan=self._lifespan)
         self._temporal_worker = None
         self._temporal_worker_task: asyncio.Task | None = None
         self._temporal_connected = False
@@ -268,8 +269,22 @@ class Microservice(Generic[InputT, OutputT]):
             if self._temporal_worker_task is not None:
                 await self._temporal_worker_task
 
-        self.app.add_event_handler("startup", start_worker)
-        self.app.add_event_handler("shutdown", stop_worker)
+        self._lifespan_handlers.append((start_worker, stop_worker))
+
+    @asynccontextmanager
+    async def _lifespan(self, app: FastAPI):
+        """Run registered service startup and shutdown handlers with the ASGI app."""
+        shutdown_handlers = []
+        try:
+            for start_handler, stop_handler in self._lifespan_handlers:
+                # Include the matching shutdown even if startup partially succeeds
+                # and then raises (for example, after creating a worker task).
+                shutdown_handlers.append(stop_handler)
+                await start_handler()
+            yield
+        finally:
+            for stop_handler in reversed(shutdown_handlers):
+                await stop_handler()
 
     async def _process_request(self, input_data: Any, user: str, task_id: str) -> Any:
         """Run the existing service processor from a Temporal activity."""

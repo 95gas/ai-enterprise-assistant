@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.features.rag.chat.core import service as chat_service_module
-from src.features.rag.chat.core.service import (
+from src.core import service as chat_service_module
+from src.core.service import (
     OUTPUT_ADJUDICATION_MAX_CHARS,
     _adjudicate_unavailable_output,
 )

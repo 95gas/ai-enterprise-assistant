@@ -2,7 +2,7 @@ import asyncio
 
 from src.shared.privacy.nemo_guardrails import GuardrailViolation
 
-from src.features.rag.chat.core.streaming_guard import StreamOutputPrefixGuard
+from src.core.streaming_guard import StreamOutputPrefixGuard
 
 
 class _FakeGuardrails:
@@ -12,7 +12,7 @@ class _FakeGuardrails:
     async def check_output(self, query: str, content: str) -> str:
         self.calls.append((query, content))
         if content == "partial prefix":
-            raise GuardrailViolation("output")
+            raise GuardrailViolation("output", content)
         return content
 
 
