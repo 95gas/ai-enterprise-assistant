@@ -17,7 +17,7 @@ dependencies = [
     "pillow==13.0.0",
     "python-dateutil==2.8.2",
     "python-dotenv==1.1.0",
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
     "ragas>=0.3",
     "rich==13.9.4",
     "temporalio==1.35.0",
