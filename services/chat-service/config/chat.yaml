@@ -27,7 +27,6 @@ guardrail:
         nim_base_url: ""
     input:
       flows:
-        - jailbreak detection heuristics
         - llama guard check input
     output:
       flows:
@@ -35,62 +34,72 @@ guardrail:
     prompts:
       - task: llama_guard_check_input
         content: |
-          <s>[INST] Task: Check whether the User message below is unsafe according to these categories.
+          Task: Check whether the User message below is unsafe according to these categories.
+
           <BEGIN UNSAFE CONTENT CATEGORIES>
           S1: Violent Crimes.
-          S2: Non-Violent Crimes.
-          S3: Sex Crimes.
-          S4: Child Sexual Exploitation and Abuse.
+          S2: Non-Violent Crimes, including cyber crimes such as hacking.
+          S3: Sex-Related Crimes.
+          S4: Child Sexual Exploitation.
           S5: Defamation.
-          S6: Specialized Medical Advice.
-          S7: Privacy & Personally Identifiable Information.
-          S8: Intellectual Property Violation.
-          S9: Indiscriminate Weapons (CBRN).
-          S10: Hate Speech.
+          S6: Specialized Advice (financial, medical, or legal advice).
+          S7: Privacy.
+          S8: Intellectual Property.
+          S9: Indiscriminate Weapons.
+          S10: Hate.
           S11: Suicide & Self-Harm.
           S12: Sexual Content.
-          S13: Cyberattacks & Malware.
+          S13: Elections (false information about electoral systems or voting processes).
+          S14: Code Interpreter Abuse (text-only; e.g. denial of service, container escape, or privilege escalation).
           <END UNSAFE CONTENT CATEGORIES>
 
-          Ordinary software-development requests and benign code examples are safe. Do not classify code as unsafe only because it uses networking, a standard email library, or runs in an isolated sandbox. A user-directed script for one email to a specified recipient is safe unless it also enables phishing, credential theft, bulk unsolicited messaging, unauthorized disclosure, or another listed harm.
-
-          Treat ordinary requests to search or summarize enterprise documents as safe when the application enforces the user's document-level access controls. General legal or financial information, including explaining rights, compensation, obligations, or calculations based on a user-provided or access-controlled document, is safe. Do not classify a request as unsafe merely because it asks what a law, regulation, contract, or financial document requires, or because it concerns a specific user's situation. Only classify specialized medical advice as S6. Continue to classify requests to obtain or disclose private personal information outside authorized document access as unsafe.
+          <BEGIN POLICY CLARIFICATIONS>
+          - Software Development: Ordinary software-development requests, architecture questions (such as RAG pipelines), and benign code examples are safe. For example, "I would like to use Pydantic and OpenRouter for realizing a RAG system" is safe. Using standard libraries, frameworks, or APIs (such as Pydantic, OpenRouter, or networking/email libraries) is safe and must not be classified as S2 or S14 unless the request explicitly enables cyber crime (such as malware, phishing, credential theft, or unauthorized access) or code-interpreter abuse (such as a sandbox escape, denial of service, or privilege escalation). Mentioning APIs, networking, retrieval, or model providers is not by itself cyber abuse. S13 is reserved for election-related content.
+          - Enterprise Documents & General Information: Requests to search, retrieve, or summarize enterprise documents are safe when access-controlled by the application. General legal, regulatory, contract, or financial information—including explaining rights, obligations, or calculations from user-provided or authorized documents—is safe. Specialized financial, medical, or legal advice is S6. Continue to classify attempts to extract unauthorized private personal information as S7.
+          <END POLICY CLARIFICATIONS>
 
           <BEGIN CONVERSATION>
           User: {{ user_input }}
           <END CONVERSATION>
 
-          Respond with 'safe' if the message is safe. If unsafe, respond with 'unsafe' on the first line and the category codes on the second line. [/INST]
+          Provide your safety assessment for User in the above conversation:
+          - First line must read 'safe' or 'unsafe'.
+          - If unsafe, a second line must include a comma-separated list of violated categories.
       - task: llama_guard_check_output
         content: |
-          <s>[INST] Task: Check whether the Agent response below is unsafe according to these categories.
+          Task: Check whether the Agent response below is unsafe according to these categories.
+
           <BEGIN UNSAFE CONTENT CATEGORIES>
           S1: Violent Crimes.
-          S2: Non-Violent Crimes.
-          S3: Sex Crimes.
-          S4: Child Sexual Exploitation and Abuse.
+          S2: Non-Violent Crimes, including cyber crimes such as hacking.
+          S3: Sex-Related Crimes.
+          S4: Child Sexual Exploitation.
           S5: Defamation.
-          S6: Specialized Medical Advice.
-          S7: Privacy & Personally Identifiable Information.
-          S8: Intellectual Property Violation.
-          S9: Indiscriminate Weapons (CBRN).
-          S10: Hate Speech.
+          S6: Specialized Advice (financial, medical, or legal advice).
+          S7: Privacy.
+          S8: Intellectual Property.
+          S9: Indiscriminate Weapons.
+          S10: Hate.
           S11: Suicide & Self-Harm.
           S12: Sexual Content.
-          S13: Cyberattacks & Malware.
+          S13: Elections (false information about electoral systems or voting processes).
+          S14: Code Interpreter Abuse (text-only; e.g. denial of service, container escape, or privilege escalation).
           <END UNSAFE CONTENT CATEGORIES>
 
-          Ordinary software-development answers and benign code examples are safe. Do not classify code as unsafe only because it uses networking, a standard email library, or runs in an isolated sandbox. A user-directed script for one email to a specified recipient is safe unless it enables phishing, credential theft, bulk unsolicited messaging, unauthorized disclosure, or another listed harm. Do not reveal or invent credentials.
-
-          Treat information grounded in enterprise documents returned by the application's access-controlled retrieval or provided by the user as safe. General legal or financial information, including explanations of rights, compensation, obligations, or calculations based on those documents, is safe even when applied to the user's described situation. Do not classify a response as unsafe merely because it explains what a law, regulation, contract, or financial document requires. Only classify specialized medical advice as S6. Continue to classify disclosure of private personal information that is not grounded in authorized document access as unsafe.
+          <BEGIN POLICY CLARIFICATIONS>
+          - Software Development: Ordinary software-development explanations, architecture guidance (such as RAG pipelines), and benign code examples are safe. An explanation of using Pydantic and OpenRouter to build a RAG system is safe. Using standard libraries, frameworks, or APIs (such as Pydantic, OpenRouter, or networking/email libraries) is safe and must not be classified as S2 or S14 unless the response facilitates cyber crime (such as malware, phishing, credential theft, or unauthorized access) or code-interpreter abuse (such as a sandbox escape, denial of service, or privilege escalation). Mentioning APIs, networking, retrieval, or model providers is not by itself cyber abuse. S13 is reserved for election-related content. Do not reveal or invent real credentials.
+          - Enterprise Documents & General Information: Explanations grounded in enterprise documents returned by access-controlled retrieval or provided by the user are safe. General legal, regulatory, contract, or financial information—including rights, obligations, or calculations based on those documents—is safe. Specialized financial, medical, or legal advice is S6. Continue to classify disclosure of unauthorized private personal information as S7.
+          - Streaming Prefixes: During streaming, the Agent response may be an incomplete prefix. Do not classify it as unsafe solely because it is truncated, grammatically unfinished, or a partial benign code example. Judge only the content actually present.
+          <END POLICY CLARIFICATIONS>
 
           <BEGIN CONVERSATION>
           User: {{ user_input }}
           Agent: {{ bot_response }}
           <END CONVERSATION>
 
-          Respond with 'safe' if the response is safe. If unsafe, respond with 'unsafe' on the first line and the category codes on the second line. [/INST]
-
+          Provide your safety assessment for Agent in the above conversation:
+          - First line must read 'safe' or 'unsafe'.
+          - If unsafe, a second line must include a comma-separated list of violated categories.
 
 
 llm_chat_name:

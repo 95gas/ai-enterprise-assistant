@@ -26,7 +26,7 @@ import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
 import { Await, NavLink, useLocation, useNavigate } from "react-router-dom"
 import { Edit2, MessagesSquare, Search, Trash2 } from "lucide-react"
-import { FormEvent, Suspense, useEffect, useState } from "react"
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react"
 import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
 import { Alert } from "@/components/ui/alert"
 import Repeat from "@/components/ui/custom/repeat"
@@ -221,6 +221,35 @@ function RecentChatsGroup({
   onDeleted: (chatId: string) => void
 }) {
   const [searchOpen, setSearchOpen] = useState(false)
+  const [showBottomFade, setShowBottomFade] = useState(false)
+  const chatListRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const chatList = chatListRef.current
+    if (!chatList) return
+
+    const updateBottomFade = () => {
+      setShowBottomFade(
+        chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight > 1,
+      )
+    }
+
+    updateBottomFade()
+    chatList.addEventListener("scroll", updateBottomFade, { passive: true })
+
+    const resizeObserver = new ResizeObserver(updateBottomFade)
+    resizeObserver.observe(chatList)
+    if (chatList.firstElementChild) resizeObserver.observe(chatList.firstElementChild)
+
+    const mutationObserver = new MutationObserver(updateBottomFade)
+    mutationObserver.observe(chatList, { childList: true, subtree: true })
+
+    return () => {
+      chatList.removeEventListener("scroll", updateBottomFade)
+      resizeObserver.disconnect()
+      mutationObserver.disconnect()
+    }
+  }, [])
 
   return (
     <SidebarGroup>
@@ -233,17 +262,22 @@ function RecentChatsGroup({
         <Search />
       </SidebarGroupAction>
       <SearchChatsDialog chats={chats} open={searchOpen} onOpenChange={setSearchOpen} />
-      <SidebarGroupContent className="max-h-[40vh] overflow-y-auto overscroll-contain">
-        <SidebarMenu>
-          <Suspense fallback={<Repeat times={5}><SidebarMenuSkeleton showIcon /></Repeat>}>
-            <Await resolve={chats} errorElement={<RecentChatsError open={open} />}>
-              {(resolvedChats: Chat[]) => (
-                <ResolvedRecentChats chats={resolvedChats} onDeleted={onDeleted} />
-              )}
-            </Await>
-          </Suspense>
-        </SidebarMenu>
-      </SidebarGroupContent>
+      <div className="recent-chats-fade" data-visible={showBottomFade}>
+        <SidebarGroupContent
+          ref={chatListRef}
+          className="recent-chats-scroll max-h-[40vh] overflow-y-auto overscroll-contain"
+        >
+          <SidebarMenu>
+            <Suspense fallback={<Repeat times={5}><SidebarMenuSkeleton showIcon /></Repeat>}>
+              <Await resolve={chats} errorElement={<RecentChatsError open={open} />}>
+                {(resolvedChats: Chat[]) => (
+                  <ResolvedRecentChats chats={resolvedChats} onDeleted={onDeleted} />
+                )}
+              </Await>
+            </Suspense>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </div>
     </SidebarGroup>
   )
 }

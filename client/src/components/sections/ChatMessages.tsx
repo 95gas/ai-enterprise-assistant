@@ -5,7 +5,7 @@ import { memo, useEffect, useState } from "react";
 import { Card } from "../ui/card";
 import { AssistantMessage, Message, UserMessage } from "@/lib/types/Message";
 import { AgentActionFrame } from "@/lib/types/AgentAction";
-import { Brain, Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
+import { Copy, Download, FileText, LoaderCircle, ThumbsDown, ThumbsUp, User } from "lucide-react";
 import { StyledMarkdown } from "../ui/custom/styled-markdown";
 import { PersistentTraceBlock } from "./PersistentTraceBlock";
 import AgentActionRow from "./AgentActionRow";
@@ -213,27 +213,6 @@ function AssistantMessageComponent(props: {
 
   const renderMessage = () => {
     if ("text" in props) {
-      const reasoningList = props.loading && props.reasoningFrames?.length ? (
-        <section
-          className="rounded-md border bg-muted/30 px-3 py-2"
-          aria-label="Assistant reasoning"
-          aria-live="polite"
-          data-testid="assistant-reasoning-list"
-        >
-          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <Brain className="size-3.5" aria-hidden="true" />
-            <Trans>Reasoning summary</Trans>
-          </div>
-          <ol className="flex flex-col gap-2">
-            {props.reasoningFrames.map((frame) => (
-              <li key={frame.id} className="flex items-start gap-2 text-sm leading-relaxed">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden="true" />
-                <span>{frame.message}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      ) : null
       return (
         <div className="w-full h-full min-h-7 flex flex-col space-y-4 text-foreground">
           {props.loading && (
@@ -244,7 +223,6 @@ function AssistantMessageComponent(props: {
                 : <Trans>Thinking through your request</Trans>}
             </div>
           )}
-          {reasoningList}
           {props.loading && props.actionFrames && props.actionFrames.length > 0 && (
             <AgentActionRow
               frames={props.actionFrames}

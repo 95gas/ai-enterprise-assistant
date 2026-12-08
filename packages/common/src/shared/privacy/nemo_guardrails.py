@@ -1,10 +1,12 @@
 import logging
 import os
 import re
+from collections.abc import Mapping
+from contextvars import ContextVar
+from functools import wraps
 from typing import Optional, Tuple
 
 from config.settings import SettingsManager
-
 
 _PROMPT_INJECTION_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(
@@ -45,11 +47,60 @@ _CONTRACT_EXPIRY_DOCUMENT_QUERY_PATTERNS: Tuple[re.Pattern[str], ...] = (
     ),
 )
 
+_LAST_GUARDRAIL_CATEGORIES: ContextVar[tuple[str, ...] | None] = ContextVar(
+    "askme_last_guardrail_categories", default=None
+)
+
+
+def _normalize_policy_categories(policy_violations) -> tuple[str, ...]:
+    """Keep only public Llama Guard category codes from rail metadata."""
+    if not isinstance(policy_violations, (list, tuple)):
+        return ()
+
+    categories = []
+    for violation in policy_violations:
+        if not isinstance(violation, str):
+            continue
+        for category in re.findall(r"\bS(?:[1-9]|1[0-4])\b", violation.upper()):
+            if category not in categories:
+                categories.append(category)
+    return tuple(categories)
+
+
+def _capture_llama_guard_metadata(action):
+    """Capture category metadata while preserving NeMo action injection/signature."""
+
+    @wraps(action)
+    async def capture(*args, **kwargs):
+        outcome = await action(*args, **kwargs)
+        metadata = getattr(outcome, "metadata", None)
+        violations = (
+            metadata.get("policy_violations")
+            if isinstance(metadata, Mapping)
+            else None
+        )
+        _LAST_GUARDRAIL_CATEGORIES.set(_normalize_policy_categories(violations))
+        return outcome
+
+    return capture
+
 
 class GuardrailViolation(Exception):
-    def __init__(self, stage: str) -> None:
-        """Initialize the GuardrailViolation instance."""
+    def __init__(
+        self,
+        stage: str,
+        content: str = "",
+        *,
+        rail: str | None = None,
+        categories: tuple[str, ...] = (),
+        assessment: str | None = None,
+    ) -> None:
+        """Keep blocked content and safe classifier diagnostics for explanation."""
         self.stage = stage
+        self.content = content
+        self.rail = rail
+        self.categories = categories
+        self.assessment = assessment
         super().__init__(f"NeMo Guardrails blocked {stage}.")
 
 
@@ -122,6 +173,9 @@ class NemoGuardrailsService:
 
         try:
             from nemoguardrails import LLMRails, RailsConfig
+            from nemoguardrails.library.llama_guard import (
+                actions as llama_guard_actions,
+            )
             from nemoguardrails.rails.llm.options import RailType
         except ImportError as exc:
             raise RuntimeError(
@@ -131,6 +185,16 @@ class NemoGuardrailsService:
         guardrail = SettingsManager.get_instance().get_settings().guardrail
         rails_config = self._build_rails_config(guardrail)
         self._rails = LLMRails(RailsConfig.from_content(config=rails_config))
+        # NeMo's public RailsResult exposes which flow blocked, but drops the
+        # policy_violations metadata already returned by its Llama Guard action.
+        # Wrap those actions to retain only the S-code diagnostics for this
+        # async request; never retain the classifier's raw response or content.
+        self._rails.register_action(
+            _capture_llama_guard_metadata(llama_guard_actions.llama_guard_check_input)
+        )
+        self._rails.register_action(
+            _capture_llama_guard_metadata(llama_guard_actions.llama_guard_check_output)
+        )
         self._rail_type = RailType
 
     def check_prompt_injection(self, text: str) -> None:
@@ -139,7 +203,13 @@ class NemoGuardrailsService:
             return
         for pattern in _PROMPT_INJECTION_PATTERNS:
             if pattern.search(text):
-                raise GuardrailViolation("prompt_injection")
+                raise GuardrailViolation(
+                    "prompt_injection",
+                    text,
+                    rail="application_prompt_injection_check",
+                    categories=("prompt_injection",),
+                    assessment="pattern_match",
+                )
 
     @staticmethod
     def _is_contract_expiry_document_query(text: str) -> bool:
@@ -178,15 +248,35 @@ class NemoGuardrailsService:
         if self._rails is None:
             return original
 
+        categories_token = _LAST_GUARDRAIL_CATEGORIES.set(None)
         rail_type = None
         if self._rail_type is not None:
             rail_type = [
                 self._rail_type.INPUT if stage == "input" else self._rail_type.OUTPUT
             ]
-        result = await self._rails.check_async(messages, rail_types=rail_type)
+        try:
+            result = await self._rails.check_async(messages, rail_types=rail_type)
+            categories = _LAST_GUARDRAIL_CATEGORIES.get() or ()
+        finally:
+            _LAST_GUARDRAIL_CATEGORIES.reset(categories_token)
         status = getattr(result.status, "value", result.status)
         if status == "blocked":
-            raise GuardrailViolation(stage)
+            rail = getattr(result, "rail", None) or "unknown"
+            assessment = "category_returned" if categories else "category_unavailable"
+            logging.getLogger(__name__).warning(
+                "guardrail blocked stage=%s rail=%s categories=%s assessment=%s",
+                stage,
+                rail,
+                ",".join(categories) if categories else "unknown",
+                assessment,
+            )
+            raise GuardrailViolation(
+                stage,
+                original,
+                rail=rail,
+                categories=categories,
+                assessment=assessment,
+            )
         if status == "modified":
             if not isinstance(result.content, str):
                 raise RuntimeError("NeMo Guardrails returned invalid modified content.")

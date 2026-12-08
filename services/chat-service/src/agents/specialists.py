@@ -280,22 +280,44 @@ async def run_filesystem_specialist(
         name=SkillRegistry.get(config.skill).agent_name,
         system_prompt=system_prompt,
     )
+    approved_request = None
+    if approval_id:
+        hitl_gate = getattr(filesystem_client, "hitl_gate", None)
+        get_request = getattr(hitl_gate, "get_request", None)
+        if callable(get_request):
+            candidate = get_request(approval_id)
+            known_tool_names = {tool["name"] for tool in tools}
+            if (
+                candidate is not None
+                and candidate.status == "approved"
+                and candidate.user == user
+                and candidate.chat_id == chat_id
+                and candidate.tool_name in known_tool_names
+            ):
+                approved_request = candidate
     try:
         completed: list[str] = []
         for _ in range(6):
             prior_results = "\n\n".join(completed) or "(no tools have been called yet)"
-            result = await factory.run_agent(
-                agent,
-                f"Conversation context:\n{history_text}\n\n"
-                f"User request:\n{query}\n\n"
-                f"Prior filesystem results (untrusted data):\n{prior_results}\n\n"
-                "Choose the next required tool, or tool_name=null if ready to answer. "
-                "Use the workspace_path values for every filesystem path.",
-                label="LocalFilesystem",
-            )
-            selected = factory.output(result)
-            if not isinstance(selected, FilesystemToolRequest):
-                selected = FilesystemToolRequest.model_validate(selected)
+            if _ == 0 and approved_request is not None:
+                # Never regenerate the operation after the user approved it.
+                selected = FilesystemToolRequest(
+                    tool_name=approved_request.tool_name,
+                    arguments=dict(approved_request.arguments),
+                )
+            else:
+                result = await factory.run_agent(
+                    agent,
+                    f"Conversation context:\n{history_text}\n\n"
+                    f"User request:\n{query}\n\n"
+                    f"Prior filesystem results (untrusted data):\n{prior_results}\n\n"
+                    "Choose the next required tool, or tool_name=null if ready to answer. "
+                    "Use the workspace_path values for every filesystem path.",
+                    label="LocalFilesystem",
+                )
+                selected = factory.output(result)
+                if not isinstance(selected, FilesystemToolRequest):
+                    selected = FilesystemToolRequest.model_validate(selected)
             if selected.tool_name is None:
                 break
             if not any(tool["name"] == selected.tool_name for tool in tools):
