@@ -33,6 +33,8 @@ class ChatInvokeRequest(BaseModel):
     socket_id: str | None = None
     approval_id: str | None = None
     use_google_workspace: bool = Field(default=False, strict=True)
+    web_search_enabled: bool = Field(default=True, strict=True)
+    document_search_enabled: bool = Field(default=True, strict=True)
     workspace_files: dict[str, str] = Field(default_factory=dict)
     uploaded_files: list[dict[str, str]] = Field(default_factory=list)
 

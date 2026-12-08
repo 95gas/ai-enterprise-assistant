@@ -23,6 +23,7 @@ import { notifyTokenUsageUpdated } from "@/api/usage";
 import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
 import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 import { notifyChatNameUpdated } from "@/lib/events/chat"
+import { useChatActivity } from "@/components/providers/ChatActivityProvider"
 
 // Keep turn state outside the route component: navigating to Documents unmounts
 // ChatPage while the request and socket stream continue in the background.
@@ -41,6 +42,7 @@ function ChatPage() {
     setSourceCount: (value: number) => void
   }
   const socket = useSocket()
+  const { setChatGenerating } = useChatActivity()
   // Phase 44 round-4 (EW-44.16) — drive the sidebar refresh
   // after the chat-name BG task lands; same logic as AskPage.
   const revalidator = useRevalidator()
@@ -51,6 +53,8 @@ function ChatPage() {
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
   const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
   const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true)
+  const [documentSearchEnabled, setDocumentSearchEnabled] = useState(true)
   const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
   const approvalResolver = useRef<((choice: ChatApprovalChoice) => void) | null>(null)
 
@@ -96,6 +100,8 @@ function ChatPage() {
 
   useEffect(() => {
     setUseGoogleWorkspace(false)
+    setWebSearchEnabled(true)
+    setDocumentSearchEnabled(true)
     approvalResolver.current?.("deny")
   }, [chatId])
 
@@ -137,6 +143,7 @@ function ChatPage() {
       setChatName(c.name)
       setChatId(c.id)
       const activeRequest = activeRequests.current.get(c.id)
+      setChatGenerating(c.id, Boolean(activeRequest && !activeRequest.signal.aborted))
       if (!activeRequest) completedConversations.current.delete(c.id)
       if (activeRequest && !activeRequest.signal.aborted && !completedMessages) {
         setLoading(true)
@@ -150,6 +157,7 @@ function ChatPage() {
           if (cancelled || !active || activeRequests.current.has(c.id)) return
           setActiveTurnConflict(true)
           setLoading(true)
+          setChatGenerating(c.id, true)
           setLatestAssistantMessage(t`This response is still running. Its live stream was disconnected when the page reloaded.`)
         }).catch((error) => {
           console.warn("Unable to restore chat turn status:", error)
@@ -157,7 +165,7 @@ function ChatPage() {
       }
     })
     return () => { cancelled = true }
-  }, [data.chatWithMessages])
+  }, [data.chatWithMessages, setChatGenerating])
 
   // A turn recovered after reload has no client-side stream to receive its
   // completion envelope. Poll the server status and reload persisted messages
@@ -171,6 +179,7 @@ function ChatPage() {
         if (cancelled || active) return
         setActiveTurnConflict(false)
         setLoading(false)
+        setChatGenerating(chatId, false)
         setLatestAssistantMessage(undefined)
         revalidator.revalidate()
       }).catch((error) => {
@@ -182,7 +191,7 @@ function ChatPage() {
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [activeTurnConflict, chatId, revalidator])
+  }, [activeTurnConflict, chatId, revalidator, setChatGenerating])
 
   // A different route can unmount ChatPage during generation. On return, the
   // request's original listener still updates the shared stream snapshot; mirror
@@ -288,6 +297,8 @@ function ChatPage() {
   ) => {
     stoppingRef.current = false
     setLoading(true)
+    setChatGenerating(requestChatId, true)
+    let keepSidebarActivity = false
     const controller = new AbortController()
     activeRequests.current.set(requestChatId, controller)
     activeStreamStates.current.set(requestChatId, { text: "", actions: [] })
@@ -332,6 +343,8 @@ function ChatPage() {
         0,
         useGoogleWorkspace,
         waitForApproval,
+        webSearchEnabled,
+        documentSearchEnabled,
       )
     }).then(async (res) => {
       if (!res) return
@@ -410,6 +423,8 @@ function ChatPage() {
         return
       }
       if (error instanceof ActiveChatTurnError) {
+        keepSidebarActivity = true
+        setChatGenerating(requestChatId, true)
         if (activeRouteChatId.current === requestChatId) {
           setActiveTurnConflict(true)
           setLatestAssistantMessage(t`Another response is still active for this chat. Stop it below before retrying.`)
@@ -431,6 +446,7 @@ function ChatPage() {
         activeRequests.current.delete(requestChatId)
         activeTurns.current.delete(requestChatId)
         removeStreamListener(requestChatId)
+        if (!keepSidebarActivity) setChatGenerating(requestChatId, false)
         if (activeRouteChatId.current === requestChatId) {
           stoppingRef.current = false
           setLoading(false)
@@ -447,6 +463,7 @@ function ChatPage() {
         const stopped = await cancelActiveChatTurn(chatId)
         setActiveTurnConflict(!stopped)
         setLoading(!stopped)
+        setChatGenerating(chatId, !stopped)
         setLatestAssistantMessage(stopped
           ? t`The active response was stopped. You can retry your message now.`
           : t`Cancellation was requested, but the response is still active. Try stopping it again in a moment.`)
@@ -494,9 +511,11 @@ function ChatPage() {
       removeStreamListener(requestChatId)
       stoppingRef.current = false
       if (activeRouteChatId.current === requestChatId) setLoading(false)
+      setChatGenerating(requestChatId, false)
     } catch (error) {
       stoppingRef.current = false
       if (activeRouteChatId.current === requestChatId) setLoading(false)
+      setChatGenerating(requestChatId, !serverStopped)
       console.error("Unable to stop the response:", error)
       window.alert(serverStopped
         ? t`The response was stopped, but the conversation could not be saved.`
@@ -594,6 +613,11 @@ function ChatPage() {
           googleWorkspaceAvailable={googleWorkspace.available}
           googleWorkspaceEnabled={googleWorkspace.enabled}
           googleWorkspaceConnected={googleWorkspace.connected}
+          webSearchEnabled={webSearchEnabled}
+          onWebSearchEnabledChange={setWebSearchEnabled}
+          documentSearchEnabled={documentSearchEnabled}
+          onDocumentSearchEnabledChange={setDocumentSearchEnabled}
+          filesystemAccess={Boolean(user?.groups?.includes("filesystem-access-enabled") || user?.groups?.includes("admin"))}
           onConnectGoogleWorkspace={() => {
             sessionStorage.setItem("google-workspace-enable-turn", "1")
             void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {

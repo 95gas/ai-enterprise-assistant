@@ -276,7 +276,11 @@ class ChatService:
         )
         # Fused RRF scores are relative, so filtering uses a ratio of the best
         # hit instead of the old absolute 0.8 cutoff.
-        document_search_enabled = bool(doc_search_allowed and internal_knowledge)
+        document_search_enabled = bool(
+            doc_search_allowed
+            and internal_knowledge
+            and getattr(request, "document_search_enabled", True)
+        )
         stage_started = time.perf_counter()
         logger.info("chat_pipeline stage_start=initialize_retriever")
         retriever = CustomRetriever(
@@ -314,7 +318,10 @@ class ChatService:
             if document_search_enabled
             else None
         )
-        web_search = WebSearchTool(user=user.email) if web_search_allowed else None
+        web_search_enabled = bool(
+            web_search_allowed and getattr(request, "web_search_enabled", True)
+        )
+        web_search = WebSearchTool(user=user.email) if web_search_enabled else None
 
         workspace_mcp = None
         workspace_tools: list[dict[str, Any]] = []
@@ -383,7 +390,7 @@ class ChatService:
             reporter=reporter,
             user=user.email,
             session_id=chat_id,
-            code_agent_web_search_enabled=web_search_allowed,
+            code_agent_web_search_enabled=web_search_enabled,
             workspace_mcp=workspace_mcp,
             workspace_tools=workspace_tools,
             filesystem=filesystem_client,

@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, Plus, Send, Square, Trash2 } from "lucide-react";
+import { BookOpen, Check, Cloud, FolderPlus, Globe, Maximize2, Minimize2, Plus, Send, Square, Trash2, Upload } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { useRef, useState } from "react";
@@ -6,8 +6,8 @@ import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
 import { ModelUsage } from "@/lib/types/ChatModelStatus";
 import ChatAttachmentCard from "./ChatAttachmentCard";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import LocalFolderPickerDialog from "./LocalFolderPickerDialog";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -16,7 +16,7 @@ const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, activeTurnConflict = false, stopping = false}: {
+function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, webSearchEnabled, onWebSearchEnabledChange, documentSearchEnabled, onDocumentSearchEnabledChange, filesystemAccess, activeTurnConflict = false, stopping = false}: {
   message: string
   setMessage: (message: string) => void
   chatModel: ModelUsage | undefined,
@@ -33,11 +33,18 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   googleWorkspaceEnabled: boolean
   googleWorkspaceConnected: boolean
   onConnectGoogleWorkspace: () => void
+  webSearchEnabled: boolean
+  onWebSearchEnabledChange: (enabled: boolean) => void
+  documentSearchEnabled: boolean
+  onDocumentSearchEnabledChange: (enabled: boolean) => void
+  filesystemAccess: boolean
   onStop: () => void
   activeTurnConflict?: boolean
   stopping?: boolean
 }) {
   const [maximize, setMaximize] = useState(false)
+  const [addMenuOpen, setAddMenuOpen] = useState(false)
+  const [localFolderPickerOpen, setLocalFolderPickerOpen] = useState(false)
   const filesInput = useRef<HTMLInputElement>(null)
   const overMaxLength = (message.length / 4) > Math.floor((chatModel?.context_window ?? 0) / 4)
   const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || chatModel === undefined
@@ -157,42 +164,92 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
               event.currentTarget.value = ""
             }}
           />
-          <Button
-            size="icon"
-            type="button"
-            variant="outline"
-            disabled={disabled}
-            aria-label="Add files"
-            title={`Add files (${uploadedFiles.length}/${MAX_UPLOAD_FILES})`}
-            onClick={() => filesInput.current?.click()}
-          >
-            <Plus className="h-4 w-4" />
-          </Button>
-          <div
-            className="flex items-center gap-2"
-            title={
-              !googleWorkspaceAvailable
-                ? "Google Workspace is not configured for this deployment."
-                : !googleWorkspaceEnabled
-                  ? "Enable Google Workspace in Settings first."
-                  : googleWorkspaceConnected
-                    ? "Allow this conversation to use Gmail, Drive, and more."
-                    : "Connect your Google account to continue."
-            }
-          >
-            <Label htmlFor="use-google-workspace" className="cursor-pointer text-sm text-muted-foreground">
-              Google Workspace
-            </Label>
-            <Switch
-              id="use-google-workspace"
-              checked={useGoogleWorkspace}
-              disabled={!googleWorkspaceAvailable || !googleWorkspaceEnabled || disabled}
-              onCheckedChange={(checked) => {
-                if (checked && !googleWorkspaceConnected) onConnectGoogleWorkspace()
-                else onUseGoogleWorkspaceChange(checked)
-              }}
-            />
-          </div>
+          <Popover open={addMenuOpen} onOpenChange={setAddMenuOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                size="icon"
+                type="button"
+                variant="outline"
+                disabled={disabled}
+                aria-label="Add to chat"
+                title="Add to chat"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" side="top" className="w-72 rounded-xl p-1.5">
+              <button
+                type="button"
+                className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent"
+                onClick={() => {
+                  setAddMenuOpen(false)
+                  filesInput.current?.click()
+                }}
+              >
+                <Upload className="size-4 text-muted-foreground" />
+                <span><Trans>Upload files</Trans></span>
+                <span className="ml-auto text-xs text-muted-foreground">{uploadedFiles.length}/{MAX_UPLOAD_FILES}</span>
+              </button>
+              <button
+                type="button"
+                className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+                disabled={!filesystemAccess}
+                title={!filesystemAccess ? "Local filesystem access is not enabled for your account." : "Add a folder from your local computer."}
+                onClick={() => {
+                  setAddMenuOpen(false)
+                  setLocalFolderPickerOpen(true)
+                }}
+              >
+                <FolderPlus className="size-4 text-muted-foreground" />
+                <span><Trans>Add a local folder</Trans></span>
+              </button>
+              <div className="my-1.5 border-t" />
+              <button
+                type="button"
+                className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent"
+                aria-pressed={webSearchEnabled}
+                onClick={() => onWebSearchEnabledChange(!webSearchEnabled)}
+              >
+                <Globe className="size-4 text-muted-foreground" />
+                <span><Trans>Web search</Trans></span>
+                {webSearchEnabled && <Check className="ml-auto size-4 text-sky-500" />}
+              </button>
+              <button
+                type="button"
+                className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent"
+                aria-pressed={documentSearchEnabled}
+                onClick={() => onDocumentSearchEnabledChange(!documentSearchEnabled)}
+              >
+                <BookOpen className="size-4 text-muted-foreground" />
+                <span><Trans>Document search</Trans></span>
+                {documentSearchEnabled && <Check className="ml-auto size-4 text-sky-500" />}
+              </button>
+              <button
+                type="button"
+                className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+                aria-pressed={useGoogleWorkspace}
+                disabled={!googleWorkspaceAvailable || !googleWorkspaceEnabled || disabled}
+                title={
+                  !googleWorkspaceAvailable
+                    ? "Google Workspace is not configured for this deployment."
+                    : !googleWorkspaceEnabled
+                      ? "Enable Google Workspace in Settings first."
+                      : googleWorkspaceConnected
+                        ? "Allow this conversation to use Gmail, Drive, and more."
+                        : "Connect your Google account to continue."
+                }
+                onClick={() => {
+                  if (!googleWorkspaceConnected) onConnectGoogleWorkspace()
+                  else onUseGoogleWorkspaceChange(!useGoogleWorkspace)
+                }}
+              >
+                <Cloud className="size-4 text-muted-foreground" />
+                <span><Trans>Google Workspace</Trans></span>
+                {useGoogleWorkspace && <Check className="ml-auto size-4 text-sky-500" />}
+              </button>
+            </PopoverContent>
+          </Popover>
+          <LocalFolderPickerDialog open={localFolderPickerOpen} onOpenChange={setLocalFolderPickerOpen} />
           {(message.length >= 100 || message.split("\n").length > 10 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
               {maximize ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}

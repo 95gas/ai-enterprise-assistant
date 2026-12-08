@@ -40,6 +40,8 @@ function AskPage() {
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
   const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
   const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true)
+  const [documentSearchEnabled, setDocumentSearchEnabled] = useState(true)
   const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
 
   const [tokensBlock, setTokensBlock] = useState(false)
@@ -259,6 +261,8 @@ function AskPage() {
           0,
           useGoogleWorkspace,
           waitForApproval,
+          webSearchEnabled,
+          documentSearchEnabled,
         ).then(async (res) => {
           if (controller.signal.aborted || stoppingRef.current) return
           clearPendingStreamUpdates()
@@ -492,6 +496,11 @@ function AskPage() {
               googleWorkspaceAvailable={googleWorkspace.available}
               googleWorkspaceEnabled={googleWorkspace.enabled}
               googleWorkspaceConnected={googleWorkspace.connected}
+              webSearchEnabled={webSearchEnabled}
+              onWebSearchEnabledChange={setWebSearchEnabled}
+              documentSearchEnabled={documentSearchEnabled}
+              onDocumentSearchEnabledChange={setDocumentSearchEnabled}
+              filesystemAccess={Boolean(user?.groups?.includes("filesystem-access-enabled") || user?.groups?.includes("admin"))}
               onConnectGoogleWorkspace={() => {
                 sessionStorage.setItem("google-workspace-enable-turn", "1")
                 void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {
