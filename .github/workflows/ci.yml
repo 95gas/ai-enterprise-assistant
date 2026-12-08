@@ -85,7 +85,7 @@ jobs:
           cp -R services/evaluation/evaluation/. "$runtime/src/features/evaluation/"
       - name: Chat-service tests
         env:
-          PYTHONPATH: ${{ runner.temp }}/chat-service-runtime:${{ github.workspace }}
+          PYTHONPATH: ${{ runner.temp }}/chat-service-runtime/src:${{ runner.temp }}/chat-service-runtime:${{ github.workspace }}/services/chat-service:${{ github.workspace }}
         run: uv run --project services/chat-service --locked pytest services/chat-service/tests -p no:cacheprovider
       - name: Realtime-service tests
         env:
