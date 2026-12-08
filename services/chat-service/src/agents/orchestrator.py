@@ -24,7 +24,6 @@ from src.features.rag.chat.agents.specialists import (
 )
 from src.features.rag.chat.agents.synthesizer import (
     AnswerSynthesizer,
-    cited_sources,
     fallback_answer,
 )
 from src.features.rag.chat.core.utils import normalize_chat_name
@@ -34,8 +33,10 @@ from src.features.rag.chat.shared.agent_runtime.runtime import (
     StartEvent,
     StopEvent,
 )
-from src.shared.hitl.gate import HITLApprovalRequired
+from src.shared.hitl.gate import HITLApprovalRequired, default_hitl_gate
 from src.shared.models.pydantic_ai_adapter import get_model_name
+
+from ..core.citations import renumber_citations
 
 settings = SettingsManager.get_instance().get_settings()
 logger = logging.getLogger(__name__)
@@ -81,39 +82,25 @@ class OrchestratorAgent(AgentRuntime):
 
         state = ExecutionState(workspace_files=dict(request.workspace_files))
         state.add_sources(request.provided_sources)
-        initial_progress = self.deps.reporter.start(
-            "reasoning", "Reasoning", "Understanding your request"
-        )
+        approved_request, approved_action = self._approved_resume()
+        initial_progress = None
+        if approved_request is None:
+            initial_progress = self.deps.reporter.start(
+                "reasoning", "Reasoning", "Understanding your request"
+            )
 
-        approved_workspace_request = None
-        if request.approval_id and self.deps.workspace_mcp is not None:
-            hitl_gate = getattr(self.deps.workspace_mcp, "hitl_gate", None)
-            get_request = getattr(hitl_gate, "get_request", None)
-            if callable(get_request):
-                candidate = get_request(request.approval_id)
-                workspace_tool_names = {
-                    tool.get("name") for tool in self.deps.workspace_tools
-                }
-                if (
-                    candidate is not None
-                    and candidate.status == "approved"
-                    and candidate.user == self.deps.user
-                    and candidate.chat_id == self.deps.session_id
-                    and candidate.tool_name in workspace_tool_names
-                ):
-                    approved_workspace_request = candidate
-
-        if approved_workspace_request is not None:
-            # Approval resumes must continue the exact approved Workspace call.
-            # Re-running the planner here can route the same request elsewhere.
+        if approved_request is not None:
+            # The original turn already completed planning before it requested
+            # approval. Resume at the approved specialist without replaying the
+            # planning progress or asking the router to make a new decision.
             plan = IntentPlan(
                 resolved_query=request.query,
                 tasks=[
                     SubTask(
                         goal_id=1,
-                        action="workspace",
+                        action=approved_action,
                         sub_query=request.query,
-                        reason="Resume the exact approved Workspace tool call.",
+                        reason=f"Resume the exact approved {approved_action} operation.",
                     )
                 ],
             )
@@ -121,9 +108,9 @@ class OrchestratorAgent(AgentRuntime):
                 await self._generate_title() if request.generate_title else None
             )
             routing_detail = (
-                "available=workspace; selected=workspace; "
-                f"approved_tool={approved_workspace_request.tool_name}; "
-                "why=resume the exact approved Workspace call"
+                f"selected={approved_action}; "
+                f"approved_tool={approved_request.tool_name}; "
+                f"why=resume the exact approved {approved_action} operation"
             )
         elif self.planner.is_small_talk(request.query, request):
             # Deterministic fast path: greetings need no routing model call.
@@ -164,13 +151,14 @@ class OrchestratorAgent(AgentRuntime):
             if reasons:
                 routing_detail += f"; why={reasons}"
 
-        self.deps.reporter.complete(
-            initial_progress,
-            "reasoning",
-            "Reasoning",
-            "Request planning complete",
-            detail=routing_detail,
-        )
+        if initial_progress is not None:
+            self.deps.reporter.complete(
+                initial_progress,
+                "reasoning",
+                "Reasoning",
+                "Request planning complete",
+                detail=routing_detail,
+            )
 
         fallback_query = plan.resolved_query.strip() or request.query.strip()
         tasks: list[SubTask] = list(plan.tasks)
@@ -322,15 +310,51 @@ class OrchestratorAgent(AgentRuntime):
         )
         if not answer.strip():
             answer = fallback_answer(summaries, state.sources)
+        answer, cited_source_list = renumber_citations(answer, state.sources)
         return OrchestratorResponse(
             response=answer,
-            sources=cited_sources(answer, state.sources),
+            sources=cited_source_list,
             generated_files=state.generated_files,
             input_tokens=self.deps.agent_factory.input_tokens,
             output_tokens=self.deps.agent_factory.output_tokens,
             llm_model=get_model_name(self.deps.agent_factory.llm),
             chat_name=chat_name,
         )
+
+    def _approved_resume(self):
+        """Return a validated approved request and its specialist action, if any."""
+        approval_id = self.request.approval_id
+        if not approval_id:
+            return None, None
+
+        tool_actions = {
+            tool.get("name"): "workspace" for tool in self.deps.workspace_tools
+        }
+        tool_actions.update(
+            {tool.get("name"): "filesystem" for tool in self.deps.filesystem_tools}
+        )
+        tool_actions["run_code_agent"] = "code"
+        gates = (
+            getattr(self.deps.workspace_mcp, "hitl_gate", None),
+            getattr(self.deps.filesystem, "hitl_gate", None),
+            default_hitl_gate,
+        )
+        for gate in gates:
+            get_request = getattr(gate, "get_request", None)
+            if not callable(get_request):
+                continue
+            candidate = get_request(approval_id)
+            if (
+                candidate is None
+                or candidate.status != "approved"
+                or candidate.user != self.deps.user
+                or candidate.chat_id != self.deps.session_id
+            ):
+                continue
+            action = tool_actions.get(candidate.tool_name)
+            if action:
+                return candidate, action
+        return None, None
 
     @staticmethod
     def _has_usable_evidence(summary: str, sources: list[Source]) -> bool:

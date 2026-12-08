@@ -105,7 +105,7 @@ The frontend (`client/src/components/providers/SocketProvider.tsx`) maintains an
 | `chat-{chat_id}` string | Full moderated answer prefix as it grows | `ChatPage.tsx`, `AskPage.tsx` |
 | `chat-{chat_id}` object | `{ "type": "agent-action", "phase": "start", "tool_name": "agent_step", "message": "…" }` | `AgentActionRow.tsx`, `PersistentTraceBlock.tsx` |
 
-Model chain-of-thought is not exposed. Progress messages describe agent activity; generated answer text is checked by output guardrails before each prefix is sent.
+Model chain-of-thought is not exposed. Progress messages describe agent activity; generated answer prefixes, including code, are checked before they are sent. The complete answer is checked again before the final response is returned. Incomplete prefixes are not classified as unsafe solely because they are truncated or syntactically unfinished.
 
 ---
 

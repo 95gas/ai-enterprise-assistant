@@ -22,6 +22,7 @@ import TokenUsageDialog from "@/components/sections/TokenUsageDialog"
 import RecentChatsGroup from "./chats/RecentChatsGroup"
 import { useDocumentsUploading } from "./documents/UploadDocumentsContext"
 import { toast } from "sonner"
+import { subscribeToChatNameUpdates } from "@/lib/events/chat"
 
 function getRouteLiks(routes: Route[]): {
   path: string,
@@ -94,6 +95,13 @@ function AppSidebar() {
       setRecentChats(getChats())
     }
   }, [revalidator.state])
+
+  useEffect(() => subscribeToChatNameUpdates(({ chatId, name }) => {
+    const last_edit = new Date().toISOString().replace(/-/g, "/").replace("T", " ").slice(0, 19)
+    setRecentChats((current) => Promise.resolve(current).then((chats) => chats.map((chat) =>
+      chat.id === chatId ? { ...chat, name, last_edit } : chat,
+    )))
+  }), [])
 
   // The /apps endpoint is gated by visibility_groups + app_specific.
   // Empty list = no Apps section.

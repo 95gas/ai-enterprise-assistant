@@ -1,10 +1,9 @@
-import re
 import time
 from datetime import datetime
 
+from config.settings import SettingsManager
 from pydantic_ai import Agent
 
-from config.settings import SettingsManager
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.agents.skills.registry import SkillRegistry
 from src.features.rag.chat.shared.agent_runtime.events import (
@@ -26,36 +25,6 @@ def truncate_text(text: str) -> str:
     if len(text) < 5000:
         return text.strip()
     return text[:2500].strip() + "..\n[...]\n.." + text[-2500:].strip()
-
-
-def cited_sources(answer: str, sources: list[Source]) -> list[Source]:
-    """Return only sources referenced by citation numbers in the answer."""
-    normalized = answer.translate(
-        str.maketrans(
-            {
-                "\u2012": "-",
-                "\u2013": "-",
-                "\u2014": "-",
-                "\u2212": "-",
-            }
-        )
-    )
-    available_ids = {
-        source.reference_id for source in sources if source.reference_id is not None
-    }
-    cited_ids = set()
-    for content in re.findall(r"\[([\d\s,-]+)\]", normalized):
-        for match in re.finditer(r"(\d+)(?:\s*-\s*(\d+))?", content):
-            start = int(match.group(1))
-            end = int(match.group(2)) if match.group(2) else start
-            if end < start:
-                start, end = end, start
-            cited_ids.update(
-                reference_id
-                for reference_id in available_ids
-                if start <= reference_id <= end
-            )
-    return [source for source in sources if source.reference_id in cited_ids]
 
 
 def fallback_answer(

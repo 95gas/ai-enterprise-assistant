@@ -6,6 +6,7 @@ requires-python = ">=3.11.5,<3.12"
 dependencies = [
     "askme-common-source",
     "audio-extract==0.7.0",
+    "babel==2.17.0",
     "boto3==1.42.76",
     "fastapi==0.139.1",
     "flask==3.1.0",

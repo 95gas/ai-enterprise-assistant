@@ -12,7 +12,7 @@ import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from
 import { Route } from "@/lib/types/Route"
 import { Book, BotMessageSquare } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router-dom"
+import { useLoaderData, useLocation, useNavigate } from "react-router-dom"
 import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
@@ -23,17 +23,11 @@ import useAuth from "@/lib/hooks/useAuth"
 import { notifyTokenUsageUpdated } from "@/api/usage"
 import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
 import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
+import { notifyChatNameUpdated } from "@/lib/events/chat"
 
 function AskPage() {
   const { user } = useAuth()
   const data = useLoaderData() as unknown as { chatModelStatus: Promise<ChatModelStatus> }
-  // Phase 44 round-4 (EW-44.16) — drive the chats-list sidebar
-  // refresh after a new chat lands a real auto-generated name.
-  // The chat-name BG task runs ~1-3 s AFTER the chat-invoke
-  // response returns, so the immediate `.then(...)` revalidation
-  // would still see the literal "New chat" placeholder; schedule
-  // a single delayed revalidation 3 s after the closing envelope.
-  const revalidator = useRevalidator()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -300,8 +294,6 @@ function AskPage() {
           setLatestUserMessage(undefined)
           setLatestUserTimestamp(undefined)
           setAgentActions([])
-          setTimeout(() => revalidator.revalidate(), 3000)
-
           getChatModelStatus().then((status) => {
             setChatModel(status.chat_model)
             if (status.chat_model.tot_tokens_timeframe >= status.chat_model.tokens_limit || status.total_tokens_timeframe >= user!.tot_token_limit) {
@@ -311,8 +303,9 @@ function AskPage() {
 
           const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
           const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
-          if (generatedChatName) {
+          if (generatedChatName && saveResponse.ok) {
             setChat({...chatForRequest, name: generatedChatName})
+            notifyChatNameUpdated({ chatId: chatForRequest.id, name: generatedChatName })
           }
           if (oldMessages.length === 0 && saveResponse.ok) {
             navigate(`/chats/${chatForRequest.id}`)

@@ -22,6 +22,7 @@ import { Trans } from "@lingui/react/macro";
 import { notifyTokenUsageUpdated } from "@/api/usage";
 import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
 import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
+import { notifyChatNameUpdated } from "@/lib/events/chat"
 
 // Keep turn state outside the route component: navigating to Documents unmounts
 // ChatPage while the request and socket stream continue in the background.
@@ -396,9 +397,10 @@ function ChatPage() {
           const response = await saveChatWithMessages(requestChatId, updatedMessages, generatedChatName)
           if (!response.ok) throw new Error(`Failed to save the completed conversation (${response.status}).`)
           if (!isCurrentChat && activeRouteChatId.current === requestChatId) showCompletedTurn()
-          if (generatedChatName && activeRouteChatId.current === requestChatId) setChatName(generatedChatName)
-          // Refresh the sidebar after the backend-assigned title has landed.
-          setTimeout(() => revalidator.revalidate(), 3000)
+          if (generatedChatName) {
+            notifyChatNameUpdated({ chatId: requestChatId, name: generatedChatName })
+            if (activeRouteChatId.current === requestChatId) setChatName(generatedChatName)
+          }
         } catch (error) {
           console.error("Unable to save the completed conversation:", error)
         }

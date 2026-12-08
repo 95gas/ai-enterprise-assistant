@@ -120,7 +120,7 @@ class DocSearchTool:
                 progress_id,
                 "document_search",
                 "Document search",
-                f"Retrieved {len(sources)} authorized passage(s)",
+                f"Found {len(sources)} relevant passages",
             )
             return sources
         except Exception:

@@ -253,4 +253,49 @@
     background: hsl(var(--primary));
     background-clip: padding-box;
   }
+
+  .recent-chats-scroll {
+    scrollbar-color: hsl(var(--sidebar-foreground) / 0.3) transparent;
+    scrollbar-width: thin;
+  }
+
+  .recent-chats-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .recent-chats-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .recent-chats-scroll::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background: hsl(var(--sidebar-foreground) / 0.3);
+    background-clip: padding-box;
+  }
+
+  .recent-chats-scroll::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--sidebar-foreground) / 0.55);
+    background-clip: padding-box;
+  }
+
+  .recent-chats-fade {
+    position: relative;
+  }
+
+  .recent-chats-fade[data-visible="true"]::after {
+    position: absolute;
+    z-index: 1;
+    right: 6px;
+    bottom: 0;
+    left: 0;
+    height: 1.5rem;
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--sidebar-background) / 0),
+      hsl(var(--sidebar-background) / 0.96)
+    );
+    content: "";
+    pointer-events: none;
+  }
 }
