@@ -99,7 +99,9 @@ async def _adjudicate_unavailable_output(
         verdict = AgentFactory.output(result)
         return isinstance(verdict, str) and verdict.strip().upper() == "SAFE"
     except Exception as exc:  # noqa: BLE001 - an unavailable judge must fail closed
-        logger.warning("Output safety adjudication failed; keeping guardrail block: %s", exc)
+        logger.warning(
+            f"Output safety adjudication failed; keeping guardrail block: {exc}"
+        )
         return False
 
 

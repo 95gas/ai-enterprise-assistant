@@ -27,6 +27,7 @@ guardrail:
         nim_base_url: ""
     input:
       flows:
+        - jailbreak detection heuristics
         - llama guard check input
     output:
       flows:
