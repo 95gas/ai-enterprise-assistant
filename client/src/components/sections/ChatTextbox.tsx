@@ -1,13 +1,14 @@
-import { BookOpen, Check, Cloud, FolderPlus, Globe, Maximize2, Minimize2, Plus, Send, Square, Trash2, Upload } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Cloud, FolderPlus, Globe, Maximize2, Minimize2, Plus, Send, Square, Trash2, Upload } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { useRef, useState } from "react";
 import { Trans } from "@lingui/react/macro";
 import { TypographyMuted } from "../ui/typography/muted";
-import { ModelUsage } from "@/lib/types/ChatModelStatus";
+import { ModelUsage, SelectableChatModel } from "@/lib/types/ChatModelStatus";
 import ChatAttachmentCard from "./ChatAttachmentCard";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import LocalFolderPickerDialog from "./LocalFolderPickerDialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -16,10 +17,13 @@ const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, webSearchEnabled, onWebSearchEnabledChange, documentSearchEnabled, onDocumentSearchEnabledChange, filesystemAccess, activeTurnConflict = false, stopping = false}: {
+function ChatTextbox({message, setMessage, chatModel, availableModels, selectedModel, onSelectedModelChange, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, webSearchEnabled, onWebSearchEnabledChange, documentSearchEnabled, onDocumentSearchEnabledChange, filesystemAccess, activeTurnConflict = false, stopping = false}: {
   message: string
   setMessage: (message: string) => void
   chatModel: ModelUsage | undefined,
+  availableModels: SelectableChatModel[]
+  selectedModel: string
+  onSelectedModelChange: (model: string) => void
   workspaceFiles: Record<string, string>,
   setWorkspaceFiles: (files: Record<string, string>) => void,
   uploadedFiles: File[],
@@ -48,6 +52,7 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
   const filesInput = useRef<HTMLInputElement>(null)
   const overMaxLength = (message.length / 4) > Math.floor((chatModel?.context_window ?? 0) / 4)
   const disableSend = !whitespaceRegex.test(message) || overMaxLength || loading || chatModel === undefined
+  const activeModel = availableModels.find((model) => model.id === selectedModel)
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const key = e.key
@@ -153,6 +158,33 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
       />
       <div className="flex flex-row justify-between">
         <div className="flex flex-row flex-wrap gap-3 items-center">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                 className="order-2 h-9 gap-1.5 px-2 text-sm text-muted-foreground hover:text-foreground"
+                disabled={availableModels.length === 0 || disabled}
+                aria-label={`Select model. Current model: ${activeModel?.name ?? "loading"}`}
+              >
+                <span>OpenRouter / {activeModel?.name ?? "Select model"}</span>
+                <ChevronDown className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="w-72">
+              <DropdownMenuRadioGroup value={selectedModel} onValueChange={onSelectedModelChange}>
+                {availableModels.map((model) => (
+                  <DropdownMenuRadioItem key={model.id} value={model.id} className="items-start py-2.5">
+                    <span className="flex flex-col gap-0.5">
+                      <span>{model.name}</span>
+                      {model.description && <span className="text-xs font-normal text-muted-foreground">{model.description}</span>}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <input
             ref={filesInput}
             className="hidden"
@@ -168,9 +200,10 @@ function ChatTextbox({message, setMessage, chatModel, loading, workspaceFiles, s
             <PopoverTrigger asChild>
               <Button
                 size="icon"
-                type="button"
-                variant="outline"
-                disabled={disabled}
+                 type="button"
+                 variant="outline"
+                 className="order-1"
+                 disabled={disabled}
                 aria-label="Add to chat"
                 title="Add to chat"
               >

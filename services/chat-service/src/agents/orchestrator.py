@@ -69,7 +69,9 @@ class OrchestratorAgent(AgentRuntime):
         self.deps = deps
         self.request = request
         self.planner = IntentPlanner(deps.agent_factory)
-        self.synthesizer = AnswerSynthesizer(deps.agent_factory, deps.reporter)
+        self.synthesizer = AnswerSynthesizer(
+            deps.agent_factory, deps.reporter, deps.synthesis_config
+        )
 
     async def run_agent(
         self, context: Context, event: StartEvent

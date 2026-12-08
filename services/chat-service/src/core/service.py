@@ -162,6 +162,7 @@ class ChatService:
         web_search_allowed: bool,
         filesystem_allowed: bool = False,
         internal_knowledge: bool = True,
+        synthesis_config: Any | None = None,
     ) -> AsyncGenerator[Any, None]:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
         pipeline_started = time.perf_counter()
@@ -233,6 +234,7 @@ class ChatService:
         )
 
         token_repo = TokenRepo(db_manager=db_manager)
+        synthesis_config = synthesis_config or settings.llm_synthesis
         model_configs = {
             "IntentRouter": settings.llm_intent,
             "WebResearcher": settings.llm_searchweb,
@@ -242,7 +244,7 @@ class ChatService:
             "FileReader": settings.llm_readfiles,
             "CodeSpecialist": settings.llm_code,
             "MarkdownWriter": settings.llm_markdown,
-            "AnswerSynthesizer": settings.llm_synthesis,
+            "AnswerSynthesizer": synthesis_config,
             "ChatTitle": settings.llm_chat_name,
         }
 
@@ -313,7 +315,7 @@ class ChatService:
         doc_search = (
             DocSearchTool(
                 retriever=retriever,
-                max_context_window=settings.llm_synthesis.context_window or 128_000,
+                max_context_window=synthesis_config.context_window or 128_000,
             )
             if document_search_enabled
             else None
@@ -395,6 +397,7 @@ class ChatService:
             workspace_tools=workspace_tools,
             filesystem=filesystem_client,
             filesystem_tools=filesystem_tools,
+            synthesis_config=synthesis_config,
         )
         input_data = OrchestratorInput(
             query=query,

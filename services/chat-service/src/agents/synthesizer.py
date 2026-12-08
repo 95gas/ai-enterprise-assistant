@@ -1,9 +1,9 @@
 import time
 from datetime import datetime
 
-from config.settings import SettingsManager
 from pydantic_ai import Agent
 
+from config.settings import LLMConfig, SettingsManager
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.agents.skills.registry import SkillRegistry
 from src.features.rag.chat.shared.agent_runtime.events import (
@@ -53,10 +53,16 @@ def fallback_answer(
 
 
 class AnswerSynthesizer:
-    def __init__(self, factory: AgentFactory, reporter: ProgressReporter) -> None:
+    def __init__(
+        self,
+        factory: AgentFactory,
+        reporter: ProgressReporter,
+        config: LLMConfig | None = None,
+    ) -> None:
         """Initialize answer generation with the shared agent and progress services."""
         self.factory = factory
         self.reporter = reporter
+        self.config = config
 
     async def synthesize(
         self,
@@ -70,7 +76,7 @@ class AnswerSynthesizer:
         progress_id = self.reporter.start(
             "answer_synthesis", "Answer", "Writing your answer"
         )
-        config = settings.llm_synthesis
+        config = self.config or settings.llm_synthesis
         source_text = "\n\n".join(
             f"[{source.reference_id}] {source.filename}"
             + (f" ({source.uri})" if source.uri else "")

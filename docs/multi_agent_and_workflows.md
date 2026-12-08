@@ -31,6 +31,15 @@ YAML. Workspace and filesystem use dedicated model configurations instead of
 borrowing synthesis settings. Each agent can independently select its model,
 provider, temperature, token limit, and reasoning configuration.
 
+The chat composer model picker uses the curated `chat_models` list in root
+`config/models.yaml`. These entries are OpenRouter model IDs exposed to the
+client as available choices; the chat API validates each submitted selection
+against this list. A selection overrides `llm_synthesis.model_name` for that
+turn's final user-facing answer only. It does not replace the independent
+`llm_*` configurations used by the planner, specialists, vision/file reading,
+or other services. The current catalog contains only GPT-6 Luna; add an entry
+only when that model is available to the deployment through OpenRouter.
+
 Docker Compose starts SearXNG and points the chat service to it at
 `http://searxng:8080`; its JSON API is enabled in `docker/searxng/settings.yml`.
 The instance is exposed on `http://localhost:8088` by default; configure

@@ -12,7 +12,7 @@ select that overlay. Each deployed API or worker uses its own service overlay.
 | --- | --- |
 | `settings.py` | Typed settings models, environment loading, and service overlays. |
 | `system.yaml` | Shared application defaults, ports, CORS origins, storage layout, timestamps, and document quota. |
-| `models.yaml` | Model definitions reused by chat, document-processing, and retrieval services. Credentials still come from environment variables. |
+| `models.yaml` | Model definitions reused by chat, document-processing, and retrieval services. Its `chat_models` list is the curated OpenRouter catalog for the chat composer picker; selecting an entry overrides only the final answer synthesis model for that turn, not `llm_doc`, `llm_vision`, or specialist configurations. Credentials still come from environment variables. |
 | `users.yaml` | Shared account defaults, token limits, email-specific group mappings, and include/exclude permission rules used by auth and compatibility routes. |
 | `logger_config.yaml` | Shared Uvicorn logging configuration. |
 | `opa/rbac.rego` | Canonical OPA policy; the Helm chart contains the deployment copy. |

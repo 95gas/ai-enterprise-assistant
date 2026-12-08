@@ -14,7 +14,7 @@ import ChatHeader from "@/components/sections/ChatHeader";
 import ChatTextbox from "@/components/sections/ChatTextbox";
 import useSocket, { waitForSocketConnection } from "@/lib/hooks/useSocket";
 import { t } from "@lingui/core/macro";
-import { ChatModelStatus } from "@/lib/types/ChatModelStatus";
+import { ChatModelStatus, SelectableChatModel } from "@/lib/types/ChatModelStatus";
 import { getChatModelStatus } from "@/api/model";
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth";
@@ -49,6 +49,8 @@ function ChatPage() {
 
   const [message, setMessage] = useState("")
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
+  const [availableModels, setAvailableModels] = useState<SelectableChatModel[]>([])
+  const [selectedModel, setSelectedModel] = useState("")
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
   const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
@@ -250,6 +252,16 @@ function ChatPage() {
   useEffect(() => {
     data.chatModelStatus.then((status) => {
       setChatModel(status.chat_model)
+      const models = status.available_models ?? []
+      setAvailableModels(models)
+      const savedModel = localStorage.getItem("selected-chat-model")
+      const initialModel = models.some((model) => model.id === savedModel)
+        ? savedModel!
+        : models[0]?.id ?? status.chat_model.model
+      setSelectedModel(initialModel)
+      if (models.some((model) => model.id === initialModel)) {
+        localStorage.setItem("selected-chat-model", initialModel)
+      }
       if (status.chat_model.tot_tokens_timeframe >= status.chat_model.tokens_limit || status.total_tokens_timeframe >= user!.tot_token_limit) {
         setTokensBlock(true)
       }
@@ -345,6 +357,7 @@ function ChatPage() {
         waitForApproval,
         webSearchEnabled,
         documentSearchEnabled,
+        selectedModel,
       )
     }).then(async (res) => {
       if (!res) return
@@ -540,8 +553,8 @@ function ChatPage() {
     const oldMessages = messages
     const userMessage: UserMessage = {
       role: MessageRole.User,
-      llm_model: chatModel.model,
-      provider: chatModel.provider,
+      llm_model: selectedModel || chatModel.model,
+      provider: "openrouter",
       content: userQuestion,
       timestamp,
       attachments: uploadedFiles.map(({ name }) => ({ filename: name })),
@@ -587,7 +600,7 @@ function ChatPage() {
               </Await>
             </Suspense>
             
-            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurns.current.get(chatId)?.userMessage.attachments}} />}
+            {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel || chatModel.model, provider: "openrouter", content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurns.current.get(chatId)?.userMessage.attachments}} />}
             {(loading || latestAssistantMessage !== undefined) && !stopping && (
               <AssistantMessageComponent
                 text={latestAssistantMessage ?? ""}
@@ -606,6 +619,12 @@ function ChatPage() {
           message={message}
           setMessage={setMessage}
           chatModel={chatModel}
+          availableModels={availableModels}
+          selectedModel={selectedModel}
+          onSelectedModelChange={(model) => {
+            setSelectedModel(model)
+            localStorage.setItem("selected-chat-model", model)
+          }}
           workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
           uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
           useGoogleWorkspace={useGoogleWorkspace}

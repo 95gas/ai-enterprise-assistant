@@ -478,6 +478,15 @@ class LLMConfig(BaseModel):
         return reasoning or None
 
 
+class ChatModelOption(BaseModel):
+    """A user-selectable OpenRouter model for final chat responses."""
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    description: str = ""
+    context_window: int | None = Field(default=None, gt=0)
+
+
 class GuardrailLLMConfig(LLMConfig):
     provider: str
     api_key_env_var: str
@@ -620,6 +629,7 @@ class Settings(BaseSettings):
     llm_synthesis: LLMConfig = Field(default_factory=LLMConfig)
     llm_workspace: LLMConfig = Field(default_factory=LLMConfig)
     llm_filesystem: LLMConfig = Field(default_factory=LLMConfig)
+    chat_models: list[ChatModelOption] = Field(default_factory=list)
 
     @computed_field
     def STORAGE_PATH(self) -> Path:

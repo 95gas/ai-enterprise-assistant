@@ -65,6 +65,7 @@ async function chatCompletion(
   onApproval?: (approval: ChatApprovalRequest) => Promise<ChatApprovalChoice>,
   webSearchEnabled = true,
   documentSearchEnabled = true,
+  selectedModel?: string,
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
   const uploadedFilePayload = await Promise.all(uploadedFiles.map(async (file) => {
@@ -98,6 +99,7 @@ async function chatCompletion(
       use_google_workspace: useGoogleWorkspace,
       web_search_enabled: webSearchEnabled,
       document_search_enabled: documentSearchEnabled,
+      selected_model: selectedModel,
     }),
     signal,
     headers: {
@@ -173,6 +175,7 @@ async function chatCompletion(
       onApproval,
       webSearchEnabled,
       documentSearchEnabled,
+      selectedModel,
     )
   }
   

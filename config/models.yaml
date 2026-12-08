@@ -38,6 +38,14 @@ llm_synthesis:
     Available citations:
     {citations}
 
+# User-facing answer models. Keep this list curated: the API validates every
+# requested model against it and routes all entries through OpenRouter.
+chat_models:
+  - id: "openai/gpt-6-luna"
+    name: "GPT-6 Luna"
+    description: "Current chat model"
+    context_window: 200000
+
 embedder:
   model_name: "qwen/qwen3-embedding-8b"
   provider: "openrouter"

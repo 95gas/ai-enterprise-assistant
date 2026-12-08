@@ -9,8 +9,16 @@ export type ModelUsage = {
   context_window: number
 }
 
+export type SelectableChatModel = {
+  id: string
+  name: string
+  description?: string
+  context_window?: number
+}
+
 export type ChatModelStatus = {
   chat_model: ModelUsage
   total_tokens_timeframe: number
   models: ModelUsage[]
+  available_models?: SelectableChatModel[]
 }

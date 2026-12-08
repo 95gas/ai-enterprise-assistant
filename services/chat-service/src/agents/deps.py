@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from config.settings import LLMConfig
 from src.domain.knowledge.source import Source
 from src.features.rag.chat.shared.agent_runtime.events import ProgressReporter
 from src.features.rag.chat.shared.agent_runtime.llm_factory import AgentFactory
@@ -55,3 +56,4 @@ class OrchestratorDeps:
     workspace_tools: list[dict[str, Any]] = field(default_factory=list)
     filesystem: Any | None = None
     filesystem_tools: list[dict[str, Any]] = field(default_factory=list)
+    synthesis_config: LLMConfig | None = None
