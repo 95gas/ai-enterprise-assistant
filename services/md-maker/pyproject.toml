@@ -51,7 +51,7 @@ dependencies = [
     "unstructured==0.27.39",
     "uvicorn==0.34.2",
     "xls2xlsx==0.2.0",
-    "xlsx2html==0.6.2",
+    "xlsx2html==0.6.4",
     "tiktoken>=0.8,<1.0",
     "torch==2.10.0",
 ]
