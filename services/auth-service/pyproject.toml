@@ -7,7 +7,7 @@ dependencies = [
     "askme-common-source",
     "email-validator==2.3.0",
     "fastapi==0.139.1",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "platformdirs==4.5.0",
     "psycopg[binary]>=3.3.9",
     "pydantic==2.12.4",
