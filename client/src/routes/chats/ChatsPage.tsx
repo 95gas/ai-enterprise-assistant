@@ -17,7 +17,7 @@ function ChatsPage() {
   const outlet = useOutlet({ openDocuments, setOpenDocuments, setHasCitedDocuments, setSourceCount })
 
   return (
-    <div className="w-full flex flex-col h-screen">
+    <div className="w-full flex flex-col h-screen bg-white dark:bg-zinc-900">
       <Navigation>
         {outlet && hasCitedDocuments && (
           <Toggle className="h-8 rounded-lg border-border/70 px-2.5 text-xs data-[state=on]:border-primary/30 data-[state=on]:bg-primary/10" onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
@@ -26,7 +26,7 @@ function ChatsPage() {
           </Toggle>
         )}
       </Navigation>
-      <main className="h-full overflow-hidden">
+      <main className="h-full overflow-hidden bg-white dark:bg-zinc-900">
         {outlet ?? <Navigate to="/ask" replace />}
       </main>
     </div>

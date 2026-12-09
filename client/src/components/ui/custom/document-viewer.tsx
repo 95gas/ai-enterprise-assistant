@@ -5,10 +5,20 @@ import { useEffect, useRef, useState } from "react"
 import { StyledMarkdown } from "./styled-markdown"
 import { Skeleton } from "../skeleton"
 import { Document } from "@/lib/types/Document"
-import { ToggleGroup, ToggleGroupItem } from "../toggle-group"
 import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { DocumentSource } from "@/lib/types/Chat"
+
+type DocumentReference = DocumentSource["references"][number]
+
+function getReferenceKey(reference: DocumentReference) {
+  return JSON.stringify([
+    reference.reference_id,
+    reference.s3_page,
+    reference.reference_index,
+    reference.text,
+  ])
+}
 
 // enum FileType {
 //   PDF = ".pdf",
@@ -103,10 +113,10 @@ function MarkdownRenderer({ s3Bucket, s3Path, filename, pages, setPages, pageNum
 
   useEffect(() => {
     if (!loading) {
-      scrollAreaRef.current?.querySelector(`mark`)?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    })
+      scrollAreaRef.current?.querySelector("mark")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      })
     }
   }, [loading, scrollAreaRef, highlight])
 
@@ -132,27 +142,27 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
 }) {
   const [pages, setPages] = useState<string[]>([])
   const [pageNumber, setPageNumber] = useState<number>(1)
-  const [referenceId, setReferenceId] = useState<number>()
+  const [selectedReferenceKey, setSelectedReferenceKey] = useState<string>()
   const scrollAreaRef = useRef<HTMLDivElement>(null)
+  const selectedReference = references?.find(reference => getReferenceKey(reference) === selectedReferenceKey)
 
-  // TODO: maybe move highlight find here instead of in line MarkdownRenderer
-  const onReferenceChange = (value: number) => {
-    setReferenceId(value)
-    const reference = references?.find(r => r.reference_id === value)
-    if (reference) {
-      setPageNumber(pages.findIndex(p => p === reference.s3_page) + 1)
+  const onReferenceChange = (reference: DocumentReference) => {
+    setSelectedReferenceKey(getReferenceKey(reference))
+    const pageIndex = pages.findIndex(page => page === reference.s3_page)
+    if (pageIndex >= 0) {
+      setPageNumber(pageIndex + 1)
     }
   }
 
   const onPageNumberChange = (value: number) => {
-    setReferenceId(undefined)
+    setSelectedReferenceKey(undefined)
     setPageNumber(value)
   }
 
   useEffect(() => {
     setPageNumber(1)
-    setReferenceId(undefined)
-  }, [filename])
+    setSelectedReferenceKey(undefined)
+  }, [s3Bucket, s3Path, filename])
 
   // Phase 27.B+C.2: pre-select the reference the user clicked on the
   // chat-message citation badge. We can only resolve the page once
@@ -162,7 +172,7 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
     if (initialReferenceId === undefined || pages.length === 0) return
     const reference = references?.find(r => r.reference_id === initialReferenceId)
     if (!reference) return
-    setReferenceId(initialReferenceId)
+    setSelectedReferenceKey(getReferenceKey(reference))
     const idx = pages.findIndex(p => p === reference.s3_page)
     if (idx >= 0) {
       setPageNumber(idx + 1)
@@ -170,47 +180,80 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
   }, [initialReferenceId, pages, references])
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col items-center overflow-hidden space-y-4">
-      <ScrollArea className="w-full min-h-0 flex-1 border rounded-md">
-        <div ref={scrollAreaRef} className="chat-document-reader grid min-h-full grid-cols-1 p-5 text-sm leading-[1.7]">
-          <MarkdownRenderer s3Bucket={s3Bucket} s3Path={s3Path} filename={filename} pages={pages} setPages={setPages} pageNumber={pageNumber} highlight={references?.find(r => r.reference_id === referenceId)?.reference_index} scrollAreaRef={scrollAreaRef}/>
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden gap-3">
+      <ScrollArea className="w-full min-h-0 flex-1 rounded-md border bg-muted/20">
+        <div ref={scrollAreaRef} className="chat-document-reader min-h-full px-5 py-7 text-sm leading-[1.8]">
+          <div className="mx-auto w-full max-w-[68ch]">
+            <MarkdownRenderer
+              s3Bucket={s3Bucket}
+              s3Path={s3Path}
+              filename={filename}
+              pages={pages}
+              setPages={setPages}
+              pageNumber={pageNumber}
+              highlight={selectedReference?.s3_page === pages[pageNumber - 1]
+                ? selectedReference.reference_index
+                : undefined}
+              scrollAreaRef={scrollAreaRef}
+            />
+          </div>
         </div>
         <ScrollBar orientation="vertical" />
       </ScrollArea>
       {pages.length > 1 && (
-        <div className="flex items-center space-x-1.5 font-mono tabular-nums">
-          <Button variant="outline" size="icon" disabled={pageNumber <= 1} onClick={() => onPageNumberChange(1)}>
+        <div className="flex flex-none items-center justify-center space-x-1.5 font-mono tabular-nums">
+          <Button variant="outline" size="icon" aria-label={t`First page`} disabled={pageNumber <= 1} onClick={() => onPageNumberChange(1)}>
             <ChevronsLeft className="h-4 w-4"/>
           </Button>
-          <Button variant="outline" size="icon" disabled={pageNumber <= 1} onClick={() => onPageNumberChange(pageNumber - 1)}>
+          <Button variant="outline" size="icon" aria-label={t`Previous page`} disabled={pageNumber <= 1} onClick={() => onPageNumberChange(pageNumber - 1)}>
             <ChevronLeft className="h-4 w-4"/>
           </Button>
           <p className="px-2 text-xs text-muted-foreground"><Trans>Page {pageNumber} of {pages.length}</Trans></p>
-          <Button variant="outline" size="icon" disabled={pageNumber >= pages.length} onClick={() => onPageNumberChange(pageNumber + 1)}>
+          <Button variant="outline" size="icon" aria-label={t`Next page`} disabled={pageNumber >= pages.length} onClick={() => onPageNumberChange(pageNumber + 1)}>
             <ChevronRight className="h-4 w-4"/>
           </Button>
-          <Button variant="outline" size="icon" disabled={pageNumber >= pages.length} onClick={() => onPageNumberChange(pages.length)}>
+          <Button variant="outline" size="icon" aria-label={t`Last page`} disabled={pageNumber >= pages.length} onClick={() => onPageNumberChange(pages.length)}>
             <ChevronsRight className="h-4 w-4"/>
           </Button>
         </div>
       )}
-      {references && (
-          <ScrollArea className="flex-none w-full h-14 px-4 pb-3">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            className="mt-1 gap-1"
-            value={referenceId?.toString() ?? ""}
-            onValueChange={(value) => onReferenceChange(Number(value))}
-          >
-            {references.map(reference => (
-              <ToggleGroupItem key={reference.reference_id} value={reference.reference_id.toString()} className="h-8 min-w-8 rounded-md border-border/70 px-2 font-mono text-xs tabular-nums data-[state=on]:border-primary data-[state=on]:bg-primary/15 data-[state=on]:text-primary">
-                {reference.chunk_number ?? reference.reference_id}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <ScrollBar orientation="horizontal" />
-        </ScrollArea>
+      {references && references.length > 0 && (
+        <div className="flex-none">
+          <div className="mb-1 flex items-center justify-between px-1">
+            <p className="text-xs font-medium text-foreground"><Trans>Cited passages</Trans></p>
+            {selectedReference && <p className="text-[10px] text-muted-foreground"><Trans>Selected source</Trans></p>}
+          </div>
+          <ScrollArea className="h-24 w-full rounded-md">
+            <div className="grid gap-1 pr-3">
+              {references.map(reference => {
+                const referenceKey = getReferenceKey(reference)
+                const isSelected = referenceKey === selectedReferenceKey
+                const referencePage = pages.findIndex(page => page === reference.s3_page) + 1
+                return (
+                  <button
+                    key={referenceKey}
+                    type="button"
+                    aria-pressed={isSelected}
+                    className={`citation-source-row ${isSelected ? "citation-source-row-selected" : ""}`}
+                    onClick={() => onReferenceChange(reference)}
+                  >
+                    <span className="flex min-w-0 items-center justify-between gap-3">
+                      <span className="truncate text-xs font-medium">
+                        <Trans>Chunk {reference.chunk_number ?? reference.reference_id}</Trans>
+                      </span>
+                      {referencePage > 0 && (
+                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                          <Trans>Page {referencePage}</Trans>
+                        </span>
+                      )}
+                    </span>
+                    {reference.text && <span className="citation-source-excerpt">{reference.text}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </ScrollArea>
+        </div>
       )}
     </div>
   )

@@ -117,7 +117,7 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
 
   return (
   <div className="absolute bottom-0 flex w-full flex-col items-center bg-gradient-to-t from-90% from-background px-4 pb-4 pt-12">
-    <div className="chat-composer mb-3 flex w-full max-w-[45rem] flex-col gap-3 rounded-2xl border p-3 backdrop-blur-xl ring-offset-background transition-[border-color,box-shadow] duration-200 focus-within:border-ring/50 focus-within:shadow-[0_0_0_3px_hsl(var(--ring)/0.12)] sm:p-4">
+    <div className="chat-composer mb-3 flex w-full max-w-3xl flex-col gap-3 rounded-xl border p-3 shadow-none transition-colors duration-200 focus-within:border-zinc-400 dark:focus-within:border-zinc-600 sm:p-4">
       {uploadedFiles.length > 0 && (
         <div className="flex flex-wrap gap-3" aria-label="Attached files">
           {uploadedFiles.map((file) => (
@@ -164,7 +164,7 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
                 type="button"
                 variant="ghost"
                 size="sm"
-                 className="order-2 h-9 gap-1.5 px-2 text-sm text-muted-foreground hover:text-foreground"
+                  className="order-2 h-8 gap-1.5 rounded-full border border-zinc-200 px-3 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                 disabled={availableModels.length === 0 || disabled}
                 aria-label={`Select model. Current model: ${activeModel?.name ?? "loading"}`}
               >
@@ -202,7 +202,7 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
                 size="icon"
                  type="button"
                  variant="outline"
-                 className="order-1"
+                  className="order-1 h-8 w-8 rounded-lg border-zinc-200 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                  disabled={disabled}
                 aria-label="Add to chat"
                 title="Add to chat"
@@ -298,7 +298,7 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
             {activeTurnConflict ? <Trans>Stop active turn</Trans> : <Trans>Stop</Trans>}
           </Button>
         ) : (
-       <Button size="icon" className="rounded-xl" onClick={handleClick} disabled={disableSend}>
+           <Button size="icon" className="h-9 w-9 rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200" onClick={handleClick} disabled={disableSend}>
             <Send className="h-4 w-4"/>
           </Button>
         )}

@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 64" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 94 30" role="img" aria-labelledby="title">
   <title id="title">AskMe</title>
-  <rect x="4" y="6" width="52" height="52" rx="15" fill="#14213d"/>
-  <path d="m17 37 10-12 10 12 7-7" fill="none" stroke="#7dd3fc" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"/>
-  <circle cx="17" cy="37" r="3.5" fill="#fff"/>
-  <circle cx="27" cy="25" r="3.5" fill="#fff"/>
-  <circle cx="37" cy="37" r="3.5" fill="#fff"/>
-  <circle cx="44" cy="30" r="3.5" fill="#fff"/>
-  <path d="m44 13 1.4 4.2 4.2 1.4-4.2 1.4-1.4 4.2-1.4-4.2-4.2-1.4 4.2-1.4z" fill="#facc15"/>
-  <text x="68" y="40" fill="#14213d" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="650">AskMe</text>
+  <defs>
+    <mask id="a-crossbar-cutout" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="30">
+      <path d="M2.5 26 10.2 6.4c.6-1.5 2.7-1.5 3.3 0L21.2 26h-4.5l-1.5-4.2H8.4L6.9 26z" fill="#fff"/>
+      <path d="M9.8 18.2h4.2" fill="none" stroke="#000" stroke-linecap="round" stroke-width="1.8"/>
+    </mask>
+  </defs>
+  <path d="M2.5 26 10.2 6.4c.6-1.5 2.7-1.5 3.3 0L21.2 26h-4.5l-1.5-4.2H8.4L6.9 26z" fill="#171717" mask="url(#a-crossbar-cutout)"/>
+  <text x="37" y="21.5" fill="#171717" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="600">AskMe</text>
 </svg>

@@ -253,4 +253,5 @@ scripts/                        Repository-level administration utilities
 - [Scalability and architecture recommendations](docs/scalability_and_architecture.md)
 - [OPA implementation status](docs/opa_implementation_gap.md)
 - [Production deployment](docs/production_deployment.md)
+- [Oracle Cloud Always Free deployment](docs/oracle_always_free_deployment.md)
 - [Helm chart guide](deploy/helm/ai-enterprise-assistant/README.md)

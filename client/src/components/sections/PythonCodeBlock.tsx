@@ -9,6 +9,59 @@ import {
 import copy from "copy-to-clipboard"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter"
+import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark"
+import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash"
+import css from "react-syntax-highlighter/dist/esm/languages/prism/css"
+import javascript from "react-syntax-highlighter/dist/esm/languages/prism/javascript"
+import json from "react-syntax-highlighter/dist/esm/languages/prism/json"
+import jsx from "react-syntax-highlighter/dist/esm/languages/prism/jsx"
+import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown"
+import markup from "react-syntax-highlighter/dist/esm/languages/prism/markup"
+import python from "react-syntax-highlighter/dist/esm/languages/prism/python"
+import sql from "react-syntax-highlighter/dist/esm/languages/prism/sql"
+import tsx from "react-syntax-highlighter/dist/esm/languages/prism/tsx"
+import typescript from "react-syntax-highlighter/dist/esm/languages/prism/typescript"
+import yaml from "react-syntax-highlighter/dist/esm/languages/prism/yaml"
+
+SyntaxHighlighter.registerLanguage("bash", bash)
+SyntaxHighlighter.registerLanguage("css", css)
+SyntaxHighlighter.registerLanguage("javascript", javascript)
+SyntaxHighlighter.registerLanguage("json", json)
+SyntaxHighlighter.registerLanguage("jsx", jsx)
+SyntaxHighlighter.registerLanguage("markdown", markdown)
+SyntaxHighlighter.registerLanguage("markup", markup)
+SyntaxHighlighter.registerLanguage("python", python)
+SyntaxHighlighter.registerLanguage("sql", sql)
+SyntaxHighlighter.registerLanguage("tsx", tsx)
+SyntaxHighlighter.registerLanguage("typescript", typescript)
+SyntaxHighlighter.registerLanguage("yaml", yaml)
+
+const LANGUAGE_ALIASES: Record<string, string> = {
+  cjs: "javascript",
+  html: "markup",
+  js: "javascript",
+  javascriptreact: "jsx",
+  jsonc: "json",
+  md: "markdown",
+  py: "python",
+  "python-file": "python",
+  sh: "bash",
+  shell: "bash",
+  ts: "typescript",
+  typescriptreact: "tsx",
+  yml: "yaml",
+}
+
+const SUPPORTED_LANGUAGES = new Set([
+  "bash", "css", "javascript", "json", "jsx", "markdown", "markup", "python", "sql", "tsx", "typescript", "yaml",
+])
+
+function getHighlightLanguage(language: string) {
+  const normalized = language.toLowerCase()
+  const resolved = LANGUAGE_ALIASES[normalized] ?? normalized
+  return SUPPORTED_LANGUAGES.has(resolved) ? resolved : undefined
+}
 
 type TestResult = {
   passed?: boolean
@@ -89,6 +142,7 @@ export function PythonCodeBlock({
 
   const languageLabel = language || "code"
   const isPythonFile = language === "python-file"
+  const highlightLanguage = getHighlightLanguage(language)
   const preview = code.split("\n").slice(0, 3).join("\n")
   const hiddenLineCount = Math.max(0, lineCount - preview.split("\n").length)
   return (
@@ -139,7 +193,21 @@ export function PythonCodeBlock({
         </div>
       </header>
       <div className={`relative overflow-hidden ${collapsed ? "max-h-20" : ""}`}>
-        <pre className="overflow-auto px-4 py-3 text-xs leading-5 text-slate-200"><code>{collapsed ? preview : code}</code></pre>
+        <SyntaxHighlighter
+          language={highlightLanguage}
+          style={oneDark}
+          customStyle={{
+            background: "transparent",
+            margin: 0,
+            padding: "0.75rem 1rem",
+            fontSize: "0.75rem",
+            lineHeight: "1.25rem",
+          }}
+          codeTagProps={{ style: { fontFamily: "inherit" } }}
+          PreTag="pre"
+        >
+          {collapsed ? preview : code}
+        </SyntaxHighlighter>
         {collapsed && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-slate-950 to-transparent" />}
       </div>
       {collapsed && (

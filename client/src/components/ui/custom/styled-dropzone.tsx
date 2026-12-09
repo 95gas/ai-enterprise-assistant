@@ -6,10 +6,10 @@ import { Trans } from '@lingui/react/macro';
 export function FiletypeIcon({ type }: { type: string }) {
   switch (type) {
     case type.match(/^application\/.*/)?.input:
-      return <FileText className="w-4 h-4 mr-2" />
+      return <FileText className="mr-2 h-4 w-4 text-muted-foreground" />
 
     default:
-      return <File className="w-4 h-4 mr-2" />
+      return <File className="mr-2 h-4 w-4 text-muted-foreground" />
   }
 }
 
@@ -34,11 +34,20 @@ export function StyledDropzone({ value, onDrop, accept, renderFile, disabled = f
     <div className="space-y-3">
       {showDropzone && (
         <Dropzone onDrop={onDrop} accept={accept} disabled={disabled}>
-          {({getRootProps, getInputProps}) => (
-            <div {...getRootProps()} className={`flex min-h-24 w-full justify-center rounded-md border border-dashed p-5 ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer bg-muted/40 hover:bg-muted"}`}>
+          {({getRootProps, getInputProps, isDragActive}) => (
+            <div
+              {...getRootProps()}
+              className={`flex min-h-28 w-full justify-center rounded-xl border border-dashed p-6 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                disabled
+                  ? "cursor-not-allowed border-border bg-muted/30 opacity-60"
+                  : isDragActive
+                    ? "cursor-copy border-zinc-500 bg-zinc-100 dark:border-zinc-400 dark:bg-zinc-800"
+                    : "cursor-pointer border-zinc-300 bg-zinc-50/60 hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900/30 dark:hover:border-zinc-600 dark:hover:bg-zinc-900/60"
+              }`}
+            >
               <input {...getInputProps()} />
-              <div className="flex flex-col items-center space-y-1 text-muted-foreground text-sm">
-                <FileUp className="h-5 w-5"/>
+              <div className="flex flex-col items-center space-y-2 text-center text-sm text-muted-foreground">
+                <FileUp className="h-5 w-5" />
                 <p>
                   {disabled
                     ? <Trans>Processing your documents…</Trans>
@@ -56,7 +65,7 @@ export function StyledDropzone({ value, onDrop, accept, renderFile, disabled = f
          {value?.map((f, index) => (
             <li key={f.name}>
               {(renderFile && renderFile(f, index)) ?? (
-                <div className="text-sm flex items-center border rounded-md p-2">
+                <div className="flex items-center rounded-lg border border-border/80 bg-background p-3 text-sm transition-colors hover:bg-muted/30">
                   <FiletypeIcon type={f.type} />
                   {f.name}
                   <span className="ml-auto">

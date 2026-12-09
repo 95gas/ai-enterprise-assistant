@@ -468,7 +468,7 @@ function AskPage() {
   }, [])
 
   return (
-    <div className="w-full flex flex-col h-screen">
+      <div className="w-full flex flex-col h-screen bg-white dark:bg-zinc-900">
       <Navigation>
         {hasDocumentSources(messages) && (
           <Toggle className="h-8 rounded-lg border-border/70 px-2.5 text-xs data-[state=on]:border-primary/30 data-[state=on]:bg-primary/10" onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
@@ -477,7 +477,7 @@ function AskPage() {
           </Toggle>
         )}
       </Navigation>
-      <main className="h-full overflow-hidden">
+      <main className="h-full overflow-hidden bg-white dark:bg-zinc-900">
         <div className="flex h-full relative">
           <ScrollArea className="min-w-0 flex-1 h-full relative">
             <div className="chat-thread">

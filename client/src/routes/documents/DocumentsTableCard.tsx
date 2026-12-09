@@ -1,13 +1,12 @@
 import { deleteDocument } from "@/api/document"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import ConfirmDialog from "@/components/ui/custom/confirm-dialog"
 import { DataTable } from "@/components/ui/custom/data-table"
 import { getDocuments } from "@/api/document"
 import { DataTablePagination } from "@/components/ui/custom/data-table-pagination"
 import { Document } from "@/lib/types/Document"
 import { ColumnDef, ColumnFiltersState, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, SortingState, useReactTable } from "@tanstack/react-table"
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, FileText, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpDown, FileText, Trash2 } from "lucide-react"
 import { Suspense, startTransition, useMemo, useState, useEffect } from "react"
 import { Await, useLoaderData } from "react-router-dom"
 import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
@@ -96,13 +95,14 @@ function DocumentTable({ loading, documents }: {
       id: "date",
       header: t`Date`,
       cell: ({ row }) => {
-        return row.original.upload_datetime
+        return <span className="whitespace-nowrap font-mono tabular-nums text-[13px] text-muted-foreground">{row.original.upload_datetime}</span>
       }
     }, {
       id: "token",
       header: t`Token`,
       cell: ({ row }) => {
-        return row.original.totalTokens
+        const tokenCount = Number(row.original.totalTokens)
+        return <span className="whitespace-nowrap font-mono tabular-nums text-[13px]">{Number.isFinite(tokenCount) ? tokenCount.toLocaleString("en-US") : row.original.totalTokens}</span>
       }
     }, {
       id: "access",
@@ -116,8 +116,8 @@ function DocumentTable({ loading, documents }: {
       id: "status",
       header: t`Status`,
       cell: () => (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-          <Check className="h-3 w-3" />
+        <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
           <Trans>Indexed</Trans>
         </span>
       )
@@ -133,7 +133,7 @@ function DocumentTable({ loading, documents }: {
         return (
           <div className="flex justify-end">
             <ConfirmDialog action={"delete"} objectName={`the document`} onSubmit={() => deleteDocument(document)}>
-              <Button variant="ghost" size="xs" disabled={!canDelete} aria-label={t`Delete document`}>
+              <Button variant="ghost" size="xs" className="text-muted-foreground/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 disabled:opacity-0 hover:text-destructive" disabled={!canDelete} aria-label={t`Delete document`}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </ConfirmDialog>
@@ -166,7 +166,12 @@ function DocumentTable({ loading, documents }: {
         <DataTableFilter table={table} column={"filename"} columnName={t`Name`} className="bg-card ring-offset-card sm:max-w-sm"/>
         <UploadDocumentsCard />
       </div>
-      <DataTable loading={loading} columns={columns} table={table}/>
+      <DataTable
+        loading={loading}
+        columns={columns}
+        table={table}
+        className="overflow-visible rounded-none border-0 [&_thead_tr]:border-border [&_tbody_tr]:group [&_tbody_tr]:transition-colors [&_tbody_tr]:duration-200 [&_tbody_tr:hover]:bg-zinc-50/80 dark:[&_tbody_tr:hover]:bg-zinc-800/40 [&_th]:h-10 [&_th]:px-4 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_td]:px-4 [&_td]:py-3"
+      />
       <DataTablePagination table={table} paginationSelectorClassName="bg-card ring-offset-card"/>
     </div>
   )
@@ -201,14 +206,13 @@ function DocumentsTableCard() {
   }, [socket])
   
   return (
-    <Card className="w-full border-border/80 shadow-sm">
-      <CardHeader className="pb-4">
-        <CardTitle className="text-xl">
+    <div className="grid w-full gap-8">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight">
           <Trans>Uploaded documents</Trans>
-        </CardTitle>
-        <CardDescription><Trans>Manage documents in your knowledge base.</Trans></CardDescription>
-      </CardHeader>
-      <CardContent>
+        </h1>
+        <p className="text-sm text-muted-foreground"><Trans>Manage documents in your knowledge base.</Trans></p>
+      </header>
         <Suspense
           fallback={<DocumentTable loading documents={[]}/>}
         >
@@ -218,8 +222,7 @@ function DocumentsTableCard() {
             }}
           </Await>
         </Suspense>
-      </CardContent>
-    </Card>
+    </div>
   )
 }
 
