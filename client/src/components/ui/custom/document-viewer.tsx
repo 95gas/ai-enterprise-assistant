@@ -191,7 +191,7 @@ function DocumentViewer({ s3Bucket, s3Path, filename, references, initialReferen
               pages={pages}
               setPages={setPages}
               pageNumber={pageNumber}
-              highlight={selectedReference?.s3_page === pages[pageNumber - 1]
+              highlight={selectedReference && selectedReference.s3_page === pages[pageNumber - 1]
                 ? selectedReference.reference_index
                 : undefined}
               scrollAreaRef={scrollAreaRef}
