@@ -1,9 +1,9 @@
-import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatTurnStatus, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat";
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatNameFromFirstMessage, getChatTurnStatus, getChatWithMessages, isPlaceholderChatName, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatWithMessages, DocumentSource, Source } from "@/lib/types/Chat";
 import { AgentActionFrame, isAgentActionFrame } from "@/lib/types/AgentAction";
 import { Route } from "@/lib/types/Route";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Await, useAsyncError, useLoaderData, useOutletContext, useRevalidator } from "react-router-dom";
 import { createStoppedAssistantMessage, Message, MessageRole, UserMessage } from "@/lib/types/Message";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -24,6 +24,7 @@ import ChatApprovalCard, { type PendingChatApproval } from "@/components/section
 import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 import { notifyChatNameUpdated } from "@/lib/events/chat"
 import { useChatActivity } from "@/components/providers/ChatActivityProvider"
+import { getLocalFileAccess, setLocalFileAccess as persistLocalFileAccess, subscribeToLocalFileAccess } from "@/lib/localFileAccess"
 
 // Keep turn state outside the route component: navigating to Documents unmounts
 // ChatPage while the request and socket stream continue in the background.
@@ -43,8 +44,7 @@ function ChatPage() {
   }
   const socket = useSocket()
   const { setChatGenerating } = useChatActivity()
-  // Phase 44 round-4 (EW-44.16) — drive the sidebar refresh
-  // after the chat-name BG task lands; same logic as AskPage.
+  // Revalidate persisted chat state when a recovered turn finishes.
   const revalidator = useRevalidator()
 
   const [message, setMessage] = useState("")
@@ -57,6 +57,8 @@ function ChatPage() {
   const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
   const [webSearchEnabled, setWebSearchEnabled] = useState(true)
   const [documentSearchEnabled, setDocumentSearchEnabled] = useState(true)
+  const [localFilesystemEnabled, setLocalFilesystemEnabled] = useState(false)
+  const [localFolderPath, setLocalFolderPath] = useState<string | null>(null)
   const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
   const approvalResolver = useRef<((choice: ChatApprovalChoice) => void) | null>(null)
 
@@ -106,6 +108,18 @@ function ChatPage() {
     setDocumentSearchEnabled(true)
     approvalResolver.current?.("deny")
   }, [chatId])
+
+  useLayoutEffect(() => {
+    const access = getLocalFileAccess(data.id)
+    setLocalFilesystemEnabled(access.enabled)
+    setLocalFolderPath(access.folderPath)
+  }, [data.id])
+
+  useEffect(() => subscribeToLocalFileAccess((changedChatId, access) => {
+    if (changedChatId !== data.id) return
+    setLocalFilesystemEnabled(access.enabled)
+    setLocalFolderPath(access.folderPath)
+  }), [data.id])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end", inline: "center" })
@@ -334,9 +348,21 @@ function ChatPage() {
       if (controller.signal.aborted) return undefined
       // Persist the user turn before generation. If the user changes chats
       // while waiting, their submitted message is still present on reload.
-      const pendingSave = await saveChatWithMessages(requestChatId, [...oldMessages, userMessage])
+      const firstMessageChatName = oldMessages.length === 0
+        && (!requestChatName || isPlaceholderChatName(requestChatName))
+        ? getChatNameFromFirstMessage(userMessage.content)
+        : undefined
+      const pendingSave = await saveChatWithMessages(
+        requestChatId,
+        [...oldMessages, userMessage],
+        firstMessageChatName,
+      )
       if (!pendingSave.ok) {
         throw new Error(`Failed to save the user message (${pendingSave.status}).`)
+      }
+      if (firstMessageChatName) {
+        notifyChatNameUpdated({ chatId: requestChatId, name: firstMessageChatName })
+        if (activeRouteChatId.current === requestChatId) setChatName(firstMessageChatName)
       }
       if (controller.signal.aborted) return undefined
       return chatCompletion(
@@ -346,7 +372,7 @@ function ChatPage() {
         true,
         oldMessages.length,
         null,
-        isPlaceholderChatName(requestChatName) ? null : requestChatName,
+        firstMessageChatName ?? (isPlaceholderChatName(requestChatName) ? null : requestChatName),
         socketId,
         workspaceFiles,
         uploadedFiles,
@@ -358,6 +384,8 @@ function ChatPage() {
         webSearchEnabled,
         documentSearchEnabled,
         selectedModel,
+        localFilesystemEnabled,
+        localFilesystemEnabled && localFolderPath ? [localFolderPath] : [],
       )
     }).then(async (res) => {
       if (!res) return
@@ -416,17 +444,12 @@ function ChatPage() {
           }
         })
 
-        const generatedChatName = (!requestChatName || isPlaceholderChatName(requestChatName)) ? res.metadata?.chat_name : undefined
         // Save against the originating chat even if navigation changed while
         // the response was being generated.
         try {
-          const response = await saveChatWithMessages(requestChatId, updatedMessages, generatedChatName)
+          const response = await saveChatWithMessages(requestChatId, updatedMessages)
           if (!response.ok) throw new Error(`Failed to save the completed conversation (${response.status}).`)
           if (!isCurrentChat && activeRouteChatId.current === requestChatId) showCompletedTurn()
-          if (generatedChatName) {
-            notifyChatNameUpdated({ chatId: requestChatId, name: generatedChatName })
-            if (activeRouteChatId.current === requestChatId) setChatName(generatedChatName)
-          }
         } catch (error) {
           console.error("Unable to save the completed conversation:", error)
         }
@@ -637,6 +660,25 @@ function ChatPage() {
           documentSearchEnabled={documentSearchEnabled}
           onDocumentSearchEnabledChange={setDocumentSearchEnabled}
           filesystemAccess={Boolean(user?.groups?.includes("filesystem-access-enabled") || user?.groups?.includes("admin"))}
+          localFilesystemEnabled={localFilesystemEnabled}
+          localFolderPath={localFolderPath}
+          onFolderAdded={(path) => {
+            const access = { enabled: true, folderPath: path }
+            setLocalFilesystemEnabled(true)
+            setLocalFolderPath(path)
+            persistLocalFileAccess(data.id, access)
+          }}
+          onLocalFolderRemoved={() => {
+            const access = { enabled: false, folderPath: null }
+            setLocalFilesystemEnabled(false)
+            setLocalFolderPath(null)
+            persistLocalFileAccess(data.id, access)
+          }}
+          onLocalFilesystemEnabledChange={(enabled) => {
+            const access = { enabled, folderPath: localFolderPath }
+            setLocalFilesystemEnabled(enabled)
+            persistLocalFileAccess(data.id, access)
+          }}
           onConnectGoogleWorkspace={() => {
             sessionStorage.setItem("google-workspace-enable-turn", "1")
             void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {

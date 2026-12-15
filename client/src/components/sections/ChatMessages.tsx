@@ -257,6 +257,7 @@ function AssistantMessageComponent(props: {
           s3_page: 's3_page' in ref ? ref.s3_page : null,
           chunk_number: ref.chunk_number,
           uri: source.type === "web" ? ref.uri : null,
+          isWeb: source.type === "web",
           onClick: source.type === "docs"
             ? () => props.onSourceClick(source, ref.reference_id)
             : undefined,

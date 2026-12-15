@@ -37,7 +37,10 @@ from src.features.rag.chat.tools.google_workspace import (
     get_google_workspace_status,
     get_user_preferences,
 )
-from src.features.rag.chat.tools.harness_filesystem import FilesystemHarnessClient
+from src.features.rag.chat.tools.harness_filesystem import (
+    FilesystemHarnessClient,
+    normalize_allowed_paths,
+)
 from src.features.rag.chat.tools.web_search import WebSearchTool
 from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 from src.shared.connectors.postgres.chat import ChatRepo
@@ -352,18 +355,24 @@ class ChatService:
 
         filesystem_client = None
         filesystem_tools: list[dict[str, Any]] = []
-        if filesystem_allowed:
+        if filesystem_allowed and getattr(request, "local_filesystem_enabled", False):
             stage_started = time.perf_counter()
             logger.info("chat_pipeline stage_start=load_user_preferences")
-            allowed_paths = get_user_preferences(db_manager, user.email).get(
+            configured_paths = get_user_preferences(db_manager, user.email).get(
                 "mcp_allowed_paths", []
             )
             logger.info(
                 f"chat_pipeline stage_done=load_user_preferences elapsed_ms="
                 f"{(time.perf_counter() - stage_started) * 1000:.1f}"
             )
-            if not isinstance(allowed_paths, list):
-                allowed_paths = []
+            if not isinstance(configured_paths, list):
+                configured_paths = []
+            scoped_paths = getattr(request, "local_filesystem_paths", [])
+            allowed_paths = normalize_allowed_paths(
+                [*configured_paths, *scoped_paths]
+                if isinstance(scoped_paths, list)
+                else configured_paths
+            )
             if allowed_paths:
                 filesystem_client = FilesystemHarnessClient(
                     user.email, allowed_paths, default_hitl_gate

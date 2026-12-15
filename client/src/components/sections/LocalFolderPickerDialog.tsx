@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react"
+import { type FormEvent, useEffect, useState } from "react"
 import { ArrowUp, Folder, FolderOpen, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 
 type LocalPathEntry = {
   name: string
@@ -31,11 +32,13 @@ async function browseLocalPaths(path?: string): Promise<LocalPathListing> {
   return response.json()
 }
 
-export default function LocalFolderPickerDialog({ open, onOpenChange }: {
+export default function LocalFolderPickerDialog({ open, onOpenChange, onFolderAdded }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onFolderAdded: (path: string) => void
 }) {
   const [listing, setListing] = useState<LocalPathListing | null>(null)
+  const [pathInput, setPathInput] = useState("")
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -44,12 +47,20 @@ export default function LocalFolderPickerDialog({ open, onOpenChange }: {
     setLoading(true)
     setError(null)
     try {
-      setListing(await browseLocalPaths(path))
+      const nextListing = await browseLocalPaths(path)
+      setListing(nextListing)
+      setPathInput(nextListing.path)
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
       setLoading(false)
     }
+  }
+
+  const navigateToEnteredPath = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const path = pathInput.trim()
+    if (path && !loading && !saving) void loadPath(path)
   }
 
   useEffect(() => {
@@ -60,28 +71,7 @@ export default function LocalFolderPickerDialog({ open, onOpenChange }: {
     if (!listing) return
     setSaving(true)
     try {
-      const preferencesResponse = await fetch("/api/general/v0/settings/preferences", {
-        credentials: "same-origin",
-      })
-      if (!preferencesResponse.ok) throw new Error(`${preferencesResponse.status} ${preferencesResponse.statusText}`)
-      const preferences = await preferencesResponse.json() as { mcp_allowed_paths?: string[] }
-      const paths = preferences.mcp_allowed_paths ?? []
-      if (paths.includes(listing.path)) {
-        toast.info(t`That folder is already available to the assistant.`)
-        onOpenChange(false)
-        return
-      }
-
-      const saveResponse = await fetch("/api/general/v0/settings/preferences", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mcp_allowed_paths: [...paths, listing.path] }),
-      })
-      if (!saveResponse.ok) {
-        const payload = await saveResponse.json().catch(() => null)
-        throw new Error(payload?.detail ?? `${saveResponse.status} ${saveResponse.statusText}`)
-      }
+      onFolderAdded(listing.path)
       toast.success(t`Local folder added`)
       onOpenChange(false)
     } catch (cause) {
@@ -99,9 +89,20 @@ export default function LocalFolderPickerDialog({ open, onOpenChange }: {
           <DialogDescription><Trans>Choose a folder to make it available to the assistant.</Trans></DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
+          <form onSubmit={navigateToEnteredPath} className="flex min-w-0 items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
             <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate font-mono" title={listing?.path}>{listing?.path ?? <Trans>Local computer</Trans>}</span>
+            <Input
+              aria-label={t`Folder path. Type or paste a path and press Enter to navigate.`}
+              title={t`Type or paste a folder path and press Enter to navigate.`}
+              value={pathInput}
+              onChange={(event) => {
+                setPathInput(event.target.value)
+                setError(null)
+              }}
+              placeholder={t`Local computer`}
+              disabled={loading || saving}
+              className="h-8 min-w-0 border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            />
             <Button
               type="button"
               variant="outline"
@@ -113,7 +114,7 @@ export default function LocalFolderPickerDialog({ open, onOpenChange }: {
             >
               <ArrowUp />
             </Button>
-          </div>
+          </form>
           <div className="min-h-40 overflow-y-auto rounded-md border">
             {loading ? (
               <div className="flex h-40 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 size-4 animate-spin" /><Trans>Connecting to local computer…</Trans></div>
@@ -138,7 +139,7 @@ export default function LocalFolderPickerDialog({ open, onOpenChange }: {
         </div>
         <DialogFooter className="flex-row justify-between gap-2 sm:justify-between">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}><Trans>Cancel</Trans></Button>
-          <Button type="button" onClick={() => void addFolder()} disabled={!listing || !listing.parent || loading || saving || Boolean(error)}>
+          <Button type="button" onClick={() => void addFolder()} disabled={!listing || !listing.parent || pathInput.trim() !== listing.path || loading || saving || Boolean(error)}>
             {saving && <Loader2 className="animate-spin" />}<Trans>Add folder</Trans>
           </Button>
         </DialogFooter>

@@ -1,4 +1,4 @@
-import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatNameFromFirstMessage, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
 import ChatDocuments, { getDocumentSources, hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
@@ -24,6 +24,7 @@ import { notifyTokenUsageUpdated } from "@/api/usage"
 import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
 import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 import { notifyChatNameUpdated } from "@/lib/events/chat"
+import { getLocalFileAccess, setLocalFileAccess as persistLocalFileAccess, subscribeToLocalFileAccess } from "@/lib/localFileAccess"
 
 function AskPage() {
   const { user } = useAuth()
@@ -44,6 +45,8 @@ function AskPage() {
   const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
   const [webSearchEnabled, setWebSearchEnabled] = useState(true)
   const [documentSearchEnabled, setDocumentSearchEnabled] = useState(true)
+  const [localFilesystemEnabled, setLocalFilesystemEnabled] = useState(false)
+  const [localFolderPath, setLocalFolderPath] = useState<string | null>(null)
   const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
 
   const [tokensBlock, setTokensBlock] = useState(false)
@@ -76,6 +79,18 @@ function AskPage() {
   const streamFrame = useRef<number | null>(null)
   const pendingStreamText = useRef<string | undefined>()
   const pendingActionFrames = useRef<AgentActionFrame[]>([])
+
+  useEffect(() => {
+    if (!chat?.id) return
+    const access = getLocalFileAccess(chat.id)
+    setLocalFilesystemEnabled(access.enabled)
+    setLocalFolderPath(access.folderPath)
+    return subscribeToLocalFileAccess((changedChatId, updated) => {
+      if (changedChatId !== chat.id) return
+      setLocalFilesystemEnabled(updated.enabled)
+      setLocalFolderPath(updated.folderPath)
+    })
+  }, [chat?.id])
 
   useEffect(() => {
     const state = location.state as { draftChatName?: unknown } | null
@@ -206,6 +221,12 @@ function AskPage() {
         if (req.ok) {
           tmpChat = await req.json() as Chat
           setChat(tmpChat)
+          if (localFilesystemEnabled || localFolderPath) {
+            persistLocalFileAccess(tmpChat.id, {
+              enabled: localFilesystemEnabled,
+              folderPath: localFolderPath,
+            })
+          }
           setDraftChatName(null)
         }
       }
@@ -250,7 +271,24 @@ function AskPage() {
       }
 
       if (tmpChat && !controller.signal.aborted) {
-        const chatForRequest = tmpChat
+        let chatForRequest = tmpChat
+        const firstMessageChatName = oldMessages.length === 0
+          && (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name))
+          ? getChatNameFromFirstMessage(userMessage.content)
+          : undefined
+        if (firstMessageChatName) {
+          const saveUserMessage = await saveChatWithMessages(
+            chatForRequest.id,
+            [...oldMessages, userMessage],
+            firstMessageChatName,
+          )
+          if (!saveUserMessage.ok) {
+            throw new Error(`Failed to save the first user message (${saveUserMessage.status}).`)
+          }
+          chatForRequest = { ...chatForRequest, name: firstMessageChatName }
+          setChat(chatForRequest)
+          notifyChatNameUpdated({ chatId: chatForRequest.id, name: firstMessageChatName })
+        }
         const socketId = await waitForSocketConnection(socket, controller.signal)
         if (controller.signal.aborted) {
           if (activeRequest.current === controller) activeRequest.current = null
@@ -276,6 +314,8 @@ function AskPage() {
           webSearchEnabled,
           documentSearchEnabled,
           selectedModel,
+          localFilesystemEnabled,
+          localFilesystemEnabled && localFolderPath ? [localFolderPath] : [],
         ).then(async (res) => {
           if (controller.signal.aborted || stoppingRef.current) return
           clearPendingStreamUpdates()
@@ -318,12 +358,7 @@ function AskPage() {
             }
           })
 
-          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
-          const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
-          if (generatedChatName && saveResponse.ok) {
-            setChat({...chatForRequest, name: generatedChatName})
-            notifyChatNameUpdated({ chatId: chatForRequest.id, name: generatedChatName })
-          }
+          const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages)
           if (oldMessages.length === 0 && saveResponse.ok) {
             navigate(`/chats/${chatForRequest.id}`)
           }
@@ -520,6 +555,28 @@ function AskPage() {
               documentSearchEnabled={documentSearchEnabled}
               onDocumentSearchEnabledChange={setDocumentSearchEnabled}
               filesystemAccess={Boolean(user?.groups?.includes("filesystem-access-enabled") || user?.groups?.includes("admin"))}
+              localFilesystemEnabled={localFilesystemEnabled}
+              localFolderPath={localFolderPath}
+              onFolderAdded={(path) => {
+                setLocalFilesystemEnabled(true)
+                setLocalFolderPath(path)
+                if (chat?.id) {
+                  persistLocalFileAccess(chat.id, { enabled: true, folderPath: path })
+                }
+              }}
+              onLocalFolderRemoved={() => {
+                setLocalFilesystemEnabled(false)
+                setLocalFolderPath(null)
+                if (chat?.id) {
+                  persistLocalFileAccess(chat.id, { enabled: false, folderPath: null })
+                }
+              }}
+              onLocalFilesystemEnabledChange={(enabled) => {
+                setLocalFilesystemEnabled(enabled)
+                if (chat?.id) {
+                  persistLocalFileAccess(chat.id, { enabled, folderPath: localFolderPath })
+                }
+              }}
               onConnectGoogleWorkspace={() => {
                 sessionStorage.setItem("google-workspace-enable-turn", "1")
                 void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {

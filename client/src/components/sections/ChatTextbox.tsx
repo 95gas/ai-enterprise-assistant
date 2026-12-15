@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronDown, Cloud, FolderPlus, Globe, Maximize2, Minimize2, Plus, Send, Square, Trash2, Upload } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Cloud, FolderOpen, FolderPlus, Globe, Maximize2, Minimize2, Plus, Send, Square, Trash2, Upload, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { useRef, useState } from "react";
@@ -9,6 +9,7 @@ import ChatAttachmentCard from "./ChatAttachmentCard";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import LocalFolderPickerDialog from "./LocalFolderPickerDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { getLocalFolderName } from "@/lib/localFileAccess";
 
 const whitespaceRegex = /\S/
 const MAX_WORKSPACE_FILES = 2
@@ -17,7 +18,7 @@ const MAX_UPLOAD_FILE_BYTES = 10_000_000
 const MAX_UPLOAD_TOTAL_BYTES = 20_000_000
 
 // NOTE: this must be used inside a relative ScrollArea
-function ChatTextbox({message, setMessage, chatModel, availableModels, selectedModel, onSelectedModelChange, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, webSearchEnabled, onWebSearchEnabledChange, documentSearchEnabled, onDocumentSearchEnabledChange, filesystemAccess, activeTurnConflict = false, stopping = false}: {
+function ChatTextbox({message, setMessage, chatModel, availableModels, selectedModel, onSelectedModelChange, loading, workspaceFiles, setWorkspaceFiles, uploadedFiles, setUploadedFiles, onSend, onStop, disabled, useGoogleWorkspace, onUseGoogleWorkspaceChange, googleWorkspaceAvailable, googleWorkspaceEnabled, googleWorkspaceConnected, onConnectGoogleWorkspace, webSearchEnabled, onWebSearchEnabledChange, documentSearchEnabled, onDocumentSearchEnabledChange, filesystemAccess, localFilesystemEnabled = false, localFolderPath = null, onFolderAdded, onLocalFolderRemoved, onLocalFilesystemEnabledChange, activeTurnConflict = false, stopping = false}: {
   message: string
   setMessage: (message: string) => void
   chatModel: ModelUsage | undefined,
@@ -42,6 +43,11 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
   documentSearchEnabled: boolean
   onDocumentSearchEnabledChange: (enabled: boolean) => void
   filesystemAccess: boolean
+  localFilesystemEnabled?: boolean
+  localFolderPath?: string | null
+  onFolderAdded?: (path: string) => void
+  onLocalFolderRemoved?: () => void
+  onLocalFilesystemEnabledChange?: (enabled: boolean) => void
   onStop: () => void
   activeTurnConflict?: boolean
   stopping?: boolean
@@ -185,6 +191,31 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
+          {localFolderPath && (
+            <span className="relative order-3 inline-flex max-w-48">
+              <span
+                className={`inline-flex h-8 max-w-48 items-center gap-1.5 rounded-full border px-3 pr-5 text-xs ${localFilesystemEnabled
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                }`}
+                title={localFolderPath}
+                aria-label={`Local folder: ${localFolderPath}${localFilesystemEnabled ? "" : " (access disabled)"}`}
+              >
+                <FolderOpen className="size-3.5 shrink-0" />
+                <span className="truncate">{getLocalFolderName(localFolderPath)}</span>
+              </span>
+              <button
+                type="button"
+                className="absolute -right-1 -top-1 z-10 flex size-4 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
+                aria-label="Remove local folder"
+                title="Remove local folder"
+                disabled={disabled}
+                onClick={() => onLocalFolderRemoved?.()}
+              >
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            </span>
+          )}
           <input
             ref={filesInput}
             className="hidden"
@@ -239,6 +270,19 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
               <div className="my-1.5 border-t" />
               <button
                 type="button"
+                className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+                disabled={!filesystemAccess || disabled}
+                title={!filesystemAccess ? "Local filesystem access is not enabled for your account." : undefined}
+                aria-pressed={localFilesystemEnabled}
+                onClick={() => onLocalFilesystemEnabledChange?.(!localFilesystemEnabled)}
+              >
+                <FolderOpen className="size-4 text-muted-foreground" />
+                <span><Trans>Local file access</Trans></span>
+                {localFilesystemEnabled && <Check className="ml-auto size-4 text-sky-500" />}
+              </button>
+              <div className="my-1.5 border-t" />
+              <button
+                type="button"
                 className="flex h-9 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-accent"
                 aria-pressed={webSearchEnabled}
                 onClick={() => onWebSearchEnabledChange(!webSearchEnabled)}
@@ -282,7 +326,11 @@ function ChatTextbox({message, setMessage, chatModel, availableModels, selectedM
               </button>
             </PopoverContent>
           </Popover>
-          <LocalFolderPickerDialog open={localFolderPickerOpen} onOpenChange={setLocalFolderPickerOpen} />
+          <LocalFolderPickerDialog
+            open={localFolderPickerOpen}
+            onOpenChange={setLocalFolderPickerOpen}
+            onFolderAdded={(path) => onFolderAdded?.(path)}
+          />
           {(message.length >= 100 || message.split("\n").length > 10 || maximize) && (
             <Button size="icon" variant={"outline"} onClick={() => setMaximize(!maximize)}>
               {maximize ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}

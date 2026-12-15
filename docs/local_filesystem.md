@@ -60,8 +60,7 @@ Copy `services/local-filesystem-agent/.env.example` to
 Start it from the repository root:
 
 ```powershell
-docker compose -f docker/docker-compose.local-filesystem-agent.yml `
-  --env-file services/local-filesystem-agent/.env up --build
+docker compose -f docker/docker-compose.local-filesystem-agent.yml --env-file services/local-filesystem-agent/.env up --build
 ```
 
 By default, the container mounts the current user's home folder; it mounts only

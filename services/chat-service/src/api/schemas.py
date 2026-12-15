@@ -35,6 +35,8 @@ class ChatInvokeRequest(BaseModel):
     use_google_workspace: bool = Field(default=False, strict=True)
     web_search_enabled: bool = Field(default=True, strict=True)
     document_search_enabled: bool = Field(default=True, strict=True)
+    local_filesystem_enabled: bool = Field(default=False, strict=True)
+    local_filesystem_paths: list[str] = Field(default_factory=list)
     selected_model: str | None = None
     workspace_files: dict[str, str] = Field(default_factory=dict)
     uploaded_files: list[dict[str, str]] = Field(default_factory=list)

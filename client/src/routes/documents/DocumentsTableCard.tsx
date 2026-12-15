@@ -133,7 +133,7 @@ function DocumentTable({ loading, documents }: {
         return (
           <div className="flex justify-end">
             <ConfirmDialog action={"delete"} objectName={`the document`} onSubmit={() => deleteDocument(document)}>
-              <Button variant="ghost" size="xs" className="text-muted-foreground/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 disabled:opacity-0 hover:text-destructive" disabled={!canDelete} aria-label={t`Delete document`}>
+              <Button variant="ghost" size="xs" className="text-muted-foreground hover:text-destructive" disabled={!canDelete} aria-label={t`Delete document`}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </ConfirmDialog>
