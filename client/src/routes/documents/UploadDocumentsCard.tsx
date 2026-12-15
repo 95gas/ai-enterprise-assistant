@@ -367,15 +367,16 @@ function UploadDocumentsDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+        overlayClassName="bg-black/30 backdrop-blur-[2px] dark:bg-black/60"
+        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-xl border-border bg-background p-0 shadow-2xl sm:max-w-3xl sm:rounded-xl"
       >
-        <DialogHeader className="shrink-0 border-b px-6 py-5 text-left">
-          <DialogTitle><Trans>Upload documents</Trans></DialogTitle>
+        <DialogHeader className="shrink-0 border-b border-border px-6 py-5 text-left">
+          <DialogTitle className="text-base font-semibold tracking-tight"><Trans>Upload documents</Trans></DialogTitle>
           <DialogDescription><Trans>Add documents to your knowledge base.</Trans></DialogDescription>
         </DialogHeader>
-        <div className="upload-documents-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+        <div className="upload-documents-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
           {loading && (
-            <div className="space-y-2 rounded-md border bg-muted/20 p-3" role="status">
+            <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4" role="status">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="flex min-w-0 items-center gap-2 font-medium">
                   <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
@@ -474,8 +475,8 @@ function UploadDocumentsDialog({
                         const percentage = progressPercent(progress)
                         return (
                         <div className={values.documents[index].s3_bucket === "shared"
-                          ? "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]"
-                          : "grid grid-cols-1 items-end gap-3 rounded-md border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem]"}>
+                          ? "grid grid-cols-1 items-end gap-3 rounded-lg border border-border/80 bg-background p-3 transition-colors hover:bg-muted/20 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]"
+                          : "grid grid-cols-1 items-end gap-3 rounded-lg border border-border/80 bg-background p-3 transition-colors hover:bg-muted/20 sm:grid-cols-[minmax(0,1fr)_9rem]"}>
                           <div className="flex min-w-0 items-center gap-2 text-sm">
                             <FiletypeIcon type={file.type} />
                             <span className="min-w-0 flex-1 truncate">{file.name}</span>
@@ -591,7 +592,7 @@ function UploadDocumentsDialog({
                                   aria-valuenow={percentage}
                                 >
                                   <div
-                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-yellow-400"}`}
+                                    className={`h-full transition-[width] duration-500 ${progress.stage === "failed" ? "bg-destructive" : progress.stage === "ready" ? "bg-emerald-600" : "bg-zinc-500 dark:bg-zinc-300"}`}
                                     style={{ width: `${percentage}%` }}
                                   />
                                 </div>
@@ -614,7 +615,7 @@ function UploadDocumentsDialog({
           )}
           <ErrorAlert error={error} />
         </div>
-        <DialogFooter className="shrink-0 border-t bg-muted/20 px-6 py-4">
+        <DialogFooter className="shrink-0 border-t border-border bg-background px-6 py-4">
           <Button type="button" variant="outline" onClick={closeDialog}>
             {loading ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
           </Button>

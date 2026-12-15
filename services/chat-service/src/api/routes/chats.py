@@ -285,7 +285,11 @@ async def get_user_tokens(
     try:
         db_manager = main_agent.get_postgres_connection()
         token_manager = TokenRepo(db_manager=db_manager)
-        return token_manager.get_chat_model_status(user.email)
+        status = token_manager.get_chat_model_status(user.email)
+        return {
+            **status,
+            "available_models": [model.model_dump() for model in settings.chat_models],
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to get token info: {e}")
 
@@ -485,7 +489,30 @@ async def _build_chat_generator(
     user_repo = UserRepo(db_manager=db_manager)
     token_manager = TokenRepo(db_manager=db_manager)
 
-    model_config = settings.llm_synthesis
+    model_option = (
+        next(
+            (model for model in settings.chat_models if model.id == body.selected_model),
+            None,
+        )
+        if body.selected_model
+        else None
+    )
+    if body.selected_model and model_option is None:
+        raise HTTPException(
+            status_code=400, detail="The selected chat model is not available."
+        )
+
+    model_config = settings.llm_synthesis.model_copy(
+        update={
+            "model_name": model_option.id if model_option else settings.llm_synthesis.model_name,
+            "provider": "openrouter",
+            "context_window": (
+                model_option.context_window
+                if model_option and model_option.context_window
+                else settings.llm_synthesis.context_window
+            ),
+        }
+    )
     provider = model_config.provider
     if not provider:
         raise ValueError("The configured chat model must specify a provider.")
@@ -549,6 +576,7 @@ async def _build_chat_generator(
         web_search_allowed=web_search_allowed,
         filesystem_allowed=filesystem_allowed,
         internal_knowledge=body.internal_knowledge,
+        synthesis_config=model_config,
     )
     return generator, llm, provider
 

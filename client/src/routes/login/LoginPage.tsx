@@ -60,7 +60,7 @@ function LoginPage() {
       />
       <Card className="relative w-full max-w-md rounded-2xl border-border/70 bg-card/95 shadow-xl shadow-black/10 backdrop-blur">
         <CardHeader className="space-y-5 pb-5">
-          <img src="/icon.svg" alt="" className="h-12 w-12 rounded-xl" />
+          <img src="/logo.svg" alt="AskMe" className="h-8 w-auto dark:brightness-0 dark:invert" />
           <div className="space-y-2">
             <CardTitle className="text-2xl font-semibold tracking-tight">
               <Trans>Welcome back</Trans>

@@ -47,6 +47,16 @@ export function isPlaceholderChatName(name: string | null | undefined): boolean 
     || normalizedName === "conversation title generation request"
 }
 
+export function getChatNameFromFirstMessage(message: string): string {
+  let title = message.split(/\r?\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? ""
+  title = title.split(/(?<=[.!?])\s+/, 1)[0]?.trim() ?? ""
+  title = title.split(/\s+/).slice(0, 8).join(" ").replace(/[ ,;:.!?-]+$/, "")
+  if (title.length > 64) {
+    title = title.slice(0, 64).replace(/\s+\S*$/, "").replace(/[ ,;:-]+$/, "") || title.slice(0, 64)
+  }
+  return title || "New conversation"
+}
+
 async function chatCompletion(
   chatId: string,
   action: "regenerate" | "expand" | "chat",
@@ -63,6 +73,11 @@ async function chatCompletion(
   approvalAttempts = 0,
   useGoogleWorkspace = false,
   onApproval?: (approval: ChatApprovalRequest) => Promise<ChatApprovalChoice>,
+  webSearchEnabled = true,
+  documentSearchEnabled = true,
+  selectedModel?: string,
+  localFilesystemEnabled = false,
+  localFilesystemPaths: string[] = [],
 ): Promise<Invoke> {
   const locale = localStorage.getItem('vite-ui-locale') ?? import.meta.env.VITE_LOCALE
   const uploadedFilePayload = await Promise.all(uploadedFiles.map(async (file) => {
@@ -94,6 +109,11 @@ async function chatCompletion(
       uploaded_files: uploadedFilePayload,
       approval_id: approvalId,
       use_google_workspace: useGoogleWorkspace,
+      web_search_enabled: webSearchEnabled,
+      document_search_enabled: documentSearchEnabled,
+      local_filesystem_enabled: localFilesystemEnabled,
+      local_filesystem_paths: localFilesystemPaths,
+      selected_model: selectedModel,
     }),
     signal,
     headers: {
@@ -167,6 +187,11 @@ async function chatCompletion(
       approvalAttempts + 1,
       useGoogleWorkspace,
       onApproval,
+      webSearchEnabled,
+      documentSearchEnabled,
+      selectedModel,
+      localFilesystemEnabled,
+      localFilesystemPaths,
     )
   }
   

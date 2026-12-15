@@ -32,6 +32,7 @@ Each deployable Python application also has a README under `services/`.
 | [Continuous integration](ci.md) | CI triggers, validation and security jobs, and when container images are published and signed. |
 | [Deployment, observability, and testing](deployment_observability_testing.md) | Compose, service checks, telemetry, and development tests. |
 | [Production deployment](production_deployment.md) | Helm, managed dependencies, image publishing, and production operations. |
+| [Oracle Cloud Always Free](oracle_always_free_deployment.md) | Single-node OCI deployment with k3s, the Helm chart, and separately provisioned dependencies. |
 | [Architecture and scalability recommendations](scalability_and_architecture.md) | Known operational constraints and future scale-out work. |
 | [OPA implementation status](opa_implementation_gap.md) | Active policy enforcement path and remaining boundaries. |
 | [Frontend and white-labeling](frontend_and_whitelabel.md) | Client routes, translations, tenant assets, and builds. |

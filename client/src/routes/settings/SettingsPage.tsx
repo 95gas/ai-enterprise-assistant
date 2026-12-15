@@ -98,6 +98,7 @@ function SettingsPage() {
   )
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [removingPath, setRemovingPath] = useState(false)
   const [prefs, setPrefs] = useState<Preferences>({})
   const [pathInputs, setPathInputs] = useState<string[]>([""])
   const [filesystemAgentState, setFilesystemAgentState] = useState<LocalAgentState>("checking")
@@ -246,11 +247,23 @@ function SettingsPage() {
     })
   }
 
-  const removePathInput = (index: number) => {
-    setPathInputs((current) => {
-      const next = current.filter((_, itemIndex) => itemIndex !== index)
-      return next.length > 0 ? next : [""]
-    })
+  const removePathInput = async (index: number) => {
+    const nextPaths = pathInputs
+      .filter((_, itemIndex) => itemIndex !== index)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    const uniquePaths = [...new Set(nextPaths)]
+    setRemovingPath(true)
+    try {
+      const saved = await savePreferences({ mcp_allowed_paths: uniquePaths })
+      setPrefs((current) => ({ ...current, ...saved }))
+      setPathInputs([...(saved.mcp_allowed_paths ?? []), ""])
+      toast.success(t`Allowed path removed`)
+    } catch (err) {
+      toast.error(t`Failed to remove path: ${(err as Error).message}`)
+    } finally {
+      setRemovingPath(false)
+    }
   }
 
   const onWorkspaceToggle = async (enabled: boolean) => {
@@ -359,6 +372,7 @@ function SettingsPage() {
                                 placeholder={t`Enter an absolute path`}
                                 aria-label={t`Allowed path ${index + 1}`}
                                 className="min-w-0"
+                                disabled={removingPath}
                               />
                               {path.trim() && (
                                 <Button
@@ -368,7 +382,8 @@ function SettingsPage() {
                                   className="size-10 shrink-0"
                                   aria-label={t`Remove path`}
                                   title={t`Remove path`}
-                                  onClick={() => removePathInput(index)}
+                                  disabled={removingPath}
+                                  onClick={() => void removePathInput(index)}
                                 >
                                   <X className="size-4" aria-hidden="true" />
                                 </Button>
@@ -381,6 +396,7 @@ function SettingsPage() {
                                   className="size-10 shrink-0"
                                   aria-label={t`Select folder or file`}
                                   title={t`Select folder or file`}
+                                  disabled={removingPath}
                                   onClick={() => void openPathPicker()}
                                 >
                                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -538,7 +554,7 @@ function SettingsPage() {
                       </Dialog>}
 
                       <div className="flex gap-2">
-                        <Button onClick={onSave} disabled={saving}>
+                        <Button onClick={onSave} disabled={saving || removingPath}>
                           {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
                         </Button>
                       </div>

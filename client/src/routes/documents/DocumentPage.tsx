@@ -5,7 +5,6 @@ import { getDocuments } from "@/api/document"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import DocumentsTableCard from "./DocumentsTableCard"
 import { Trans } from "@lingui/react/macro"
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage } from "@/components/ui/breadcrumb"
 
 function DocumentPage() {
   return (
@@ -13,17 +12,8 @@ function DocumentPage() {
       <Navigation />
       <main className="h-full overflow-hidden">
         <ScrollArea className="h-full">
-          <div className="w-full p-4 md:p-6">
-            <div className="mb-5">
-              <Breadcrumb>
-                <BreadcrumbList>
-                  <BreadcrumbItem>
-                    <BreadcrumbPage><Trans>All Documents</Trans></BreadcrumbPage>
-                  </BreadcrumbItem>
-                </BreadcrumbList>
-              </Breadcrumb>
-            </div>
-            <div className="grid gap-4">
+          <div className="w-full px-6 py-8 md:px-10 md:py-10 xl:px-14">
+            <div className="mx-auto w-full max-w-7xl">
               <DocumentsTableCard />
             </div>
           </div>

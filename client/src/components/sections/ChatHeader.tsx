@@ -14,9 +14,9 @@ function ChatHeader() {
 
   return (
     <div className="mb-1 flex flex-col items-start gap-2">
-      <span className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{import.meta.env.VITE_NAME}</span>
+      <span className="text-xs font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">{import.meta.env.VITE_NAME}</span>
       <div className="flex flex-col">
-        <h1 className="text-[22px] font-semibold tracking-[-0.03em]">
+        <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-zinc-900 dark:text-zinc-100">
           <Trans>Hello {user?.name ? getFirstName(user.name) : "Guest"}, how can I help you today?</Trans>
         </h1>
       </div>

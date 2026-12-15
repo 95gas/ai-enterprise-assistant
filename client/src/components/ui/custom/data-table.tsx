@@ -15,20 +15,23 @@ import {
 import { Skeleton } from "../skeleton"
 import Repeat from "./repeat"
 import { Trans } from "@lingui/react/macro"
+import { cn } from "@/lib/utils"
 
 interface DataTableProps<TData, TValue> {
   loading?: boolean
   columns: ColumnDef<TData, TValue>[]
   table: TableDef<TData>
+  className?: string
 }
 
 export function DataTable<TData, TValue>({
   loading,
   columns,
-  table
+  table,
+  className
 }: DataTableProps<TData, TValue>) {
   return (
-    <div className="rounded-md border">
+    <div className={cn("rounded-md border", className)}>
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (

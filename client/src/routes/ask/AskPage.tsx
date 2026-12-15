@@ -1,4 +1,4 @@
-import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
+import chatCompletion, { ActiveChatTurnError, cancelActiveChatTurn, cancelChatAnswer, getChatNameFromFirstMessage, isPlaceholderChatName, newChat, saveChatWithMessages, type ChatApprovalChoice, type ChatApprovalRequest } from "@/api/chat"
 import ChatDocuments, { getDocumentSources, hasDocumentSources } from "@/components/sections/ChatDocuments"
 import ChatHeader from "@/components/sections/ChatHeader"
 import ChatMessages, { AssistantMessageComponent, UserMessageComponent } from "@/components/sections/ChatMessages"
@@ -17,13 +17,14 @@ import { Chat, DocumentSource, Source } from "@/lib/types/Chat"
 import { Trans } from "@lingui/react/macro"
 import { t } from "@lingui/core/macro"
 import { getChatModelStatus } from "@/api/model"
-import { ChatModelStatus } from "@/lib/types/ChatModelStatus"
+import { ChatModelStatus, SelectableChatModel } from "@/lib/types/ChatModelStatus"
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import useAuth from "@/lib/hooks/useAuth"
 import { notifyTokenUsageUpdated } from "@/api/usage"
 import ChatApprovalCard, { type PendingChatApproval } from "@/components/sections/ChatApprovalCard"
 import { getGoogleWorkspaceStatus, startGoogleWorkspaceOAuth, type GoogleWorkspaceStatus } from "@/api/googleWorkspace"
 import { notifyChatNameUpdated } from "@/lib/events/chat"
+import { getLocalFileAccess, setLocalFileAccess as persistLocalFileAccess, subscribeToLocalFileAccess } from "@/lib/localFileAccess"
 
 function AskPage() {
   const { user } = useAuth()
@@ -36,10 +37,16 @@ function AskPage() {
 
   const [message, setMessage] = useState("")
   const [chatModel, setChatModel] = useState<ChatModelStatus["chat_model"]>()
+  const [availableModels, setAvailableModels] = useState<SelectableChatModel[]>([])
+  const [selectedModel, setSelectedModel] = useState("")
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string>>({})
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
   const [googleWorkspace, setGoogleWorkspace] = useState<GoogleWorkspaceStatus>({ available: false, enabled: false, connected: false, google_email: null })
   const [useGoogleWorkspace, setUseGoogleWorkspace] = useState(false)
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true)
+  const [documentSearchEnabled, setDocumentSearchEnabled] = useState(true)
+  const [localFilesystemEnabled, setLocalFilesystemEnabled] = useState(false)
+  const [localFolderPath, setLocalFolderPath] = useState<string | null>(null)
   const [pendingApproval, setPendingApproval] = useState<PendingChatApproval | null>(null)
 
   const [tokensBlock, setTokensBlock] = useState(false)
@@ -74,6 +81,18 @@ function AskPage() {
   const pendingActionFrames = useRef<AgentActionFrame[]>([])
 
   useEffect(() => {
+    if (!chat?.id) return
+    const access = getLocalFileAccess(chat.id)
+    setLocalFilesystemEnabled(access.enabled)
+    setLocalFolderPath(access.folderPath)
+    return subscribeToLocalFileAccess((changedChatId, updated) => {
+      if (changedChatId !== chat.id) return
+      setLocalFilesystemEnabled(updated.enabled)
+      setLocalFolderPath(updated.folderPath)
+    })
+  }, [chat?.id])
+
+  useEffect(() => {
     const state = location.state as { draftChatName?: unknown } | null
     if (typeof state?.draftChatName !== "string") return
 
@@ -104,6 +123,16 @@ function AskPage() {
   useEffect(() => {
     data.chatModelStatus.then((status) => {
       setChatModel(status.chat_model)
+      const models = status.available_models ?? []
+      setAvailableModels(models)
+      const savedModel = localStorage.getItem("selected-chat-model")
+      const initialModel = models.some((model) => model.id === savedModel)
+        ? savedModel!
+        : models[0]?.id ?? status.chat_model.model
+      setSelectedModel(initialModel)
+      if (models.some((model) => model.id === initialModel)) {
+        localStorage.setItem("selected-chat-model", initialModel)
+      }
       if (status.chat_model.tot_tokens_timeframe >= status.chat_model.tokens_limit || status.total_tokens_timeframe >= user!.tot_token_limit) {
         setTokensBlock(true)
       }
@@ -192,6 +221,12 @@ function AskPage() {
         if (req.ok) {
           tmpChat = await req.json() as Chat
           setChat(tmpChat)
+          if (localFilesystemEnabled || localFolderPath) {
+            persistLocalFileAccess(tmpChat.id, {
+              enabled: localFilesystemEnabled,
+              folderPath: localFolderPath,
+            })
+          }
           setDraftChatName(null)
         }
       }
@@ -236,7 +271,24 @@ function AskPage() {
       }
 
       if (tmpChat && !controller.signal.aborted) {
-        const chatForRequest = tmpChat
+        let chatForRequest = tmpChat
+        const firstMessageChatName = oldMessages.length === 0
+          && (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name))
+          ? getChatNameFromFirstMessage(userMessage.content)
+          : undefined
+        if (firstMessageChatName) {
+          const saveUserMessage = await saveChatWithMessages(
+            chatForRequest.id,
+            [...oldMessages, userMessage],
+            firstMessageChatName,
+          )
+          if (!saveUserMessage.ok) {
+            throw new Error(`Failed to save the first user message (${saveUserMessage.status}).`)
+          }
+          chatForRequest = { ...chatForRequest, name: firstMessageChatName }
+          setChat(chatForRequest)
+          notifyChatNameUpdated({ chatId: chatForRequest.id, name: firstMessageChatName })
+        }
         const socketId = await waitForSocketConnection(socket, controller.signal)
         if (controller.signal.aborted) {
           if (activeRequest.current === controller) activeRequest.current = null
@@ -259,6 +311,11 @@ function AskPage() {
           0,
           useGoogleWorkspace,
           waitForApproval,
+          webSearchEnabled,
+          documentSearchEnabled,
+          selectedModel,
+          localFilesystemEnabled,
+          localFilesystemEnabled && localFolderPath ? [localFolderPath] : [],
         ).then(async (res) => {
           if (controller.signal.aborted || stoppingRef.current) return
           clearPendingStreamUpdates()
@@ -301,12 +358,7 @@ function AskPage() {
             }
           })
 
-          const generatedChatName = (!chatForRequest.name || isPlaceholderChatName(chatForRequest.name)) ? res.metadata?.chat_name : undefined
-          const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages, generatedChatName)
-          if (generatedChatName && saveResponse.ok) {
-            setChat({...chatForRequest, name: generatedChatName})
-            notifyChatNameUpdated({ chatId: chatForRequest.id, name: generatedChatName })
-          }
+          const saveResponse = await saveChatWithMessages(chatForRequest.id, updatedMessages)
           if (oldMessages.length === 0 && saveResponse.ok) {
             navigate(`/chats/${chatForRequest.id}`)
           }
@@ -430,8 +482,8 @@ function AskPage() {
     const oldMessages = messages
     const userMessage: UserMessage = {
       role: MessageRole.User,
-      llm_model: chatModel.model,
-      provider: chatModel.provider,
+      llm_model: selectedModel || chatModel.model,
+      provider: "openrouter",
       content: userQuestion,
       timestamp,
       attachments: uploadedFiles.map(({ name }) => ({ filename: name })),
@@ -451,7 +503,7 @@ function AskPage() {
   }, [])
 
   return (
-    <div className="w-full flex flex-col h-screen">
+      <div className="w-full flex flex-col h-screen bg-white dark:bg-zinc-900">
       <Navigation>
         {hasDocumentSources(messages) && (
           <Toggle className="h-8 rounded-lg border-border/70 px-2.5 text-xs data-[state=on]:border-primary/30 data-[state=on]:bg-primary/10" onClick={() => setOpenDocuments(!openDocuments)} variant="outline" pressed={openDocuments}>
@@ -460,13 +512,13 @@ function AskPage() {
           </Toggle>
         )}
       </Navigation>
-      <main className="h-full overflow-hidden">
+      <main className="h-full overflow-hidden bg-white dark:bg-zinc-900">
         <div className="flex h-full relative">
           <ScrollArea className="min-w-0 flex-1 h-full relative">
             <div className="chat-thread">
                 <ChatHeader/>
                 {chat && <ChatMessages messages={messages} chatId={chat.id} loading={loading && latestAssistantMessage === undefined} onSourceClick={onSourceClick}/>}
-                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: chatModel.model, provider: chatModel.provider, content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurn.current?.userMessage.attachments}} />}
+                {latestUserMessage !== undefined && chatModel && <UserMessageComponent message={{role: MessageRole.User, llm_model: selectedModel || chatModel.model, provider: "openrouter", content: latestUserMessage, timestamp: latestUserTimestamp, attachments: activeTurn.current?.userMessage.attachments}} />}
                 {(loading || latestAssistantMessage !== undefined) && !stopping && (
                   <AssistantMessageComponent
                     text={latestAssistantMessage ?? ""}
@@ -485,6 +537,12 @@ function AskPage() {
               message={message}
               setMessage={setMessage}
               chatModel={chatModel}
+              availableModels={availableModels}
+              selectedModel={selectedModel}
+              onSelectedModelChange={(model) => {
+                setSelectedModel(model)
+                localStorage.setItem("selected-chat-model", model)
+              }}
               workspaceFiles={workspaceFiles} setWorkspaceFiles={setWorkspaceFiles}
               uploadedFiles={uploadedFiles} setUploadedFiles={setUploadedFiles}
               useGoogleWorkspace={useGoogleWorkspace}
@@ -492,6 +550,33 @@ function AskPage() {
               googleWorkspaceAvailable={googleWorkspace.available}
               googleWorkspaceEnabled={googleWorkspace.enabled}
               googleWorkspaceConnected={googleWorkspace.connected}
+              webSearchEnabled={webSearchEnabled}
+              onWebSearchEnabledChange={setWebSearchEnabled}
+              documentSearchEnabled={documentSearchEnabled}
+              onDocumentSearchEnabledChange={setDocumentSearchEnabled}
+              filesystemAccess={Boolean(user?.groups?.includes("filesystem-access-enabled") || user?.groups?.includes("admin"))}
+              localFilesystemEnabled={localFilesystemEnabled}
+              localFolderPath={localFolderPath}
+              onFolderAdded={(path) => {
+                setLocalFilesystemEnabled(true)
+                setLocalFolderPath(path)
+                if (chat?.id) {
+                  persistLocalFileAccess(chat.id, { enabled: true, folderPath: path })
+                }
+              }}
+              onLocalFolderRemoved={() => {
+                setLocalFilesystemEnabled(false)
+                setLocalFolderPath(null)
+                if (chat?.id) {
+                  persistLocalFileAccess(chat.id, { enabled: false, folderPath: null })
+                }
+              }}
+              onLocalFilesystemEnabledChange={(enabled) => {
+                setLocalFilesystemEnabled(enabled)
+                if (chat?.id) {
+                  persistLocalFileAccess(chat.id, { enabled, folderPath: localFolderPath })
+                }
+              }}
               onConnectGoogleWorkspace={() => {
                 sessionStorage.setItem("google-workspace-enable-turn", "1")
                 void startGoogleWorkspaceOAuth(`${window.location.pathname}${window.location.search}`).catch((error) => {

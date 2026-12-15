@@ -12,6 +12,7 @@ import ManualRoute from "./pages/ManualPage"
 import PrivacyRoute from "./pages/PrivacyPage"
 import SettingsRoute from "./settings/SettingsPage"
 import { UploadDocumentsProvider } from "./documents/UploadDocumentsCard"
+import { ChatActivityProvider } from "@/components/providers/ChatActivityProvider"
 
 
 function App() {
@@ -26,11 +27,13 @@ function App() {
 
   return (
     <UploadDocumentsProvider>
-      <AppSidebar/>
-      <div className="w-full">
-        <Outlet />
-        <Toaster />
-      </div>
+      <ChatActivityProvider>
+        <AppSidebar/>
+        <div className="w-full">
+          <Outlet />
+          <Toaster />
+        </div>
+      </ChatActivityProvider>
     </UploadDocumentsProvider>
   )
 }

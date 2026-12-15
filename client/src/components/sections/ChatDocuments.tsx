@@ -22,16 +22,43 @@ export function getDocumentSources(messages: Message[]) {
     if (message.role === MessageRole.Assistant && message.sources) {
       for (const source of message.sources) {
         if (source.type === "docs" && source.references.length > 0) {
-          const filename = source.filename
-          const type = source.type
-          const references = source.references
-          const present = documentsGroup.get(filename)
+          const firstReference = source.references[0]
+          const documentKey = JSON.stringify([
+            firstReference.s3_bucket,
+            firstReference.s3_path,
+            source.filename,
+          ])
+          const present = documentsGroup.get(documentKey)
 
           if (present) {
-            const referencesSet = new Set(present.references.concat(references))
-            documentsGroup.set(filename, {filename, type, references: Array.from(referencesSet.values())})
+            // Citation ids can repeat across assistant messages, so dedupe on
+            // the actual passage identity rather than reference_id alone.
+            const referencesByPassage = new Map(
+              present.references.map(reference => [JSON.stringify([
+                reference.reference_id,
+                reference.s3_bucket,
+                reference.s3_path,
+                reference.s3_page,
+                reference.reference_index,
+                reference.text,
+              ]), reference]),
+            )
+            for (const reference of source.references) {
+              referencesByPassage.set(JSON.stringify([
+                reference.reference_id,
+                reference.s3_bucket,
+                reference.s3_path,
+                reference.s3_page,
+                reference.reference_index,
+                reference.text,
+              ]), reference)
+            }
+            documentsGroup.set(documentKey, {
+              ...present,
+              references: Array.from(referencesByPassage.values()),
+            })
           } else {
-            documentsGroup.set(filename, {filename, type , references})
+            documentsGroup.set(documentKey, source)
           }
         }
       }
@@ -116,14 +143,22 @@ function DocumentButton({ document, onClick }: {
     <Button
       variant="outline"
       size="default"
-      className="w-full"
+      className="h-auto min-h-14 w-full justify-start px-3 py-3 text-left"
       onClick={() => onClick(document)}
     >
       <div className="flex justify-between w-full items-center">
         <FileText className="h-4 w-4 mr-2 flex-none" />
         <div className="min-w-0 flex-1 truncate text-left">
           <div className="truncate font-mono text-xs">{document.filename}</div>
-          <div className="truncate text-[10px] text-muted-foreground">{document.references.length} matched {document.references.length === 1 ? "chunk" : "chunks"}</div>
+          <div className="truncate text-[10px] text-muted-foreground">
+            {document.references.length} <Trans>cited passages</Trans>
+            {document.references[0].endpoint_name && ` · ${document.references[0].endpoint_name}`}
+          </div>
+          {document.references[0].text && (
+            <div className="document-source-preview mt-1 whitespace-normal text-left text-xs font-normal leading-relaxed text-muted-foreground">
+              “{document.references[0].text}”
+            </div>
+          )}
         </div>
       </div>
     </Button>

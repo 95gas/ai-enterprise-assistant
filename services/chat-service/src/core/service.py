@@ -37,7 +37,10 @@ from src.features.rag.chat.tools.google_workspace import (
     get_google_workspace_status,
     get_user_preferences,
 )
-from src.features.rag.chat.tools.harness_filesystem import FilesystemHarnessClient
+from src.features.rag.chat.tools.harness_filesystem import (
+    FilesystemHarnessClient,
+    normalize_allowed_paths,
+)
 from src.features.rag.chat.tools.web_search import WebSearchTool
 from src.features.rag.knowledge.retrieval.retriever import CustomRetriever
 from src.shared.connectors.postgres.chat import ChatRepo
@@ -162,6 +165,7 @@ class ChatService:
         web_search_allowed: bool,
         filesystem_allowed: bool = False,
         internal_knowledge: bool = True,
+        synthesis_config: Any | None = None,
     ) -> AsyncGenerator[Any, None]:
         """Run a chat turn and yield progress, answer chunks, and its final response."""
         pipeline_started = time.perf_counter()
@@ -233,6 +237,7 @@ class ChatService:
         )
 
         token_repo = TokenRepo(db_manager=db_manager)
+        synthesis_config = synthesis_config or settings.llm_synthesis
         model_configs = {
             "IntentRouter": settings.llm_intent,
             "WebResearcher": settings.llm_searchweb,
@@ -242,7 +247,7 @@ class ChatService:
             "FileReader": settings.llm_readfiles,
             "CodeSpecialist": settings.llm_code,
             "MarkdownWriter": settings.llm_markdown,
-            "AnswerSynthesizer": settings.llm_synthesis,
+            "AnswerSynthesizer": synthesis_config,
             "ChatTitle": settings.llm_chat_name,
         }
 
@@ -276,7 +281,11 @@ class ChatService:
         )
         # Fused RRF scores are relative, so filtering uses a ratio of the best
         # hit instead of the old absolute 0.8 cutoff.
-        document_search_enabled = bool(doc_search_allowed and internal_knowledge)
+        document_search_enabled = bool(
+            doc_search_allowed
+            and internal_knowledge
+            and getattr(request, "document_search_enabled", True)
+        )
         stage_started = time.perf_counter()
         logger.info("chat_pipeline stage_start=initialize_retriever")
         retriever = CustomRetriever(
@@ -309,12 +318,15 @@ class ChatService:
         doc_search = (
             DocSearchTool(
                 retriever=retriever,
-                max_context_window=settings.llm_synthesis.context_window or 128_000,
+                max_context_window=synthesis_config.context_window or 128_000,
             )
             if document_search_enabled
             else None
         )
-        web_search = WebSearchTool(user=user.email) if web_search_allowed else None
+        web_search_enabled = bool(
+            web_search_allowed and getattr(request, "web_search_enabled", True)
+        )
+        web_search = WebSearchTool(user=user.email) if web_search_enabled else None
 
         workspace_mcp = None
         workspace_tools: list[dict[str, Any]] = []
@@ -343,18 +355,24 @@ class ChatService:
 
         filesystem_client = None
         filesystem_tools: list[dict[str, Any]] = []
-        if filesystem_allowed:
+        if filesystem_allowed and getattr(request, "local_filesystem_enabled", False):
             stage_started = time.perf_counter()
             logger.info("chat_pipeline stage_start=load_user_preferences")
-            allowed_paths = get_user_preferences(db_manager, user.email).get(
+            configured_paths = get_user_preferences(db_manager, user.email).get(
                 "mcp_allowed_paths", []
             )
             logger.info(
                 f"chat_pipeline stage_done=load_user_preferences elapsed_ms="
                 f"{(time.perf_counter() - stage_started) * 1000:.1f}"
             )
-            if not isinstance(allowed_paths, list):
-                allowed_paths = []
+            if not isinstance(configured_paths, list):
+                configured_paths = []
+            scoped_paths = getattr(request, "local_filesystem_paths", [])
+            allowed_paths = normalize_allowed_paths(
+                [*configured_paths, *scoped_paths]
+                if isinstance(scoped_paths, list)
+                else configured_paths
+            )
             if allowed_paths:
                 filesystem_client = FilesystemHarnessClient(
                     user.email, allowed_paths, default_hitl_gate
@@ -383,11 +401,12 @@ class ChatService:
             reporter=reporter,
             user=user.email,
             session_id=chat_id,
-            code_agent_web_search_enabled=web_search_allowed,
+            code_agent_web_search_enabled=web_search_enabled,
             workspace_mcp=workspace_mcp,
             workspace_tools=workspace_tools,
             filesystem=filesystem_client,
             filesystem_tools=filesystem_tools,
+            synthesis_config=synthesis_config,
         )
         input_data = OrchestratorInput(
             query=query,

@@ -161,13 +161,23 @@ function MarkdownTableCell(props: React.ComponentProps<typeof TableCell>) {
  * (``…``) so a sample like `arr[0]` in a code snippet doesn't get
  * mistaken for a citation. Model-token markers are normalized to `【N】`
  * even while a reply is streaming before its source references arrive.
+ * Provider turn-style markers are discarded because they cannot be mapped
+ * safely to this app's source references.
  */
 function wrapInlineCitations(
   source: string,
-  knownIds: Set<number>,
+  references: CitationReference[],
   hideCitations = false,
-): { markdown: string; displayIdByOriginal: Map<number, number> } {
+): { markdown: string; referenceIdByDisplayId: Map<number, number> } {
+  const knownIds = new Set(references.map(reference => reference.reference_id))
+  const webReferenceIds = references
+    .filter(reference => reference.isWeb && reference.uri)
+    .sort((first, second) => first.reference_id - second.reference_id)
+    .map(reference => reference.reference_id)
   const displayIdByOriginal = new Map<number, number>()
+  const referenceIdByDisplayId = new Map<number, number>()
+  const fallbackReferenceIdByOriginal = new Map<number, number>()
+  const usedFallbackReferenceIds = new Set<number>()
 
   let out = ""
   let i = 0
@@ -193,33 +203,64 @@ function wrapInlineCitations(
       }
     }
     if (source[i] === "[" || source.startsWith("【", i) || source.startsWith("cite", i)) {
-      const citation = /^(?:\[(\d+)\]|【(\d+)】|cite(\d+))/.exec(source.slice(i))
+      const citation = /^(?:\[([\d\s,，\-–—]+)\]|【([\d\s,，\-–—]+)】|cite((?:turn)?\d+(?:[\s,，\-–—]*(?:[\s,，\-–—]*)?(?:turn)?\d+)*))/i.exec(source.slice(i))
       if (citation) {
-        const id = Number(citation[1] ?? citation[2] ?? citation[3])
-        if (hideCitations && (knownIds.size === 0 || knownIds.has(id))) {
+        // These provider turn IDs do not identify our source references. Hide
+        // them rather than risk linking a claim to an unrelated source.
+        if (citation[3] && /turn\s*\d+/i.test(citation[3])) {
           i += citation[0].length
           continue
         }
-        if (knownIds.has(id)) {
-          let displayId = displayIdByOriginal.get(id)
-          if (displayId === undefined) {
-            displayId = displayIdByOriginal.size + 1
-            displayIdByOriginal.set(id, displayId)
+        const ids = (citation[1] ?? citation[2] ?? citation[3] ?? "")
+          .replace(//g, ",")
+          .match(/\d+/g)
+          ?.map(Number) ?? []
+        if (hideCitations && (knownIds.size === 0 || ids.every(id => knownIds.has(id)))) {
+          i += citation[0].length
+          continue
+        }
+        if (ids.length > 0) {
+          const hasUnknownIds = ids.some(id => !knownIds.has(id))
+          const resolvedReferenceIds = ids.map(id => {
+            if (!hasUnknownIds && knownIds.has(id)) return id
+
+            let fallbackId = fallbackReferenceIdByOriginal.get(id)
+            if (fallbackId === undefined) {
+              fallbackId = webReferenceIds.find(referenceId => !usedFallbackReferenceIds.has(referenceId))
+              if (fallbackId !== undefined) {
+                fallbackReferenceIdByOriginal.set(id, fallbackId)
+                usedFallbackReferenceIds.add(fallbackId)
+              }
+            }
+            return fallbackId
+          })
+
+          if (resolvedReferenceIds.every((id): id is number => id !== undefined)) {
+            out += ids.map((id, index) => {
+            let displayId = displayIdByOriginal.get(id)
+            if (displayId === undefined) {
+              displayId = displayIdByOriginal.size + 1
+              displayIdByOriginal.set(id, displayId)
+            }
+            referenceIdByDisplayId.set(displayId, resolvedReferenceIds[index])
+            return `<cite data-ref="${displayId}">【${displayId}】</cite>`
+            }).join(", ")
           }
-          out += `<cite data-ref="${displayId}">【${displayId}】</cite>`
           i += citation[0].length
           continue
         }
-        out += `【${id}】`
-        i += citation[0].length
-        continue
+        if (ids.length > 0) {
+          out += `【${ids.join(", ")}】`
+          i += citation[0].length
+          continue
+        }
       }
     }
     out += source[i]
     i += 1
   }
 
-  return { markdown: out, displayIdByOriginal }
+  return { markdown: out, referenceIdByDisplayId }
 }
 
 export type CitationReference = {
@@ -228,6 +269,7 @@ export type CitationReference = {
   s3_page?: string | null
   chunk_number?: number | null
   uri?: string | null
+  isWeb?: boolean
   onClick?: () => void
 }
 
@@ -293,16 +335,16 @@ export function StyledMarkdown({ children, highlight, references, hideCitations 
    */
   references?: CitationReference[],
 }) {
-  const knownIds = new Set((references ?? []).map(r => r.reference_id))
-  const { markdown: transformed, displayIdByOriginal } = wrapInlineCitations(
+  const { markdown: transformed, referenceIdByDisplayId } = wrapInlineCitations(
     children,
-    knownIds,
+    references ?? [],
     hideCitations,
   )
   const refsById = new Map<number, CitationReference>()
-  for (const reference of references ?? []) {
-    const displayId = displayIdByOriginal.get(reference.reference_id) ?? reference.reference_id
-    refsById.set(displayId, { ...reference, reference_id: displayId })
+  const referencesBySourceId = new Map((references ?? []).map(reference => [reference.reference_id, reference]))
+  for (const [displayId, sourceId] of referenceIdByDisplayId) {
+    const reference = referencesBySourceId.get(sourceId)
+    if (reference) refsById.set(displayId, { ...reference, reference_id: displayId })
   }
 
   return (

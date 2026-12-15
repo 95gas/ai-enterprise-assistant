@@ -31,6 +31,7 @@ import AsyncErrorAlert from "@/components/ui/custom/async-error-alert"
 import { Alert } from "@/components/ui/alert"
 import Repeat from "@/components/ui/custom/repeat"
 import SearchChatsDialog from "./SearchChatsDialog"
+import { useChatActivity } from "@/components/providers/ChatActivityProvider"
 
 function RecentChatsError({ open }: { open: boolean }) {
   return open
@@ -55,7 +56,9 @@ function RecentChatItem({
   const [saving, setSaving] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
+  const { generatingChatIds } = useChatActivity()
   const isCurrentChat = location.pathname === `/chats/${chat.id}`
+  const isGenerating = generatingChatIds.has(chat.id)
 
   const submitRename = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -104,6 +107,17 @@ function RecentChatItem({
                 <SidebarMenuButton isActive={isActive} title={chat.name ?? t`New chat`}>
                   <MessagesSquare />
                   <span className="truncate">{chat.name ?? <Trans>New chat</Trans>}</span>
+                  {isGenerating && (
+                    <span
+                      className="chat-waiting-indicator ml-auto shrink-0"
+                      role="status"
+                      aria-label={t`Waiting for response`}
+                    >
+                      <span aria-hidden="true" />
+                      <span aria-hidden="true" />
+                      <span aria-hidden="true" />
+                    </span>
+                  )}
                 </SidebarMenuButton>
               )}
             </NavLink>

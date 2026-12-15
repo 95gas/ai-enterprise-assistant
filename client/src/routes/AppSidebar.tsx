@@ -2,7 +2,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupConte
 import { Route } from "@/lib/types/Route"
 import { ReactNode, useEffect, useMemo, useState } from "react"
 import AppRoute from "./App"
-import { Link, NavLink, useNavigate, useRevalidator } from "react-router-dom"
+import { Link, NavLink, useLocation, useNavigate, useRevalidator } from "react-router-dom"
 import { AppSummary, getVisibleApps } from "@/api/apps"
 import { getChats, newChat } from "@/api/chat"
 import { Chat } from "@/lib/types/Chat"
@@ -50,6 +50,7 @@ function AppSidebar() {
 
   const revalidator = useRevalidator()
   const navigate = useNavigate()
+  const location = useLocation()
   const { isMobile } = useSidebar()
 
   const [logoutOpen, setLogoutOpen] = useState(false)
@@ -133,13 +134,13 @@ function AppSidebar() {
   }, [])
 
   return(
-    <Sidebar>
+    <Sidebar className="border-r border-sidebar-border">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <Link to="/">
               <SidebarMenuButton size={"lg"}>
-                <img src={"/logo.svg"} alt={import.meta.env.VITE_NAME} className="h-8"/>
+                <img src={"/logo.svg"} alt={import.meta.env.VITE_NAME} className="h-6 w-auto dark:brightness-0 dark:invert"/>
               </SidebarMenuButton>
             </Link>
           </SidebarMenuItem>
@@ -161,13 +162,21 @@ function AppSidebar() {
                 {links.get(key)?.map((route, index) => (
                   <SidebarMenuItem key={"nav" + index}>
                     {route.path === "ask" ? (
-                      <SidebarMenuButton onClick={() => void createNewChat()} disabled={creatingChat}>
+                      <SidebarMenuButton
+                        isActive={location.pathname === "/ask"}
+                        className="data-[active=true]:bg-zinc-200/80 data-[active=true]:font-medium data-[active=true]:text-zinc-900 dark:data-[active=true]:bg-zinc-800 dark:data-[active=true]:text-zinc-100"
+                        onClick={() => void createNewChat()}
+                        disabled={creatingChat}
+                      >
                         {route.sidebar.icon} <span>{route.name}</span>
                       </SidebarMenuButton>
                     ) : (
                       <NavLink to={route.path}>
                         {({ isActive }) => (
-                          <SidebarMenuButton isActive={isActive}>
+                          <SidebarMenuButton
+                            isActive={isActive}
+                            className="data-[active=true]:bg-zinc-200/80 data-[active=true]:font-medium data-[active=true]:text-zinc-900 dark:data-[active=true]:bg-zinc-800 dark:data-[active=true]:text-zinc-100"
+                          >
                             {route.sidebar.icon} <span>{route.name}</span>
                             {route.path === "documents" && documentsUploading && (
                               <SidebarMenuBadge className="static ml-auto h-5 w-auto shrink-0 gap-1 rounded-full bg-primary/10 px-2 text-primary">
